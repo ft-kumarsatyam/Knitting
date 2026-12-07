@@ -15,11 +15,13 @@ export const OBJECT_IDS = {
   contactMethod: 'f6d9f062-c983-432c-ba83-610ac1b6ab3a',
   outreachCampaign: '47b2234b-4c16-45b9-b4e3-14647312fdb2',
   campaignContact: '5a894b12-fda2-4a35-b835-93fa9e37cf71',
+  outreachMessage: 'a555d6d9-6de4-4622-9fbe-bb7d40a63786',
 };
 
 export const VIEW_IDS = {
   'jobs-by-status': 'ef078087-329f-4083-9ec0-7b682d1b3ba8',
   'pipeline-board': '7728387d-d8a4-481b-bc28-16f405c897f7',
+  'outreach-messages': '8c9152e8-fc45-4bb6-8b65-a671ef1116f7',
 };
 
 export const FIELD_IDS = {
@@ -112,6 +114,7 @@ export const FIELD_IDS = {
     confidence: 'd00efdf4-9541-485d-87c5-09768cea91b0',
     lastCheckedAt: 'd026cc41-5f81-402c-b930-daeb91225ce4',
     person: 'b641c345-2fb5-4224-b717-0ea892f1e747',
+    outreachMessages: 'eb90baaa-5c1d-480d-8eb3-a3300636cc05',
   },
   outreachCampaign: {
     name: '1eaf7607-0e2e-417a-b6fa-ad0134cbb1cd',
@@ -132,6 +135,22 @@ export const FIELD_IDS = {
     person: '8d578560-87f4-43ba-807b-b171e6c69fd3',
     company: '4d759629-bc4e-4696-af5b-40f73f0ab5ed',
     jobOpening: '31ba4820-b99c-4f65-8953-a1ba7d7e7369',
+    outreachMessages: '7800ef18-d297-4ef0-ab73-f113afe4feae',
+  },
+  outreachMessage: {
+    subject: '10c5756f-5cd0-47f9-bc1d-2fd8bd2b307c',
+    body: 'def7a149-2332-4f90-aeb5-32ebd2cce6e9',
+    draftVersion: '9b8586b6-4993-4235-9f8d-7a0125d4d33b',
+    contactMethod: 'a679169f-25e8-4cd0-919a-a756ebf004a8',
+    pipelineEntry: '642715c9-f984-4033-9e57-22bf875bc1c6',
+    factsUsed: '89438e59-5eb7-426c-8be1-c7318c9203f2',
+    evidence: '4ae11ba7-6386-44b5-934f-94de14938fcb',
+    promptVersion: '1dbd43f5-a02b-4250-bc21-ae4a7cbf136e',
+    model: 'c46fa587-a0e7-450f-a8ef-366448838790',
+    senderStatus: '2eaa7fb5-6622-47b2-937e-b77aba30d11a',
+    sentAt: 'cbaa7262-f788-46f9-bcdc-4661d059b3a4',
+    gmailMessageId: '29fa774f-a246-4bb4-b2aa-6af21f6fed1b',
+    gmailThreadId: 'c37ee006-4eb0-4f87-87c7-f46b0766a0d3',
   },
   company: {
     careersLink: '0a2f4b77-6b37-4c2d-97a4-cffb75de90a1',
