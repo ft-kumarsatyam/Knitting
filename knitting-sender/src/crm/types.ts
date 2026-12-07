@@ -1,0 +1,65 @@
+/** The CRM `senderStatus` select values (uppercase copies of the sender states). */
+export type CrmSenderStatus =
+  | 'DRAFT'
+  | 'PENDING_APPROVAL'
+  | 'APPROVED'
+  | 'REJECTED'
+  | 'SENDING'
+  | 'SENT'
+  | 'FAILED'
+  | 'UNKNOWN'
+  | 'CANCELLED'
+  | 'BOUNCED'
+  | 'REPLIED';
+
+export type CrmContactMethod = {
+  id: string;
+  /** The address (the CRM field is `name`). */
+  value: string;
+  methodType: string;
+  verificationState: string;
+};
+
+/** An `outreachMessage` record as the sender needs it (CONTRACT section 3). */
+export type CrmDraft = {
+  id: string;
+  subject: string;
+  body: string;
+  draftVersion: number;
+  contactMethod: CrmContactMethod | null;
+  pipelineEntryId: string | null;
+  /** Display only, from contactMethod.person (the sender key cannot read pipeline entries or companies). */
+  personName?: string | null;
+  factsUsed: string | null;
+  evidence: string | null;
+  promptVersion: string | null;
+  model: string | null;
+  /** Read-only copy written by the sender. Never used to decide anything. */
+  senderStatus: string | null;
+};
+
+/** The read-only copies the sender writes back. */
+export type CrmStatusUpdate = {
+  senderStatus: CrmSenderStatus;
+  sentAt: string | null;
+  gmailMessageId: string | null;
+  gmailThreadId: string | null;
+};
+
+/**
+ * How the sender reads the CRM. The CRM never calls the sender.
+ * Any thrown error means "CRM unreachable": no send.
+ */
+export interface CrmClient {
+  readonly kind: 'memory' | 'file' | 'twenty';
+  listDrafts(): Promise<CrmDraft[]>;
+  getDraft(id: string): Promise<CrmDraft | null>;
+  writeStatus(id: string, update: CrmStatusUpdate): Promise<void>;
+}
+
+export class CrmUnavailableError extends Error {
+  constructor(message = 'The CRM could not be reached.') {
+    super(message);
+    this.name = 'CrmUnavailableError';
+  }
+}

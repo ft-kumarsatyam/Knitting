@@ -8,7 +8,8 @@ The lead updates this after every agent finishes, so a new session can continue 
 |---|---|---|---|---|---|
 | M1 | designer | spec written; not checked in a browser | see git log | G1: tester to check | Lead answers: edit in CRM only (Q1); keep contract states (Q2, Q3); warn only (Q4); max 20 a day (Q5); sender on 127.0.0.1 (Q6); copy colour tokens (Q7); CRM links to sender for live limit, no copy (Q8, Q9); accept (Q10). |
 | M1 | follow-ups from design | | | | integrations: updated-at, Drafts views, recolour verification states and stages, job `postedAt`. frontend: test `twenty-ui` in front components, `SENDER_URL` setting (http://127.0.0.1:3100). |
-| M1 | backend | running | | G2 | |
+| M1 | backend | built; typecheck and 301 tests pass (lead re-ran once; agent reports 20 of 20) | see git log | G2 awaiting reviewer | Real CRM client and Gmail adapter only tested on mocks. Later: activity page, shortcuts, extra review sections. |
+| M1 | reviewer, tester | running | | G2, G1, G5 | |
 | M1 | integrations (`outreachMessage`) | built; typecheck and 28 unit tests pass (lead re-ran) | see git log | | App 0.4.0. Not installed on any CRM. Tester: install, upgrade from 0.3.1, run `node knitting-app/src/roles/sender-role.ts` and prove its limits. |
 | M1 | open notes | | | | `draftVersion` never increments (hash covers text edits). Sender key setting name still missing in OWNER_TASKS. Overview 'awaiting approval' counts pipeline entries, not messages. `factsUsed`/`evidence` are plain text: decide before M3. |
 | M1 | frontend (CRM side) | built; typecheck and 56 unit tests pass (lead re-ran) | see git log | G5 pending | App 0.5.0. Not seen in a real CRM. Tester: throwaway install; widget, views, record tabs. Left out: Approvals sidebar link, overview 'results to check' row, command items; `senderUpdatedAt` field (integrations). |

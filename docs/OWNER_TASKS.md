@@ -11,17 +11,25 @@ Agents add exact file names and setting names here as they build.
 ## After the build
 - [ ] Sign up at http://localhost:2020, create an API key, run `./local/knitting.sh install-app`.
 - [ ] Fill in your candidate profile and mark which facts may be used in emails.
-- [ ] Set your approval-page password (command supplied by the build).
+- [ ] Set up the sender and your approval-page password. In a terminal: `cd knitting-sender && npm ci && npm run db:setup && npm run set-password` (asks for a login name and a password of 12 or more characters; nothing is shown as you type). Then `npm start` and open http://127.0.0.1:3100 (use 127.0.0.1, not localhost). Forgot it later? Run `npm run set-password` again.
+- [ ] Keep `knitting-sender/.env.local` safe (created by `db:setup`, mode 600, not in Git). It holds `SENDER_DB_PASSWORD` and `SENDER_ENCRYPTION_KEY`; losing the key means reconnecting Gmail.
 - [ ] Create a second, limited CRM API key for the sender (after installing app 0.4.0 or later):
   1. In a terminal in the project folder: `read -rs TWENTY_API_KEY && export TWENTY_API_KEY`, paste your Admin API key, Enter (nothing is shown). Then `node knitting-app/src/roles/sender-role.ts; unset TWENTY_API_KEY`. It creates the role "Knitting sender". Run it again after any change to outreach message fields.
   2. At http://localhost:2020, Settings > Developers: create a new API key and choose the role "Knitting sender", not Admin.
-  3. Put that key only in the sender's settings (setting name to be added by the sender build).
+  3. Put that key only in the sender's settings, setting `KNITTING_CRM_API_KEY` in `knitting-sender/.env.local`, and switch the sender from the fake CRM: `cd knitting-sender && read -rs K && printf 'KNITTING_CRM_MODE=twenty\nKNITTING_CRM_API_KEY=%s\n' "$K" >> .env.local; unset K` (paste the key, Enter; nothing is shown). Restart the sender. Optional: `KNITTING_CRM_URL` if the CRM is not at http://localhost:2020.
   - Limits of this role: the key can also create new, mostly empty outreach messages (the CRM ties "create" to "update"); it can read every field of people, contact methods and drafts, and workspace member records; it can write the four sender fields on any draft.
 - [ ] Add your Claude API key, after checking the credit in the Anthropic Console.
-- [ ] Create a Google OAuth client and connect Gmail (send permission only).
+- [ ] Create a Google OAuth client and connect Gmail (send permission only). Until you do, the sender uses a fake Gmail and says "Test mode" on every page.
+  1. Google Cloud Console: a project, OAuth consent screen (Internal if your Workspace allows it), scopes `openid`, `email` and `https://www.googleapis.com/auth/gmail.send` only. Credentials > OAuth client ID > Web application, authorised redirect URI exactly `http://127.0.0.1:3100/oauth/google/callback`.
+  2. In `knitting-sender/.env.local` add `GMAIL_MODE=google`, `SENDER_FROM_ADDRESS=<your mailbox>`, `GOOGLE_OAUTH_CLIENT_ID=...` and `GOOGLE_OAUTH_CLIENT_SECRET=...` (type the secret with `read -rs` as above, not in chat). Restart the sender.
+  3. Sending controls > Gmail > "Connect Gmail (send only)", sign in with that mailbox. Any other account or any broader Gmail scope is refused and nothing is saved.
+  - Note: changing `SENDER_FROM_ADDRESS` withdraws existing approvals at Send (the address is part of the content hash). The real adapter has only been tested against a mocked Google.
 - [ ] Optional: Hunter, Prospeo or Reacher keys.
 - [ ] Confirm the Workspace plan and mailbox, then DNS: see `DOMAIN_AND_WORKSPACE_READINESS.md`.
-- [ ] Send one test email to yourself.
+- [ ] Send one test email to yourself (a draft to your own address, contact method marked Valid), then check it in Gmail Sent. If the page ever says "Send result unknown", look in Gmail Sent before choosing "It was sent" or "It was not sent".
 - [ ] Licence review, then decide about going live.
 
 Never paste a key or token into the chat.
+
+## Decisions waiting for you
+- [ ] The sender's Gmail sign-in asks for `openid email` besides `gmail.send`, only to check that the connected account is your sending address. It does not read mail. Say if you want it removed.

@@ -1,0 +1,30 @@
+{
+  "name": "knitting-sender",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "license": "UNLICENSED",
+  "description": "Approval, quota, suppression, kill switch and Gmail sending for Knitting. Listens on 127.0.0.1 only.",
+  "engines": {
+    "node": ">=22.18.0"
+  },
+  "scripts": {
+    "db:setup": "node scripts/db-setup.ts",
+    "set-password": "node scripts/set-password.ts",
+    "demo:seed": "node scripts/demo-seed.ts",
+    "start": "node src/main.ts",
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "test": "node scripts/run-vitest.ts",
+    "test:repeat": "node scripts/repeat-tests.ts"
+  },
+  "dependencies": {
+    "fastify": "5.12.8",
+    "pg": "8.23.1"
+  },
+  "devDependencies": {
+    "@types/node": "22.20.7",
+    "@types/pg": "8.23.1",
+    "typescript": "5.9.3",
+    "vitest": "4.1.12"
+  }
+}

@@ -1,0 +1,86 @@
+import { resolve } from 'node:path';
+
+import { adminConnectionFromEnv, readEnvFile, type ConnectionSettings } from './db/env-file.ts';
+import { ADMIN_ENV_FILE, APP_DATABASE, APP_DB_ROLE, LOCAL_ENV_FILE, SENDER_ROOT } from './db/paths.ts';
+
+/**
+ * Settings come from knitting-sender/.env.local (git-ignored), overridden by the
+ * process environment. Names are listed in README.md and docs/OWNER_TASKS.md.
+ */
+export type Config = {
+  host: '127.0.0.1';
+  port: number;
+  allowedHosts: string[];
+  cookieSecure: boolean;
+  fromAddress: string;
+  crm:
+    | { mode: 'fake'; file: string }
+    | { mode: 'twenty'; url: string; apiKey: string };
+  crmPublicUrl: string;
+  gmail:
+    | { mode: 'fake'; outboxFile: string }
+    | { mode: 'google'; clientId: string; clientSecret: string; redirectUri: string };
+  gmailTimeoutMs: number;
+  db: ConnectionSettings;
+  encryptionKey: string;
+};
+
+const required = (env: Record<string, string | undefined>, name: string): string => {
+  const value = env[name];
+
+  if (!value) throw new Error(`Set ${name} in knitting-sender/.env.local (see README.md).`);
+
+  return value;
+};
+
+export const loadConfig = (
+  overrides: Record<string, string | undefined> = process.env,
+  files: { local: string; admin: string } = { local: LOCAL_ENV_FILE, admin: ADMIN_ENV_FILE },
+): Config => {
+  const env: Record<string, string | undefined> = {
+    ...readEnvFile(files.local),
+    ...Object.fromEntries(Object.entries(overrides).filter(([, v]) => v !== undefined)),
+  };
+  const port = Number(env.SENDER_PORT ?? 3100);
+  const adminEnv = readEnvFile(files.admin);
+  const admin = Object.keys(adminEnv).length > 0 ? adminConnectionFromEnv(adminEnv) : { host: '127.0.0.1', port: 55440 };
+  const crmMode = env.KNITTING_CRM_MODE ?? 'fake';
+  const gmailMode = env.GMAIL_MODE ?? 'fake';
+
+  if (!Number.isInteger(port) || port < 1024 || port > 65535) throw new Error('SENDER_PORT must be a port number above 1023.');
+  if (crmMode !== 'fake' && crmMode !== 'twenty') throw new Error('KNITTING_CRM_MODE must be fake or twenty.');
+  if (gmailMode !== 'fake' && gmailMode !== 'google') throw new Error('GMAIL_MODE must be fake or google.');
+
+  const fromAddress = gmailMode === 'google' ? required(env, 'SENDER_FROM_ADDRESS') : (env.SENDER_FROM_ADDRESS ?? 'you@your-domain.example');
+
+  return {
+    host: '127.0.0.1',
+    port,
+    allowedHosts: (env.SENDER_ALLOWED_HOSTS ?? `127.0.0.1:${port}`).split(',').map((h) => h.trim()).filter(Boolean),
+    cookieSecure: env.SENDER_COOKIE_SECURE === 'true',
+    fromAddress: fromAddress.trim().toLowerCase(),
+    crm:
+      crmMode === 'twenty'
+        ? { mode: 'twenty', url: env.KNITTING_CRM_URL ?? 'http://localhost:2020', apiKey: required(env, 'KNITTING_CRM_API_KEY') }
+        : { mode: 'fake', file: resolve(SENDER_ROOT, env.SENDER_FAKE_CRM_FILE ?? 'data/fake-crm.json') },
+    crmPublicUrl: env.KNITTING_CRM_PUBLIC_URL ?? env.KNITTING_CRM_URL ?? 'http://localhost:2020',
+    gmail:
+      gmailMode === 'google'
+        ? {
+            mode: 'google',
+            clientId: required(env, 'GOOGLE_OAUTH_CLIENT_ID'),
+            clientSecret: required(env, 'GOOGLE_OAUTH_CLIENT_SECRET'),
+            redirectUri: env.GOOGLE_OAUTH_REDIRECT_URI ?? `http://127.0.0.1:${port}/oauth/google/callback`,
+          }
+        : { mode: 'fake', outboxFile: resolve(SENDER_ROOT, env.SENDER_FAKE_OUTBOX_FILE ?? 'data/fake-outbox.jsonl') },
+    gmailTimeoutMs: Math.round(Number(env.GMAIL_TIMEOUT_SECONDS ?? 20) * 1000),
+    db: {
+      host: admin.host,
+      port: admin.port,
+      user: APP_DB_ROLE,
+      password: required(env, 'SENDER_DB_PASSWORD'),
+      database: APP_DATABASE,
+    },
+    encryptionKey: required(env, 'SENDER_ENCRYPTION_KEY'),
+  };
+};

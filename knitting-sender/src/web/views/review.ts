@@ -1,0 +1,246 @@
+import type { MessageStatus } from '../../core/states.ts';
+import { STATUS_WORDS, splitHidden, verificationWord } from '../format.ts';
+import { html, type SafeHtml } from '../html.ts';
+import { hiddenCsrf, page, statusTag, type Banner, type Shell } from './layout.ts';
+
+export type CheckResult = 'ok' | 'warning' | 'blocked' | 'not_checked';
+export type Check = { label: string; result: CheckResult; text: string; link?: { href: string; label: string } };
+
+export type Limits = {
+  monthLabel: string;
+  used: number;
+  left: number;
+  waiting: number;
+  todayUsed: number;
+  pace: number;
+  todayLeft: number;
+  nextMonth: string;
+};
+
+export type UnknownInfo = {
+  attemptAt: string;
+  reason: string;
+  from: string;
+  to: string;
+  subject: string;
+  windowText: string;
+  minutes: number;
+  waitUntil: string | null;
+  gmailLink: string | null;
+  fakeLogPath: string | null;
+};
+
+export type Step2 =
+  | { kind: 'approve_first' }
+  | { kind: 'send'; enabled: boolean; blockers: string[] }
+  | { kind: 'text'; text: string; reload?: boolean }
+  | { kind: 'unknown' }
+  | { kind: 'hidden' };
+
+export type ReviewModel = {
+  shell: Shell;
+  notice: string | null;
+  banners: Banner[];
+  id: string;
+  title: string;
+  subtitle: string[];
+  status: MessageStatus;
+  from: string;
+  to: string;
+  verification: string;
+  verificationNote: string;
+  subject: string;
+  body: string;
+  links: string[];
+  words: number;
+  editUrl: string;
+  contentHash: string;
+  step1: { text: string; approve: boolean; approveDisabledReason: string | null };
+  step2: Step2;
+  checks: Check[];
+  checkedAt: string;
+  limits: Limits;
+  more: { reject: boolean; cancel: boolean; reply: boolean; bounce: boolean };
+  unknown: UnknownInfo | null;
+  approvedVersion: { subject: string; body: string } | null;
+  factsUsed: string | null;
+  evidence: string | null;
+  history: { at: string; actor: string; text: string }[];
+  technical: [label: string, value: string][];
+};
+
+const GLYPH: Record<CheckResult, string> = { ok: '✓', warning: '!', blocked: '✕', not_checked: '–' };
+const WORD: Record<CheckResult, string> = { ok: 'OK', warning: 'Warning', blocked: 'Blocked', not_checked: 'Not checked' };
+const ORDER: Record<CheckResult, number> = { blocked: 0, warning: 1, ok: 2, not_checked: 3 };
+
+const bodyWithMarkers = (text: string): SafeHtml =>
+  html`${splitHidden(text).map((part) => (part.hidden ? html`<span class="marker">${part.text}</span>` : part.text))}`;
+
+const checksBlock = (checks: Check[], checkedAt: string): SafeHtml => {
+  const sorted = [...checks].sort((a, b) => ORDER[a.result] - ORDER[b.result]);
+  const ok = checks.filter((c) => c.result === 'ok').length;
+  const warnings = checks.filter((c) => c.result === 'warning').length;
+  const blocked = checks.filter((c) => c.result === 'blocked').length;
+  const summary = [`${ok} OK`, warnings ? `${warnings} warning${warnings > 1 ? 's' : ''}` : '', blocked ? `${blocked} blocked` : '']
+    .filter(Boolean)
+    .join(' · ');
+
+  return html`<section aria-labelledby="checks-h">
+    <div class="title-row"><h2 id="checks-h">Checks</h2><span class="small secondary">${summary}</span></div>
+    <ul class="checks">
+      ${sorted.map(
+        (check) => html`<li class="${check.result === 'blocked' ? 'blocked' : check.result === 'warning' ? 'warning' : ''}">
+          <span aria-hidden="true">${GLYPH[check.result]}</span>
+          <span>${check.label}: <strong>${WORD[check.result]}</strong> <span class="secondary">${check.text}</span>
+          ${check.link ? html` <a href="${check.link.href}">${check.link.label}</a>` : ''}</span>
+        </li>`,
+      )}
+    </ul>
+    <p class="tertiary small">Checked at ${checkedAt} IST. Checked again when you press Send.</p>
+  </section>`;
+};
+
+const limitsBlock = (l: Limits): SafeHtml => html`<section aria-labelledby="limits-h">
+  <h2 id="limits-h">Limits</h2>
+  ${l.left === 0
+    ? html`<p>Limit reached: 400 of 400 used. Sending resumes on ${l.nextMonth}.</p>`
+    : html`<p>${l.monthLabel} (IST) · ${l.used} of 400 used · ${l.left} left</p>`}
+  <meter min="0" max="400" value="${l.used}" aria-label="Monthly limit used"></meter>
+  ${l.waiting > 0 ? html`<p class="tertiary small">Includes ${l.waiting} waiting for a result.</p>` : ''}
+  <p>Today: ${l.todayUsed} of ${l.pace} · ${l.todayLeft} left</p>
+</section>`;
+
+const unknownBanner = (u: UnknownInfo, m: ReviewModel): Banner => ({
+  tone: 'warning',
+  role: 'alert',
+  title: 'Send result unknown. Check Gmail before doing anything else.',
+  extra: html`<p>Knitting asked Gmail to send this email on ${u.attemptAt} and did not get a clear answer: ${u.reason}.</p>
+    <p>It may have been sent. It still counts against this month's limit, and it cannot be sent again from here.</p>
+    <p><strong>What to check</strong></p>
+    <ol>
+      <li>Open the Sent folder of ${u.from} in Gmail.
+        ${u.gmailLink
+          ? html`<a href="${u.gmailLink}" target="_blank" rel="noopener noreferrer">Open Gmail Sent ↗</a>`
+          : html`In test mode, look in the fake Gmail log: <code>${u.fakeLogPath ?? ''}</code>`}</li>
+      <li>Look for an email to ${u.to} with the subject “${u.subject}”, sent ${u.windowText}.</li>
+      <li>Found it? Choose It was sent. Not there? Choose It was not sent.</li>
+      <li>Not sure? Leave it. Nothing happens until you decide.</li>
+    </ol>
+    <div class="actions">
+      <a class="button" href="/messages/${m.id}/resolve?outcome=sent">It was sent</a>
+      <a class="button" href="/messages/${m.id}/resolve?outcome=failed">It was not sent</a>
+    </div>
+    ${u.waitUntil
+      ? html`<p class="small">It has been ${u.minutes} minutes. Gmail can take a few minutes to show a sent email. If you can, wait until ${u.waitUntil} IST before choosing It was not sent.</p>`
+      : ''}`,
+});
+
+const step2Block = (m: ReviewModel): SafeHtml => {
+  const s = m.step2;
+
+  switch (s.kind) {
+    case 'hidden':
+      return html``;
+    case 'unknown':
+      return html`<div class="step"><span class="label">Step 2 · Send</span><p>Result unknown. See the steps above.</p></div>`;
+    case 'approve_first':
+      return html`<div class="step"><span class="label">Step 2 · Send</span>
+        <button class="button" type="button" disabled>Send approved email</button><p class="small tertiary">Approve first.</p></div>`;
+    case 'text':
+      return html`<div class="step"><span class="label">Step 2 · Send</span><p>${s.text}</p>${s.reload ? html`<a href="/messages/${m.id}">Check again</a>` : ''}</div>`;
+    case 'send':
+      return html`<div class="step"><span class="label">Step 2 · Send</span>
+        <p class="small secondary">Sends once, after a last check.</p>
+        ${s.enabled
+          ? html`<a class="button accent" href="/messages/${m.id}/send">Send approved email</a>`
+          : html`<button class="button" type="button" disabled>Send approved email</button>
+            <p class="small">Send is not possible yet:</p>
+            <ul class="blockers small">${s.blockers.map((b) => html`<li>${b}</li>`)}</ul>`}
+      </div>`;
+  }
+};
+
+export const reviewPage = (m: ReviewModel): string => {
+  const status = STATUS_WORDS[m.status];
+  const verification = verificationWord(m.verification);
+  const banners = m.unknown ? [unknownBanner(m.unknown, m), ...m.banners] : m.banners;
+
+  if (m.approvedVersion) {
+    const index = banners.findIndex((b) => b.title === 'This draft changed after you approved it.');
+
+    if (index >= 0) {
+      banners[index] = {
+        ...banners[index]!,
+        extra: html`<details><summary>Show the version you approved</summary>
+          <p><strong>${m.approvedVersion.subject}</strong></p><pre class="body">${m.approvedVersion.body}</pre></details>`,
+      };
+    }
+  }
+
+  const body = html`
+  <div class="title-row">
+    <div><h1>${m.title}</h1><p class="small tertiary">${m.subtitle.join(' · ')}</p></div>
+    ${statusTag(status.word, status.glyph, status.color)}
+  </div>
+  <div class="columns">
+    <section class="card" id="email" aria-label="Email">
+      <dl class="kv">
+        <dt>From</dt><dd>${m.from}</dd>
+        <dt>To</dt><dd>${m.to} <span class="tag ${m.verification === 'VALID' ? 'green' : 'orange'}"><span aria-hidden="true">${verification.glyph}</span> ${verification.word}</span>
+          <div class="small tertiary">${m.verificationNote}</div></dd>
+        <dt>Subject</dt><dd>${m.subject === '' ? html`<span class="tertiary">No subject</span>` : m.subject}</dd>
+      </dl>
+      <pre class="body">${bodyWithMarkers(m.body)}</pre>
+      ${m.links.length
+        ? html`<h3 class="small">Links in this message (${m.links.length})</h3>
+          <ul class="small">${m.links.map((link) => html`<li><code>${link}</code></li>`)}</ul>`
+        : ''}
+      <p class="small tertiary">${m.words} words · <a href="${m.editUrl}" target="_blank" rel="noopener noreferrer">Edit in Knitting ↗</a></p>
+    </section>
+    <aside class="card decision" aria-label="Decision">
+      <div class="step"><span class="label">Step 1 · Approve</span>
+        <p>${m.step1.text}</p>
+        ${m.step1.approve
+          ? html`<form method="post" action="/messages/${m.id}/approve">${hiddenCsrf(m.shell.csrf)}
+              <input type="hidden" name="contentHash" value="${m.contentHash}">
+              <button class="button accent" type="submit" ${m.step1.approveDisabledReason ? html`disabled` : ''}>Approve this version</button>
+            </form>
+            ${m.step1.approveDisabledReason ? html`<p class="small">${m.step1.approveDisabledReason}</p>` : ''}`
+          : ''}
+      </div>
+      ${step2Block(m)}
+      ${checksBlock(m.checks, m.checkedAt)}
+      ${limitsBlock(m.limits)}
+      ${m.more.reject || m.more.cancel || m.more.reply || m.more.bounce
+        ? html`<details><summary>More actions</summary>
+          ${m.more.reject
+            ? html`<form method="post" action="/messages/${m.id}/reject">${hiddenCsrf(m.shell.csrf)}
+                <input type="hidden" name="contentHash" value="${m.contentHash}">
+                <div class="field"><label for="reason">Reason (optional)</label>
+                <textarea id="reason" name="reason" rows="2" placeholder="Too generic; the job is closed"></textarea></div>
+                <button class="button" type="submit">Reject draft</button></form>`
+            : ''}
+          ${m.more.cancel ? html`<p><a class="button danger" href="/messages/${m.id}/cancel">Cancel message</a></p>` : ''}
+          ${m.more.reply || m.more.bounce
+            ? html`<div class="actions"><a class="button" href="/messages/${m.id}/outcome?kind=replied">Record reply</a>
+              <a class="button" href="/messages/${m.id}/outcome?kind=bounced">Record bounce</a></div>`
+            : ''}
+        </details>`
+        : ''}
+    </aside>
+  </div>
+  <section><h2>Evidence and facts used</h2>
+    <h3 class="small">Facts from your profile</h3>
+    <p>${m.factsUsed ? html`<span class="prewrap">${m.factsUsed}</span>` : html`<span class="tertiary">No profile facts recorded. This draft was written by hand.</span>`}</p>
+    <h3 class="small">Evidence</h3>
+    <p>${m.evidence ? html`<span class="prewrap">${m.evidence}</span>` : html`<span class="tertiary">No evidence attached. Check the email makes no claim you cannot back up.</span>`}</p>
+  </section>
+  <section><h2>History</h2>
+    <ol class="timeline">${m.history.map((e) => html`<li><time>${e.at}</time>${e.actor} · ${e.text}</li>`)}</ol>
+  </section>
+  <details><summary>Technical details</summary>
+    <dl class="kv">${m.technical.map(([label, value]) => html`<dt>${label}</dt><dd><code>${value}</code></dd>`)}</dl>
+  </details>`;
+
+  return page(m.shell, body, { notice: m.notice, banners, skipTarget: 'email' });
+};

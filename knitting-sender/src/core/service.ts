@@ -1,0 +1,1072 @@
+import type { CrmClient, CrmSenderStatus } from '../crm/types.ts';
+import { pgCode, withTx, type Actor, type Db, type Tx } from '../db/pool.ts';
+import { isSingleAddress, type OutgoingEmail } from '../gmail/mime.ts';
+import type { GmailResult, GmailSender } from '../gmail/types.ts';
+import { kolkataDayKey, kolkataMonthKey, type Clock } from './clock.ts';
+import { normalizeAddress } from './content-hash.ts';
+import { SenderError } from './errors.ts';
+import type { Logger } from './logger.ts';
+import { buildSnapshot, type Snapshot } from './snapshot.ts';
+import { MONTHLY_CAP, type MessageStatus } from './states.ts';
+
+export type SenderDeps = {
+  db: Db;
+  crm: CrmClient;
+  gmail: GmailSender;
+  clock: Clock;
+  /** The mailbox the sender sends from. Part of the content hash. */
+  fromAddress: string;
+  gmailTimeoutMs: number;
+  logger: Logger;
+  /** Test seam: runs after the reservation commits and before Gmail is called. */
+  hooks?: { afterReserve?: (messageId: string) => Promise<void> };
+};
+
+export type MessageRecord = {
+  id: string;
+  crmMessageId: string;
+  status: MessageStatus;
+  fromAddress: string;
+  toAddress: string;
+  subject: string;
+  body: string;
+  contactMethodId: string;
+  draftVersion: number;
+  contentHash: string;
+  contactVerification: string;
+  pipelineEntryId: string | null;
+  personName: string | null;
+  factsUsed: string | null;
+  evidence: string | null;
+  promptVersion: string | null;
+  model: string | null;
+  gmailMessageId: string | null;
+  gmailThreadId: string | null;
+  sentAt: Date | null;
+  resultCode: string | null;
+  resultDetail: string | null;
+  crmSyncedStatus: MessageStatus | null;
+  crmSyncAttempts: number;
+  crmSyncError: string | null;
+  createdAt: Date;
+  updatedAt: Date;
+};
+
+export type ApprovalRecord = {
+  id: string;
+  contentHash: string;
+  approvedBy: string;
+  approvedAt: Date;
+  approvedSubject: string | null;
+  approvedBody: string | null;
+  voidedAt: Date | null;
+  voidReason: string | null;
+};
+
+export type ReservationRecord = {
+  idempotencyKey: string;
+  monthKey: string;
+  dayKey: string;
+  state: 'open' | 'unknown' | 'accepted' | 'released';
+  createdAt: Date;
+  closedAt: Date | null;
+};
+
+export type BlockReason =
+  | 'kill_switch'
+  | 'not_approved'
+  | 'approval_changed'
+  | 'content_changed'
+  | 'contact_not_valid'
+  | 'suppressed'
+  | 'monthly_cap'
+  | 'daily_limit'
+  | 'crm_unreachable'
+  | 'draft_missing'
+  | 'gmail_not_ready'
+  | 'key_reused';
+
+export type SendOutcome =
+  | { result: 'sent'; gmailMessageId: string; gmailThreadId: string }
+  | { result: 'failed'; code: string; detail: string }
+  | { result: 'unknown'; code: string; detail: string }
+  | { result: 'blocked'; reason: BlockReason }
+  | { result: 'duplicate'; status: MessageStatus };
+
+export type HistoryEvent = { at: Date; actor: Actor; action: string; details: Record<string, unknown> };
+
+export type SuppressionReason = 'opt_out' | 'complaint' | 'bounce' | 'manual';
+
+export type QuotaSummary = {
+  monthKey: string;
+  dayKey: string;
+  cap: number;
+  accepted: number;
+  reserved: number;
+  remaining: number;
+  dailyLimit: number;
+  todayUsed: number;
+  todayRemaining: number;
+};
+
+export type SenderSettings = { sendingEnabled: boolean; dailyLimit: number; sendingChangedAt: Date | null };
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const IDEMPOTENCY_KEY = /^[A-Za-z0-9-]{8,100}$/;
+const CRM_ID = /^[A-Za-z0-9-]{1,100}$/;
+const LIVE_RESERVATION = "('open', 'unknown', 'accepted')";
+export const DAILY_LIMIT_MAX = 20;
+const SUPPRESSION_REASONS: SuppressionReason[] = ['opt_out', 'complaint', 'bounce', 'manual'];
+
+const MESSAGE_COLUMNS = `
+  id, crm_message_id, status, from_address, to_address, subject, body, contact_method_id, draft_version,
+  content_hash, contact_verification, pipeline_entry_id, person_name, facts_used, evidence, prompt_version,
+  model, gmail_message_id, gmail_thread_id, sent_at, result_code, result_detail, crm_synced_status,
+  crm_sync_attempts, crm_sync_error, created_at, updated_at`;
+
+const toMessage = (row: Record<string, any>): MessageRecord => ({
+  id: row.id,
+  crmMessageId: row.crm_message_id,
+  status: row.status,
+  fromAddress: row.from_address,
+  toAddress: row.to_address,
+  subject: row.subject,
+  body: row.body,
+  contactMethodId: row.contact_method_id,
+  draftVersion: row.draft_version,
+  contentHash: row.content_hash,
+  contactVerification: row.contact_verification,
+  pipelineEntryId: row.pipeline_entry_id,
+  personName: row.person_name,
+  factsUsed: row.facts_used,
+  evidence: row.evidence,
+  promptVersion: row.prompt_version,
+  model: row.model,
+  gmailMessageId: row.gmail_message_id,
+  gmailThreadId: row.gmail_thread_id,
+  sentAt: row.sent_at,
+  resultCode: row.result_code,
+  resultDetail: row.result_detail,
+  crmSyncedStatus: row.crm_synced_status,
+  crmSyncAttempts: row.crm_sync_attempts,
+  crmSyncError: row.crm_sync_error,
+  createdAt: row.created_at,
+  updatedAt: row.updated_at,
+});
+
+const toApproval = (row: Record<string, any>): ApprovalRecord => ({
+  id: row.id,
+  contentHash: row.content_hash,
+  approvedBy: row.approved_by,
+  approvedAt: row.approved_at,
+  approvedSubject: row.approved_subject,
+  approvedBody: row.approved_body,
+  voidedAt: row.voided_at,
+  voidReason: row.void_reason,
+});
+
+const setActor = (tx: Tx, actor: Actor) => tx.query("SELECT set_config('knitting.actor', $1, true)", [actor]);
+
+const audit = (
+  tx: Tx | Db,
+  actor: Actor,
+  action: string,
+  messageId: string | null,
+  details: Record<string, unknown> = {},
+) =>
+  tx.query('INSERT INTO audit_event (actor, action, message_id, details) VALUES ($1, $2, $3, $4)', [
+    actor,
+    action,
+    messageId,
+    JSON.stringify(details),
+  ]);
+
+const assertUuid = (id: string): void => {
+  if (!UUID.test(id)) throw new SenderError('not_found', 'Email not found.');
+};
+
+const SNAPSHOT_ASSIGNMENTS = `
+  from_address = $2, to_address = $3, subject = $4, body = $5, contact_method_id = $6, draft_version = $7,
+  content_hash = $8, contact_verification = $9, pipeline_entry_id = $10, person_name = $11, facts_used = $12,
+  evidence = $13, prompt_version = $14, model = $15`;
+
+const snapshotParams = (s: Snapshot) => [
+  s.fromAddress,
+  s.toAddress,
+  s.subject,
+  s.body,
+  s.contactMethodId,
+  s.draftVersion,
+  s.contentHash,
+  s.contactVerification,
+  s.pipelineEntryId,
+  s.personName,
+  s.factsUsed,
+  s.evidence,
+  s.promptVersion,
+  s.model,
+];
+
+/**
+ * Every rule about approval, quota, suppression, the kill switch and sending.
+ * The HTTP layer only calls these methods; nothing else changes sender state.
+ */
+export class SenderService {
+  readonly #deps: SenderDeps;
+
+  constructor(deps: SenderDeps) {
+    this.#deps = deps;
+  }
+
+  get testMode(): boolean {
+    return this.#deps.gmail.kind === 'fake';
+  }
+
+  get fromAddress(): string {
+    return this.#deps.fromAddress;
+  }
+
+  get gmailTimeoutMs(): number {
+    return this.#deps.gmailTimeoutMs;
+  }
+
+  // ------------------------------------------------------------------ reading
+
+  async getMessage(id: string): Promise<MessageRecord> {
+    assertUuid(id);
+    const { rows } = await this.#deps.db.query(`SELECT ${MESSAGE_COLUMNS} FROM message WHERE id = $1`, [id]);
+
+    if (!rows[0]) throw new SenderError('not_found', 'Email not found.');
+
+    return toMessage(rows[0]);
+  }
+
+  async findByCrmId(crmMessageId: string): Promise<MessageRecord | null> {
+    const { rows } = await this.#deps.db.query(`SELECT ${MESSAGE_COLUMNS} FROM message WHERE crm_message_id = $1`, [
+      crmMessageId,
+    ]);
+
+    return rows[0] ? toMessage(rows[0]) : null;
+  }
+
+  async listMessages(): Promise<MessageRecord[]> {
+    const { rows } = await this.#deps.db.query(
+      `SELECT ${MESSAGE_COLUMNS} FROM message ORDER BY updated_at DESC LIMIT 500`,
+    );
+
+    return rows.map(toMessage);
+  }
+
+  /** Earlier emails to the same address (for the "Earlier contact" warning). */
+  async earlierMessagesTo(address: string, excludeId: string): Promise<MessageRecord[]> {
+    const { rows } = await this.#deps.db.query(
+      `SELECT ${MESSAGE_COLUMNS} FROM message
+        WHERE to_address = $1 AND id <> $2 AND status IN ('sent', 'unknown', 'bounced', 'replied', 'sending')
+        ORDER BY created_at DESC`,
+      [normalizeAddress(address), excludeId],
+    );
+
+    return rows.map(toMessage);
+  }
+
+  async activeApproval(messageId: string): Promise<ApprovalRecord | null> {
+    const { rows } = await this.#deps.db.query(
+      'SELECT * FROM approval WHERE message_id = $1 AND voided_at IS NULL',
+      [messageId],
+    );
+
+    return rows[0] ? toApproval(rows[0]) : null;
+  }
+
+  /** The most recent approval, voided or not (sent messages keep theirs). */
+  async latestApproval(messageId: string): Promise<ApprovalRecord | null> {
+    const { rows } = await this.#deps.db.query(
+      'SELECT * FROM approval WHERE message_id = $1 ORDER BY approved_at DESC LIMIT 1',
+      [messageId],
+    );
+
+    return rows[0] ? toApproval(rows[0]) : null;
+  }
+
+  async lastVoidedApproval(messageId: string): Promise<ApprovalRecord | null> {
+    const { rows } = await this.#deps.db.query(
+      'SELECT * FROM approval WHERE message_id = $1 AND voided_at IS NOT NULL ORDER BY voided_at DESC LIMIT 1',
+      [messageId],
+    );
+
+    return rows[0] ? toApproval(rows[0]) : null;
+  }
+
+  async reservationFor(messageId: string): Promise<ReservationRecord | null> {
+    const { rows } = await this.#deps.db.query(
+      `SELECT idempotency_key, month_key, to_char(day_key, 'YYYY-MM-DD') AS day_key, state, created_at, closed_at
+         FROM send_reservation WHERE message_id = $1 ORDER BY created_at DESC LIMIT 1`,
+      [messageId],
+    );
+    const row = rows[0];
+
+    return row
+      ? {
+          idempotencyKey: row.idempotency_key,
+          monthKey: row.month_key,
+          dayKey: row.day_key,
+          state: row.state,
+          createdAt: row.created_at,
+          closedAt: row.closed_at,
+        }
+      : null;
+  }
+
+  async history(messageId: string): Promise<HistoryEvent[]> {
+    const { rows } = await this.#deps.db.query(
+      'SELECT at, actor, action, details FROM audit_event WHERE message_id = $1 ORDER BY id',
+      [messageId],
+    );
+
+    return rows.map((row) => ({ at: row.at, actor: row.actor, action: row.action, details: row.details }));
+  }
+
+  async recentActivity(limit = 50): Promise<(HistoryEvent & { messageId: string | null })[]> {
+    const { rows } = await this.#deps.db.query(
+      'SELECT at, actor, action, message_id, details FROM audit_event ORDER BY id DESC LIMIT $1',
+      [limit],
+    );
+
+    return rows.map((row) => ({
+      at: row.at,
+      actor: row.actor,
+      action: row.action,
+      messageId: row.message_id,
+      details: row.details,
+    }));
+  }
+
+  async settings(): Promise<SenderSettings> {
+    const { rows } = await this.#deps.db.query('SELECT sending_enabled, daily_limit, sending_changed_at FROM settings');
+
+    return {
+      sendingEnabled: rows[0].sending_enabled,
+      dailyLimit: rows[0].daily_limit,
+      sendingChangedAt: rows[0].sending_changed_at,
+    };
+  }
+
+  async quotaSummary(): Promise<QuotaSummary> {
+    const now = this.#deps.clock();
+    const monthKey = kolkataMonthKey(now);
+    const dayKey = kolkataDayKey(now);
+    const [quota, today, settings] = await Promise.all([
+      this.#deps.db.query('SELECT accepted, reserved FROM monthly_quota WHERE month_key = $1', [monthKey]),
+      this.#deps.db.query(
+        `SELECT count(*)::int AS n FROM send_reservation WHERE day_key = $1 AND state IN ${LIVE_RESERVATION}`,
+        [dayKey],
+      ),
+      this.settings(),
+    ]);
+    const accepted = quota.rows[0]?.accepted ?? 0;
+    const reserved = quota.rows[0]?.reserved ?? 0;
+    const todayUsed = today.rows[0].n;
+
+    return {
+      monthKey,
+      dayKey,
+      cap: MONTHLY_CAP,
+      accepted,
+      reserved,
+      remaining: Math.max(0, MONTHLY_CAP - accepted - reserved),
+      dailyLimit: settings.dailyLimit,
+      todayUsed,
+      todayRemaining: Math.max(0, settings.dailyLimit - todayUsed),
+    };
+  }
+
+  async isSuppressed(email: string): Promise<boolean> {
+    return (await this.suppressionFor(email)) !== null;
+  }
+
+  async suppressionFor(email: string): Promise<{ reason: SuppressionReason; createdAt: Date } | null> {
+    const { rows } = await this.#deps.db.query('SELECT reason, created_at FROM suppression WHERE email = $1', [
+      normalizeAddress(email),
+    ]);
+
+    return rows[0] ? { reason: rows[0].reason, createdAt: rows[0].created_at } : null;
+  }
+
+  async listSuppression(): Promise<{ email: string; reason: SuppressionReason; source: string; note: string | null; createdAt: Date }[]> {
+    const { rows } = await this.#deps.db.query(
+      'SELECT email, reason, source, note, created_at FROM suppression ORDER BY created_at DESC LIMIT 500',
+    );
+
+    return rows.map((row) => ({ email: row.email, reason: row.reason, source: row.source, note: row.note, createdAt: row.created_at }));
+  }
+
+  gmailReadiness() {
+    return this.#deps.gmail.readiness();
+  }
+
+  /** Drafts in the CRM, for the queue. Throws CrmUnavailableError when unreachable. */
+  listCrmDrafts() {
+    return this.#deps.crm.listDrafts();
+  }
+
+  /** Audit events that are not about one message (sign-in, Gmail connect). Never pass secrets. */
+  async recordEvent(actor: Actor, action: string, details: Record<string, unknown> = {}): Promise<void> {
+    await audit(this.#deps.db, actor, action, null, details);
+  }
+
+  // ------------------------------------------------------------------ review and approval
+
+  /** draft -> pending_approval when the owner opens it. Re-opening refreshes the snapshot. */
+  async openForReview(crmMessageId: string, owner: string): Promise<MessageRecord> {
+    if (!CRM_ID.test(crmMessageId)) throw new SenderError('invalid_input', 'That is not a draft id.');
+
+    let draft;
+
+    try {
+      draft = await this.#deps.crm.getDraft(crmMessageId);
+    } catch (error) {
+      this.#deps.logger.warn('crm read failed', { error: (error as Error).message });
+      throw new SenderError('crm_unreachable', 'Could not reach Knitting.');
+    }
+
+    if (!draft) throw new SenderError('not_found', 'Email not found.');
+
+    const snapshot = buildSnapshot(draft, this.#deps.fromAddress);
+
+    for (let attempt = 0; ; attempt++) {
+      try {
+        return await withTx(this.#deps.db, 'owner', (tx) => this.#upsertSnapshot(tx, crmMessageId, snapshot, owner));
+      } catch (error) {
+        // Two first opens at once: the second sees the first one's row on retry.
+        if (pgCode(error) === '23505' && attempt === 0) continue;
+        throw error;
+      }
+    }
+  }
+
+  async #upsertSnapshot(tx: Tx, crmMessageId: string, snapshot: Snapshot, owner: string): Promise<MessageRecord> {
+    const { rows } = await tx.query(`SELECT ${MESSAGE_COLUMNS} FROM message WHERE crm_message_id = $1 FOR UPDATE`, [
+      crmMessageId,
+    ]);
+    const existing = rows[0] ? toMessage(rows[0]) : null;
+
+    if (!existing) {
+      const inserted = await tx.query(
+        `INSERT INTO message (crm_message_id, from_address, to_address, subject, body, contact_method_id, draft_version,
+                              content_hash, contact_verification, pipeline_entry_id, person_name, facts_used, evidence,
+                              prompt_version, model)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15) RETURNING id`,
+        [crmMessageId, ...snapshotParams(snapshot)],
+      );
+      const id = inserted.rows[0].id;
+      await tx.query("UPDATE message SET status = 'pending_approval' WHERE id = $1", [id]);
+      await audit(tx, 'owner', 'message.opened', id, { by: owner, draftVersion: snapshot.draftVersion });
+
+      return this.#reload(tx, id);
+    }
+
+    const changed = existing.contentHash !== snapshot.contentHash;
+
+    if (existing.status === 'draft' || existing.status === 'pending_approval') {
+      await tx.query(`UPDATE message SET ${SNAPSHOT_ASSIGNMENTS} WHERE id = $1`, [existing.id, ...snapshotParams(snapshot)]);
+
+      if (existing.status === 'draft') await tx.query("UPDATE message SET status = 'pending_approval' WHERE id = $1", [existing.id]);
+      if (changed) await audit(tx, 'owner', 'message.refreshed', existing.id, { draftVersion: snapshot.draftVersion });
+    } else if (existing.status === 'approved' && changed) {
+      await setActor(tx, 'system');
+      await tx.query(`UPDATE message SET status = 'pending_approval', ${SNAPSHOT_ASSIGNMENTS} WHERE id = $1`, [
+        existing.id,
+        ...snapshotParams(snapshot),
+      ]);
+      await audit(tx, 'system', 'approval.voided', existing.id, { reason: 'content_changed', draftVersion: snapshot.draftVersion });
+    } else {
+      // Later states keep their content. Only display fields refresh.
+      await tx.query(
+        'UPDATE message SET person_name = $2, facts_used = $3, evidence = $4, prompt_version = $5, model = $6, contact_verification = $7 WHERE id = $1',
+        [existing.id, snapshot.personName, snapshot.factsUsed, snapshot.evidence, snapshot.promptVersion, snapshot.model, existing.status === 'approved' ? snapshot.contactVerification : existing.contactVerification],
+      );
+    }
+
+    return this.#reload(tx, existing.id);
+  }
+
+  async #reload(tx: Tx, id: string): Promise<MessageRecord> {
+    const { rows } = await tx.query(`SELECT ${MESSAGE_COLUMNS} FROM message WHERE id = $1`, [id]);
+
+    return toMessage(rows[0]);
+  }
+
+  async #lock(tx: Tx, id: string): Promise<MessageRecord> {
+    assertUuid(id);
+    const { rows } = await tx.query(`SELECT ${MESSAGE_COLUMNS} FROM message WHERE id = $1 FOR UPDATE`, [id]);
+
+    if (!rows[0]) throw new SenderError('not_found', 'Email not found.');
+
+    return toMessage(rows[0]);
+  }
+
+  /** pending_approval -> approved, bound to the hash the owner was shown. */
+  async approve(messageId: string, shownHash: string, owner: string): Promise<MessageRecord> {
+    return withTx(this.#deps.db, 'owner', async (tx) => {
+      const message = await this.#lock(tx, messageId);
+
+      if (message.status !== 'pending_approval') {
+        throw new SenderError('invalid_state', 'Only an email waiting for approval can be approved.');
+      }
+
+      if (message.contentHash !== shownHash) {
+        throw new SenderError('hash_mismatch', 'The draft changed while you were reading. Nothing was approved.');
+      }
+
+      if (message.subject.trim() === '' || message.body.trim() === '') {
+        throw new SenderError('invalid_draft', 'Add a subject and body in Knitting first.');
+      }
+
+      await tx.query(
+        `INSERT INTO approval (message_id, content_hash, approved_by, approved_at, approved_subject, approved_body)
+         VALUES ($1, $2, $3, $4, $5, $6)`,
+        [message.id, message.contentHash, owner, this.#deps.clock(), message.subject, message.body],
+      );
+      await tx.query("UPDATE message SET status = 'approved' WHERE id = $1", [message.id]);
+      await audit(tx, 'owner', 'message.approved', message.id, {
+        by: owner,
+        draftVersion: message.draftVersion,
+        contentHash: message.contentHash,
+      });
+
+      return this.#reload(tx, message.id);
+    });
+  }
+
+  async reject(messageId: string, owner: string, options: { contentHash?: string; reason?: string } = {}): Promise<MessageRecord> {
+    const reason = (options.reason ?? '').trim().slice(0, 1000);
+
+    return this.#ownerTransition(messageId, ['pending_approval'], 'rejected', options.contentHash, 'message.rejected', {
+      by: owner,
+      ...(reason ? { reason } : {}),
+    });
+  }
+
+  async cancel(messageId: string, owner: string, options: { contentHash?: string } = {}): Promise<MessageRecord> {
+    return this.#ownerTransition(
+      messageId,
+      ['draft', 'pending_approval', 'approved'],
+      'cancelled',
+      options.contentHash,
+      'message.cancelled',
+      { by: owner },
+    );
+  }
+
+  async #ownerTransition(
+    messageId: string,
+    from: MessageStatus[],
+    to: MessageStatus,
+    expectedHash: string | undefined,
+    action: string,
+    details: Record<string, unknown>,
+  ): Promise<MessageRecord> {
+    return withTx(this.#deps.db, 'owner', async (tx) => {
+      const message = await this.#lock(tx, messageId);
+
+      if (!from.includes(message.status)) throw new SenderError('invalid_state', `This email can no longer be ${to}.`);
+      if (expectedHash !== undefined && expectedHash !== message.contentHash) {
+        throw new SenderError('hash_mismatch', 'The draft changed while you were reading. Nothing was changed.');
+      }
+
+      await tx.query('UPDATE message SET status = $2 WHERE id = $1', [message.id, to]);
+      await audit(tx, 'owner', action, message.id, details);
+
+      return this.#reload(tx, message.id);
+    });
+  }
+
+  // ------------------------------------------------------------------ sending
+
+  /**
+   * approved -> sending -> sent | failed | unknown. Every check is repeated here.
+   * `expected` is the approval id and hash the confirmation page showed.
+   */
+  async send(
+    messageId: string,
+    idempotencyKey: string,
+    owner: string,
+    expected?: { approvalId: string; contentHash: string },
+  ): Promise<SendOutcome> {
+    if (!IDEMPOTENCY_KEY.test(idempotencyKey)) throw new SenderError('invalid_input', 'Malformed send key.');
+
+    const replay = await this.#replay(messageId, idempotencyKey);
+
+    if (replay) return replay;
+
+    const message = await this.getMessage(messageId);
+    const block = (reason: BlockReason) => this.#blocked(message.id, reason, owner);
+
+    if (message.status !== 'approved') return block('not_approved');
+
+    if (expected) {
+      const approval = await this.activeApproval(message.id);
+
+      if (!approval || approval.id !== expected.approvalId || approval.contentHash !== expected.contentHash) {
+        return block('approval_changed');
+      }
+    }
+
+    const readiness = await this.#deps.gmail.readiness();
+
+    if (!readiness.ready || normalizeAddress(readiness.fromAddress) !== normalizeAddress(message.fromAddress)) {
+      return block('gmail_not_ready');
+    }
+
+    // Read the CRM again. Unreachable means no send.
+    let draft;
+
+    try {
+      draft = await this.#deps.crm.getDraft(message.crmMessageId);
+    } catch (error) {
+      this.#deps.logger.warn('crm read failed at send', { error: (error as Error).message });
+      return block('crm_unreachable');
+    }
+
+    if (!draft) return block('draft_missing');
+
+    let fresh: Snapshot | null;
+
+    try {
+      fresh = buildSnapshot(draft, this.#deps.fromAddress);
+    } catch {
+      fresh = null;
+    }
+
+    if (!fresh || fresh.contentHash !== message.contentHash) {
+      await this.#voidApproval(message.id, fresh, 'content_changed');
+      return block('content_changed');
+    }
+
+    if (fresh.contactVerification !== 'VALID') {
+      await this.#voidApproval(message.id, fresh, 'contact_not_valid');
+      return block('contact_not_valid');
+    }
+
+    let reserved: { outcome: SendOutcome } | { email: OutgoingEmail };
+
+    try {
+      reserved = await withTx(this.#deps.db, 'owner', (tx) => this.#reserve(tx, message.id, idempotencyKey, owner, expected));
+    } catch (error) {
+      if (pgCode(error) === '23505') {
+        return (await this.#replay(messageId, idempotencyKey)) ?? block('not_approved');
+      }
+
+      throw error;
+    }
+
+    if ('outcome' in reserved) {
+      if (reserved.outcome.result === 'blocked') await this.#auditBlocked(message.id, reserved.outcome.reason, owner);
+
+      return reserved.outcome;
+    }
+
+    await this.#deps.hooks?.afterReserve?.(message.id);
+
+    const result = await this.#callGmailOnce(reserved.email);
+
+    return this.#finish(message.id, result);
+  }
+
+  async #replay(messageId: string, idempotencyKey: string): Promise<SendOutcome | null> {
+    const { rows } = await this.#deps.db.query(
+      'SELECT r.message_id, m.status FROM send_reservation r JOIN message m ON m.id = r.message_id WHERE r.idempotency_key = $1',
+      [idempotencyKey],
+    );
+
+    if (!rows[0]) return null;
+    if (rows[0].message_id !== messageId) return { result: 'blocked', reason: 'key_reused' };
+
+    return { result: 'duplicate', status: rows[0].status };
+  }
+
+  async #blocked(messageId: string, reason: BlockReason, owner: string): Promise<SendOutcome> {
+    await this.#auditBlocked(messageId, reason, owner);
+
+    return { result: 'blocked', reason };
+  }
+
+  #auditBlocked(messageId: string, reason: BlockReason, owner: string) {
+    return audit(this.#deps.db, 'owner', 'send.blocked', messageId, { by: owner, reason });
+  }
+
+  /** approved -> pending_approval (system). Stores the new snapshot when it is representable. */
+  async #voidApproval(messageId: string, fresh: Snapshot | null, reason: string): Promise<void> {
+    await withTx(this.#deps.db, 'system', async (tx) => {
+      const message = await this.#lock(tx, messageId);
+
+      if (message.status !== 'approved') return;
+
+      if (fresh) {
+        await tx.query(`UPDATE message SET status = 'pending_approval', ${SNAPSHOT_ASSIGNMENTS} WHERE id = $1`, [
+          messageId,
+          ...snapshotParams(fresh),
+        ]);
+      } else {
+        await tx.query("UPDATE message SET status = 'pending_approval' WHERE id = $1", [messageId]);
+      }
+
+      await audit(tx, 'system', 'approval.voided', messageId, { reason });
+    });
+  }
+
+  /** CONTRACT section 6: one transaction, month row locked. */
+  async #reserve(
+    tx: Tx,
+    messageId: string,
+    idempotencyKey: string,
+    owner: string,
+    expected?: { approvalId: string; contentHash: string },
+  ): Promise<{ outcome: SendOutcome } | { email: OutgoingEmail }> {
+    const blocked = (reason: BlockReason) => ({ outcome: { result: 'blocked', reason } as SendOutcome });
+    const message = await this.#lock(tx, messageId);
+
+    if (message.status !== 'approved') return blocked('not_approved');
+
+    // 1. kill switch (shared lock: turning it off waits for in-flight reservations, then wins)
+    const settings = (await tx.query('SELECT sending_enabled, daily_limit FROM settings WHERE id = 1 FOR SHARE')).rows[0];
+
+    if (!settings?.sending_enabled) return blocked('kill_switch');
+
+    // 2. approval exists and its hash matches
+    const approval = (await tx.query('SELECT id, content_hash FROM approval WHERE message_id = $1 AND voided_at IS NULL', [messageId])).rows[0];
+
+    if (!approval || approval.content_hash !== message.contentHash) return blocked('not_approved');
+    if (expected && (approval.id !== expected.approvalId || approval.content_hash !== expected.contentHash)) {
+      return blocked('approval_changed');
+    }
+
+    // 3. recipient not suppressed
+    if ((await tx.query('SELECT 1 FROM suppression WHERE email = $1', [message.toAddress])).rowCount) {
+      return blocked('suppressed');
+    }
+
+    // 4. monthly cap, Asia/Kolkata month, row locked
+    const now = this.#deps.clock();
+    const monthKey = kolkataMonthKey(now);
+    const dayKey = kolkataDayKey(now);
+    await tx.query('INSERT INTO monthly_quota (month_key) VALUES ($1) ON CONFLICT (month_key) DO NOTHING', [monthKey]);
+    const quota = (await tx.query('SELECT accepted, reserved FROM monthly_quota WHERE month_key = $1 FOR UPDATE', [monthKey])).rows[0];
+
+    if (quota.accepted + quota.reserved >= MONTHLY_CAP) return blocked('monthly_cap');
+
+    // 5. daily pacing, Asia/Kolkata day (serialised by the month row lock)
+    const today = (
+      await tx.query(`SELECT count(*)::int AS n FROM send_reservation WHERE day_key = $1 AND state IN ${LIVE_RESERVATION}`, [dayKey])
+    ).rows[0].n;
+
+    if (today >= settings.daily_limit) return blocked('daily_limit');
+
+    // 6. reservation (unique per message and per key), reserved + 1
+    await tx.query(
+      `INSERT INTO send_reservation (idempotency_key, message_id, month_key, day_key, created_at)
+       VALUES ($1, $2, $3, $4, $5)`,
+      [idempotencyKey, messageId, monthKey, dayKey, now],
+    );
+    await tx.query('UPDATE monthly_quota SET reserved = reserved + 1, updated_at = now() WHERE month_key = $1', [monthKey]);
+    await tx.query("UPDATE message SET status = 'sending' WHERE id = $1", [messageId]);
+    await audit(tx, 'owner', 'send.reserved', messageId, { by: owner, monthKey, dayKey, idempotencyKey });
+
+    return {
+      email: {
+        from: message.fromAddress,
+        to: message.toAddress,
+        subject: message.subject,
+        body: message.body,
+        idempotencyKey,
+      },
+    };
+  }
+
+  /** Exactly one call. A timeout or exception is ambiguous: it may have been sent. */
+  async #callGmailOnce(email: OutgoingEmail): Promise<GmailResult> {
+    const controller = new AbortController();
+    const seconds = this.#deps.gmailTimeoutMs / 1000;
+    let timer: NodeJS.Timeout | undefined;
+    const timeout = new Promise<GmailResult>((resolve) => {
+      timer = setTimeout(() => {
+        controller.abort();
+        resolve({ kind: 'ambiguous', code: 'timeout', detail: `the request timed out after ${seconds} seconds` });
+      }, this.#deps.gmailTimeoutMs);
+    });
+
+    try {
+      return await Promise.race([this.#deps.gmail.send(email, controller.signal), timeout]);
+    } catch (error) {
+      if (controller.signal.aborted) {
+        return { kind: 'ambiguous', code: 'timeout', detail: `the request timed out after ${seconds} seconds` };
+      }
+
+      this.#deps.logger.warn('gmail call failed', { error: (error as Error).message });
+
+      return { kind: 'ambiguous', code: 'connection_dropped', detail: 'the connection dropped' };
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  async #finish(messageId: string, result: GmailResult): Promise<SendOutcome> {
+    try {
+      return await withTx(this.#deps.db, 'system', async (tx) => {
+        await this.#lock(tx, messageId);
+        const reservation = (
+          await tx.query("SELECT id, month_key FROM send_reservation WHERE message_id = $1 AND state = 'open' FOR UPDATE", [messageId])
+        ).rows[0];
+        const now = this.#deps.clock();
+
+        if (result.kind === 'accepted') {
+          await tx.query("UPDATE send_reservation SET state = 'accepted', closed_at = $2, provider_result = $3 WHERE id = $1", [
+            reservation.id,
+            now,
+            result.messageId,
+          ]);
+          await tx.query(
+            'UPDATE monthly_quota SET reserved = reserved - 1, accepted = accepted + 1, updated_at = now() WHERE month_key = $1',
+            [reservation.month_key],
+          );
+          await tx.query(
+            "UPDATE message SET status = 'sent', gmail_message_id = $2, gmail_thread_id = $3, sent_at = $4, result_code = NULL, result_detail = NULL WHERE id = $1",
+            [messageId, result.messageId, result.threadId, now],
+          );
+          await audit(tx, 'system', 'send.accepted', messageId, { gmailMessageId: result.messageId, test: this.testMode });
+
+          return { result: 'sent', gmailMessageId: result.messageId, gmailThreadId: result.threadId } as const;
+        }
+
+        if (result.kind === 'refused') {
+          await tx.query("UPDATE send_reservation SET state = 'released', closed_at = $2, provider_result = $3 WHERE id = $1", [
+            reservation.id,
+            now,
+            result.code,
+          ]);
+          await tx.query('UPDATE monthly_quota SET reserved = reserved - 1, updated_at = now() WHERE month_key = $1', [
+            reservation.month_key,
+          ]);
+          await tx.query("UPDATE message SET status = 'failed', result_code = $2, result_detail = $3 WHERE id = $1", [
+            messageId,
+            result.code,
+            result.detail,
+          ]);
+          await audit(tx, 'system', 'send.refused', messageId, { code: result.code, detail: result.detail });
+
+          return { result: 'failed', code: result.code, detail: result.detail } as const;
+        }
+
+        // Ambiguous: keep the reservation; it counts against the cap until the owner decides.
+        await tx.query("UPDATE send_reservation SET state = 'unknown', provider_result = $2 WHERE id = $1", [reservation.id, result.code]);
+        await tx.query("UPDATE message SET status = 'unknown', result_code = $2, result_detail = $3 WHERE id = $1", [
+          messageId,
+          result.code,
+          result.detail,
+        ]);
+        await audit(tx, 'system', 'send.unknown', messageId, { code: result.code, detail: result.detail });
+
+        return { result: 'unknown', code: result.code, detail: result.detail } as const;
+      });
+    } catch (error) {
+      // The message stays `sending`; start-up recovery turns it into `unknown`.
+      this.#deps.logger.error('could not record the Gmail result', { messageId, error: (error as Error).message });
+
+      return { result: 'unknown', code: 'not_recorded', detail: 'the result could not be saved; restart the sender' };
+    }
+  }
+
+  /** On start-up every `sending` message becomes `unknown`. Its reservation is kept. */
+  async recoverInterruptedSends(): Promise<number> {
+    const restartedAt = this.#deps.clock();
+
+    return withTx(this.#deps.db, 'system', async (tx) => {
+      const { rows } = await tx.query("SELECT id FROM message WHERE status = 'sending' ORDER BY id FOR UPDATE");
+
+      for (const { id } of rows) {
+        await tx.query("UPDATE send_reservation SET state = 'unknown', provider_result = 'restart' WHERE message_id = $1 AND state = 'open'", [id]);
+        await tx.query("UPDATE message SET status = 'unknown', result_code = 'restart', result_detail = $2 WHERE id = $1", [
+          id,
+          restartedAt.toISOString(),
+        ]);
+        await audit(tx, 'system', 'send.recovered_unknown', id, { code: 'restart', restartedAt: restartedAt.toISOString() });
+      }
+
+      return rows.length;
+    });
+  }
+
+  /** unknown -> sent | failed, owner only, after checking the Sent folder. */
+  async resolveUnknown(
+    messageId: string,
+    outcome: 'sent' | 'failed',
+    owner: string,
+    options: { note?: string } = {},
+  ): Promise<MessageRecord> {
+    const note = (options.note ?? '').trim();
+
+    if (note.length > 500 || /[\r\n]/.test(note)) throw new SenderError('invalid_input', 'The note must be one short line.');
+
+    return withTx(this.#deps.db, 'owner', async (tx) => {
+      const message = await this.#lock(tx, messageId);
+
+      if (message.status !== 'unknown') throw new SenderError('invalid_state', 'Only an email with an unknown result can be resolved.');
+
+      const reservation = (
+        await tx.query("SELECT id, month_key, created_at FROM send_reservation WHERE message_id = $1 AND state = 'unknown' FOR UPDATE", [messageId])
+      ).rows[0];
+      const now = this.#deps.clock();
+
+      if (outcome === 'sent') {
+        await tx.query("UPDATE send_reservation SET state = 'accepted', closed_at = $2, provider_result = 'owner' WHERE id = $1", [reservation.id, now]);
+        await tx.query('UPDATE monthly_quota SET reserved = reserved - 1, accepted = accepted + 1, updated_at = now() WHERE month_key = $1', [
+          reservation.month_key,
+        ]);
+        await tx.query("UPDATE message SET status = 'sent', sent_at = $2 WHERE id = $1", [messageId, reservation.created_at]);
+      } else {
+        await tx.query("UPDATE send_reservation SET state = 'released', closed_at = $2, provider_result = 'owner' WHERE id = $1", [reservation.id, now]);
+        await tx.query('UPDATE monthly_quota SET reserved = reserved - 1, updated_at = now() WHERE month_key = $1', [reservation.month_key]);
+        await tx.query(
+          "UPDATE message SET status = 'failed', result_code = 'owner_marked_not_sent', result_detail = NULL WHERE id = $1",
+          [messageId],
+        );
+      }
+
+      await audit(tx, 'owner', outcome === 'sent' ? 'send.resolved_sent' : 'send.resolved_failed', messageId, {
+        by: owner,
+        ...(note ? { note } : {}),
+      });
+
+      return this.#reload(tx, messageId);
+    });
+  }
+
+  /** sent -> bounced | replied, recorded by hand. A bounce suppresses the address unless told not to. */
+  async recordOutcome(
+    messageId: string,
+    outcome: 'bounced' | 'replied',
+    owner: string,
+    options: { suppress?: boolean; on?: string } = {},
+  ): Promise<MessageRecord> {
+    const on = options.on && /^\d{4}-\d{2}-\d{2}$/.test(options.on) ? options.on : undefined;
+
+    return withTx(this.#deps.db, 'owner', async (tx) => {
+      const message = await this.#lock(tx, messageId);
+
+      if (message.status !== 'sent') throw new SenderError('invalid_state', 'Only a sent email can get a reply or bounce.');
+
+      await tx.query('UPDATE message SET status = $2 WHERE id = $1', [messageId, outcome]);
+      await audit(tx, 'owner', outcome === 'bounced' ? 'outcome.bounced' : 'outcome.replied', messageId, {
+        by: owner,
+        ...(on ? { on } : {}),
+      });
+
+      if (outcome === 'bounced' && options.suppress !== false) {
+        const added = await tx.query(
+          "INSERT INTO suppression (email, reason, source) VALUES ($1, 'bounce', $2) ON CONFLICT (email) DO NOTHING",
+          [message.toAddress, `message:${messageId}`],
+        );
+
+        if (added.rowCount) await audit(tx, 'owner', 'suppression.added', messageId, { by: owner, reason: 'bounce' });
+      }
+
+      return this.#reload(tx, messageId);
+    });
+  }
+
+  // ------------------------------------------------------------------ controls
+
+  async setSendingEnabled(enabled: boolean, owner: string): Promise<void> {
+    await withTx(this.#deps.db, 'owner', async (tx) => {
+      await tx.query('UPDATE settings SET sending_enabled = $1, sending_changed_at = $2, updated_at = now() WHERE id = 1', [
+        enabled,
+        this.#deps.clock(),
+      ]);
+      await audit(tx, 'owner', 'settings.sending_enabled', null, { by: owner, enabled });
+    });
+  }
+
+  async setDailyLimit(limit: number, owner: string): Promise<void> {
+    if (!Number.isInteger(limit) || limit < 1 || limit > DAILY_LIMIT_MAX) {
+      throw new SenderError('invalid_input', `Enter a whole number from 1 to ${DAILY_LIMIT_MAX}.`);
+    }
+
+    await withTx(this.#deps.db, 'owner', async (tx) => {
+      const before = (await tx.query('SELECT daily_limit FROM settings WHERE id = 1 FOR UPDATE')).rows[0].daily_limit;
+      await tx.query('UPDATE settings SET daily_limit = $1, updated_at = now() WHERE id = 1', [limit]);
+      await audit(tx, 'owner', 'settings.daily_limit', null, { by: owner, from: before, to: limit });
+    });
+  }
+
+  async addSuppression(email: string, reason: SuppressionReason, owner: string, note?: string): Promise<void> {
+    const address = normalizeAddress(email);
+
+    if (!isSingleAddress(address)) throw new SenderError('invalid_input', 'Enter one email address.');
+    if (!SUPPRESSION_REASONS.includes(reason)) throw new SenderError('invalid_input', 'Choose a reason.');
+
+    await withTx(this.#deps.db, 'owner', async (tx) => {
+      const added = await tx.query(
+        "INSERT INTO suppression (email, reason, source, note) VALUES ($1, $2, 'owner', $3) ON CONFLICT (email) DO NOTHING",
+        [address, reason, note?.trim().slice(0, 500) || null],
+      );
+
+      if (added.rowCount) await audit(tx, 'owner', 'suppression.added', null, { by: owner, reason });
+    });
+  }
+
+  async removeSuppression(email: string, owner: string, why: string): Promise<void> {
+    const reason = why.trim();
+
+    if (!reason) throw new SenderError('invalid_input', 'Give a reason for removing the address.');
+
+    await withTx(this.#deps.db, 'owner', async (tx) => {
+      const removed = await tx.query('DELETE FROM suppression WHERE email = $1', [normalizeAddress(email)]);
+
+      if (removed.rowCount) await audit(tx, 'owner', 'suppression.removed', null, { by: owner, reason: reason.slice(0, 500) });
+    });
+  }
+
+  // ------------------------------------------------------------------ CRM write-back
+
+  /** Copies status to the CRM. Failures are retried with backoff and never change the sender's record. */
+  async syncCrm(limit = 50): Promise<{ synced: number; failed: number }> {
+    const now = this.#deps.clock();
+    const { rows } = await this.#deps.db.query(
+      `SELECT ${MESSAGE_COLUMNS}, crm_sync_next_at FROM message
+        WHERE crm_synced_status IS DISTINCT FROM status AND (crm_sync_next_at IS NULL OR crm_sync_next_at <= $1)
+        ORDER BY updated_at LIMIT $2`,
+      [now, limit],
+    );
+    let synced = 0;
+    let failed = 0;
+
+    for (const row of rows) {
+      const message = toMessage(row);
+
+      try {
+        await this.#deps.crm.writeStatus(message.crmMessageId, {
+          senderStatus: message.status.toUpperCase() as CrmSenderStatus,
+          sentAt: message.sentAt ? message.sentAt.toISOString() : null,
+          gmailMessageId: message.gmailMessageId,
+          gmailThreadId: message.gmailThreadId,
+        });
+        await this.#deps.db.query(
+          `UPDATE message SET crm_synced_status = $2, crm_sync_attempts = 0, crm_sync_next_at = NULL, crm_sync_error = NULL
+            WHERE id = $1`,
+          [message.id, message.status],
+        );
+        synced += 1;
+      } catch (error) {
+        const attempts = message.crmSyncAttempts + 1;
+        const delayMs = Math.min(30_000 * 2 ** (attempts - 1), 60 * 60 * 1000);
+        await this.#deps.db.query(
+          'UPDATE message SET crm_sync_attempts = $2, crm_sync_next_at = $3, crm_sync_error = $4 WHERE id = $1',
+          [message.id, attempts, new Date(now.getTime() + delayMs), String((error as Error).message).slice(0, 300)],
+        );
+        failed += 1;
+      }
+    }
+
+    return { synced, failed };
+  }
+}

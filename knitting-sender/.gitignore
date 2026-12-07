@@ -1,0 +1,4 @@
+node_modules/
+# Generated secrets (database app password, encryption key) and local demo data
+.env.local
+data/

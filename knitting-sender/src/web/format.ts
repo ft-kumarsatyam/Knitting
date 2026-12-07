@@ -1,0 +1,108 @@
+import type { MessageStatus } from '../core/states.ts';
+
+const IST = 'Asia/Kolkata';
+
+const dateFormat = new Intl.DateTimeFormat('en-GB', { timeZone: IST, day: 'numeric', month: 'short', year: 'numeric' });
+const timeFormat = new Intl.DateTimeFormat('en-GB', { timeZone: IST, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
+const secondsFormat = new Intl.DateTimeFormat('en-GB', {
+  timeZone: IST,
+  hour: '2-digit',
+  minute: '2-digit',
+  second: '2-digit',
+  hourCycle: 'h23',
+});
+
+/** "8 Dec 2026" */
+export const istDate = (at: Date): string => dateFormat.format(at);
+/** "14:32" */
+export const istTime = (at: Date): string => timeFormat.format(at);
+export const istTimeSeconds = (at: Date): string => secondsFormat.format(at);
+/** "8 Dec 2026, 14:32 IST" */
+export const istDateTime = (at: Date): string => `${istDate(at)}, ${istTime(at)} IST`;
+
+const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+
+/** "2026-12" -> "December 2026" */
+export const monthLabel = (monthKey: string): string => {
+  const [year, month] = monthKey.split('-').map(Number);
+
+  return `${MONTHS[(month ?? 1) - 1]} ${year}`;
+};
+
+/** "2026-12" -> "1 January" */
+export const nextMonthStart = (monthKey: string): string => {
+  const month = Number(monthKey.split('-')[1]);
+
+  return `1 ${MONTHS[month % 12]}`;
+};
+
+export const STATUS_WORDS: Record<MessageStatus, { word: string; glyph: string; color: string }> = {
+  draft: { word: 'Draft', glyph: '✎', color: 'gray' },
+  pending_approval: { word: 'Waiting for approval', glyph: '◷', color: 'yellow' },
+  approved: { word: 'Approved', glyph: '✓', color: 'turquoise' },
+  sending: { word: 'Sending', glyph: '…', color: 'gray' },
+  sent: { word: 'Sent', glyph: '➤', color: 'green' },
+  failed: { word: 'Not sent', glyph: '✕', color: 'red' },
+  unknown: { word: 'Result unknown', glyph: '!', color: 'orange' },
+  rejected: { word: 'Rejected', glyph: '✕', color: 'gray' },
+  cancelled: { word: 'Cancelled', glyph: '⊘', color: 'gray' },
+  bounced: { word: 'Bounced', glyph: '↩', color: 'red' },
+  replied: { word: 'Replied', glyph: '↪', color: 'green' },
+};
+
+export const VERIFICATION_WORDS: Record<string, { word: string; glyph: string }> = {
+  VALID: { word: 'Valid', glyph: '✓' },
+  UNVERIFIED: { word: 'Unverified', glyph: '✕' },
+  UNKNOWN: { word: 'Unknown', glyph: '?' },
+  RISKY: { word: 'Risky', glyph: '!' },
+  CATCH_ALL: { word: 'Catch all', glyph: '!' },
+  ROLE_BASED: { word: 'Role based', glyph: '!' },
+  INVALID: { word: 'Invalid', glyph: '✕' },
+  DISPOSABLE: { word: 'Disposable', glyph: '✕' },
+};
+
+export const verificationWord = (state: string) => VERIFICATION_WORDS[state] ?? { word: state, glyph: '?' };
+
+export const SUPPRESSION_WORDS: Record<string, string> = {
+  opt_out: 'Opt-out',
+  complaint: 'Complaint',
+  bounce: 'Bounce',
+  manual: 'Manual',
+};
+
+/** Characters that can hide meaning: zero-width, bidi controls, BOM, non-breaking space at a line end. */
+const HIDDEN = /[​-‍⁠﻿‪-‮⁦-⁩]| (?=\n|$)/g;
+
+const HIDDEN_NAMES: Record<string, string> = {
+  '​': 'ZWSP',
+  '‌': 'ZWNJ',
+  '‍': 'ZWJ',
+  '⁠': 'WJ',
+  '﻿': 'BOM',
+  ' ': 'NBSP',
+};
+
+export const hiddenName = (char: string): string =>
+  HIDDEN_NAMES[char] ?? `U+${char.codePointAt(0)!.toString(16).toUpperCase().padStart(4, '0')}`;
+
+export const countHidden = (text: string): number => (text.match(HIDDEN) ?? []).length;
+
+/** Splits text into plain parts and hidden-character markers, for escaped rendering. */
+export const splitHidden = (text: string): { text: string; hidden: boolean }[] => {
+  const parts: { text: string; hidden: boolean }[] = [];
+  let last = 0;
+
+  for (const match of text.matchAll(HIDDEN)) {
+    if (match.index! > last) parts.push({ text: text.slice(last, match.index), hidden: false });
+    parts.push({ text: `⟨${hiddenName(match[0])}⟩`, hidden: true });
+    last = match.index! + match[0].length;
+  }
+
+  if (last < text.length) parts.push({ text: text.slice(last), hidden: false });
+
+  return parts;
+};
+
+export const extractLinks = (text: string): string[] => [...new Set(text.match(/https?:\/\/[^\s<>"')\]]+/g) ?? [])];
+
+export const wordCount = (text: string): number => (text.trim() === '' ? 0 : text.trim().split(/\s+/).length);

@@ -1,0 +1,513 @@
+import type { FastifyInstance } from 'fastify';
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+
+import { hashPassword } from '../../src/auth/password.ts';
+import { silentLogger } from '../../src/core/logger.ts';
+import { buildApp } from '../../src/http/app.ts';
+import { createHarness, OWNER, type Harness } from '../helpers/harness.ts';
+
+const HOST = '127.0.0.1:3100';
+const ORIGIN = `http://${HOST}`;
+const PASSWORD = 'correct horse battery staple';
+
+let h: Harness;
+let app: FastifyInstance;
+let passwordHash: string;
+
+const build = (overrides: { allowedHosts?: string[] } = {}) =>
+  buildApp({
+    service: h.service,
+    db: h.db,
+    clock: () => h.clock.now,
+    logger: silentLogger,
+    settings: {
+      allowedHosts: overrides.allowedHosts ?? [HOST],
+      cookieSecure: false,
+      crmPublicUrl: 'http://localhost:2020',
+      fakeOutboxPath: 'data/fake-outbox.jsonl',
+    },
+  });
+
+beforeAll(async () => {
+  h = await createHarness();
+  passwordHash = await hashPassword(PASSWORD);
+  app = await build();
+});
+
+afterAll(async () => {
+  await app.close();
+  await h.close();
+});
+
+beforeEach(async () => {
+  await h.reset();
+  await h.admin.query("INSERT INTO owner_account (login, password_hash) VALUES ('owner', $1)", [passwordHash]);
+  app.loginLimiter.reset();
+});
+
+type Res = Awaited<ReturnType<FastifyInstance['inject']>>;
+
+const get = (url: string, cookie?: string, headers: Record<string, string> = {}): Promise<Res> =>
+  app.inject({ method: 'GET', url, headers: { host: HOST, ...(cookie ? { cookie } : {}), ...headers } });
+
+const post = (url: string, form: Record<string, string>, cookie?: string, headers: Record<string, string> = {}): Promise<Res> =>
+  app.inject({
+    method: 'POST',
+    url,
+    headers: {
+      host: HOST,
+      origin: ORIGIN,
+      'content-type': 'application/x-www-form-urlencoded',
+      ...(cookie ? { cookie } : {}),
+      ...headers,
+    },
+    payload: new URLSearchParams(form).toString(),
+  });
+
+const hidden = (body: string, name: string): string => {
+  const match = new RegExp(`name="${name}" value="([^"]*)"`).exec(body);
+
+  if (!match) throw new Error(`No hidden field ${name}`);
+
+  return match[1]!;
+};
+
+const cookieFrom = (res: Res, name: string): string => {
+  const header = ([] as string[]).concat(res.headers['set-cookie'] ?? []).find((value) => value.startsWith(`${name}=`));
+
+  if (!header) throw new Error(`No ${name} cookie`);
+
+  return header.split(';')[0]!;
+};
+
+const login = async (password = PASSWORD): Promise<{ res: Res; cookie: string }> => {
+  const page = await get('/login');
+  const loginCookie = cookieFrom(page, 'knitting_sender_login');
+  const res = await post('/login', { password, login_csrf: hidden(page.body, 'login_csrf'), next: '/' }, loginCookie);
+
+  return { res, cookie: res.statusCode === 303 ? cookieFrom(res, 'knitting_sender_session') : '' };
+};
+
+const signedIn = async () => {
+  const { cookie } = await login();
+  const page = await get('/', cookie);
+
+  return { cookie, csrf: hidden(page.body, 'csrf') };
+};
+
+describe('approval page security (CONTRACT section 8)', () => {
+  it('refuses hosts that are not on the allow-list, including localhost by default', async () => {
+    for (const host of ['evil.example', 'localhost:3100', '127.0.0.1:2020']) {
+      const res = await app.inject({ method: 'GET', url: '/login', headers: { host } });
+      expect(res.statusCode).toBe(400);
+    }
+  });
+
+  it('can allow localhost:3100 when configured', async () => {
+    const other = await build({ allowedHosts: [HOST, 'localhost:3100'] });
+    const res = await other.inject({ method: 'GET', url: '/login', headers: { host: 'localhost:3100' } });
+
+    expect(res.statusCode).toBe(200);
+    await other.close();
+  });
+
+  it('sends security headers on every page', async () => {
+    const res = await get('/login');
+
+    expect(res.headers['content-security-policy']).toMatch(/default-src 'none'/);
+    expect(res.headers['content-security-policy']).toMatch(/frame-ancestors 'none'/);
+    expect(res.headers['content-security-policy']).not.toMatch(/script-src/);
+    expect(res.headers['x-content-type-options']).toBe('nosniff');
+    expect(res.headers['cache-control']).toMatch(/no-store/);
+    expect(res.headers['referrer-policy']).toBe('same-origin');
+  });
+
+  it('redirects to sign-in without a session; an API token is not a session', async () => {
+    const res = await get('/', undefined, { authorization: 'Bearer some-crm-api-key' });
+
+    expect(res.statusCode).toBe(303);
+    expect(res.headers.location).toBe('/login?next=%2F');
+  });
+
+  it('no API token can approve or send', async () => {
+    await h.enableSending();
+    const { message } = await h.pending();
+
+    for (const path of ['approve', 'send']) {
+      const res = await post(`/messages/${message.id}/${path}`, { contentHash: message.contentHash }, undefined, {
+        authorization: 'Bearer some-crm-api-key',
+        'x-api-key': 'some-crm-api-key',
+      });
+      expect([303, 403]).toContain(res.statusCode);
+    }
+
+    expect(await h.status(message.id)).toBe('pending_approval');
+    expect(h.gmail.calls).toBe(0);
+  });
+
+  it('signs in with the password and sets an HttpOnly SameSite=Strict session cookie', async () => {
+    const { res } = await login();
+    const header = ([] as string[]).concat(res.headers['set-cookie'] ?? []).find((value) => value.startsWith('knitting_sender_session='))!;
+
+    expect(res.statusCode).toBe(303);
+    expect(header).toMatch(/HttpOnly/i);
+    expect(header).toMatch(/SameSite=Strict/i);
+    expect(header).toMatch(/Path=\//);
+    expect(await h.auditActions()).toContain('session.signed_in');
+  });
+
+  it('rejects a wrong password with the spec wording', async () => {
+    const { res } = await login('wrong password here');
+
+    expect(res.statusCode).toBe(401);
+    expect(res.body).toContain('Wrong password.');
+  });
+
+  it('rate-limits sign-in: after 5 failures even the right password is refused for a while', async () => {
+    for (let attempt = 0; attempt < 5; attempt++) expect((await login('wrong password here')).res.statusCode).toBe(401);
+
+    const blocked = await login();
+    expect(blocked.res.statusCode).toBe(429);
+    expect(blocked.res.body).toMatch(/Too many attempts. Try again in \d+ minutes?\./);
+  });
+
+  it('sign-in needs the login form token and a same-origin Origin', async () => {
+    const page = await get('/login');
+    const loginCookie = cookieFrom(page, 'knitting_sender_login');
+    const token = hidden(page.body, 'login_csrf');
+
+    expect((await post('/login', { password: PASSWORD, login_csrf: 'forged' }, loginCookie)).statusCode).toBe(403);
+    expect((await post('/login', { password: PASSWORD, login_csrf: token }, loginCookie, { origin: 'http://localhost:2020' })).statusCode).toBe(403);
+  });
+
+  it('only redirects to local paths after sign-in', async () => {
+    const page = await get('/login?next=https://evil.example/');
+    const loginCookie = cookieFrom(page, 'knitting_sender_login');
+    const res = await post('/login', { password: PASSWORD, login_csrf: hidden(page.body, 'login_csrf'), next: '//evil.example/x' }, loginCookie);
+
+    expect(res.headers.location).toBe('/');
+  });
+
+  it('every change needs the CSRF token and a same-origin Origin header', async () => {
+    const { cookie, csrf } = await signedIn();
+    const { message } = await h.pending();
+    const url = `/messages/${message.id}/approve`;
+
+    expect((await post(url, { contentHash: message.contentHash }, cookie)).statusCode).toBe(403);
+    expect((await post(url, { contentHash: message.contentHash, csrf: 'x'.repeat(43) }, cookie)).statusCode).toBe(403);
+    expect((await post(url, { contentHash: message.contentHash, csrf }, cookie, { origin: 'http://localhost:2020' })).statusCode).toBe(403);
+    expect((await post(url, { contentHash: message.contentHash, csrf }, cookie, { origin: '' })).statusCode).toBe(403);
+    expect(await h.status(message.id)).toBe('pending_approval');
+
+    expect((await post(url, { contentHash: message.contentHash, csrf }, cookie)).statusCode).toBe(303);
+    expect(await h.status(message.id)).toBe('approved');
+  });
+
+  it('accepts only form posts (no JSON bodies)', async () => {
+    const { cookie, csrf } = await signedIn();
+    const { message } = await h.pending();
+    const res = await app.inject({
+      method: 'POST',
+      url: `/messages/${message.id}/approve`,
+      headers: { host: HOST, origin: ORIGIN, cookie, 'content-type': 'application/json' },
+      payload: JSON.stringify({ csrf, contentHash: message.contentHash }),
+    });
+
+    expect(res.statusCode).toBe(415);
+    expect(await h.status(message.id)).toBe('pending_approval');
+  });
+
+  it('shows message text escaped, never as HTML', async () => {
+    const { cookie } = await signedIn();
+    const { message } = await h.pending({
+      subject: '<script>alert(1)</script>',
+      body: '<img src=x onerror=alert(2)>\n"quoted" & more',
+    });
+    const page = await get(`/messages/${message.id}`, cookie);
+
+    expect(page.statusCode).toBe(200);
+    expect(page.body).not.toContain('<script>alert(1)</script>');
+    expect(page.body).not.toContain('<img src=x');
+    expect(page.body).toContain('&lt;script&gt;alert(1)&lt;/script&gt;');
+    expect(page.body).toContain('&lt;img src=x onerror=alert(2)&gt;');
+  });
+
+  it('signs out: the old cookie no longer works', async () => {
+    const { cookie, csrf } = await signedIn();
+
+    expect((await post('/logout', { csrf }, cookie)).statusCode).toBe(303);
+    expect((await get('/', cookie)).statusCode).toBe(303);
+  });
+
+  it('an expired session sends the owner to sign-in with the spec notice', async () => {
+    const { cookie } = await signedIn();
+    h.clock.now = new Date(h.clock.now.getTime() + 13 * 60 * 60 * 1000);
+    const res = await get('/', cookie);
+
+    expect(res.statusCode).toBe(303);
+    const page = await get(res.headers.location as string);
+    expect(page.body).toContain('Your session ended. Nothing was approved or sent. Sign in to continue.');
+  });
+
+  it('does not reveal internals for unknown messages', async () => {
+    const { cookie } = await signedIn();
+    const res = await get('/messages/00000000-0000-4000-8000-000000000000', cookie);
+
+    expect(res.statusCode).toBe(404);
+    expect(res.body).toContain('Email not found');
+  });
+});
+
+describe('review, approve, send through the page (M1 end to end, fake Gmail)', () => {
+  it('opens from a CRM link, approves, confirms, sends once, and copies the status back', async () => {
+    const draft = h.crm.add({ subject: 'Backend role at Northwind', to: 'asha@northwind.example' });
+
+    // The CRM link lands on a page that changes nothing and works without the cookie.
+    const opening = await get(`/open?crm=${draft.id}`);
+    expect(opening.statusCode).toBe(200);
+    expect(opening.body).toContain('Opening the draft');
+    expect(opening.body).toContain(`/review?crm=${draft.id}`);
+    expect(await h.service.findByCrmId(draft.id)).toBeNull();
+
+    const { cookie, csrf } = await signedIn();
+    const review = await get(`/review?crm=${draft.id}`, cookie);
+    expect(review.statusCode).toBe(303);
+    const messagePath = review.headers.location as string;
+    const messageId = messagePath.split('/')[2]!;
+
+    let page = await get(messagePath, cookie);
+    expect(page.body).toContain('Test mode.');
+    expect(page.body).toContain('Approve this version');
+    expect(page.body).toContain('asha@northwind.example');
+
+    const approve = await post(`${messagePath}/approve`, { csrf, contentHash: hidden(page.body, 'contentHash') }, cookie);
+    expect(approve.statusCode).toBe(303);
+    expect(approve.headers.location).toBe(`${messagePath}?notice=approved#result`);
+
+    // Sending is off on a new install: the confirmation page shows the blocker.
+    let confirm = await get(`${messagePath}/send`, cookie);
+    expect(confirm.body).toContain('Sending is off');
+    expect(confirm.body).not.toContain('Send now');
+
+    expect((await get('/controls/sending-on', cookie)).body).toContain('Turn sending on?');
+    expect((await post('/controls/sending', { csrf, enabled: 'true' }, cookie)).statusCode).toBe(303);
+
+    confirm = await get(`${messagePath}/send`, cookie);
+    expect(confirm.body).toContain('Send this email?');
+    expect(confirm.body).toContain('Send now');
+    const form = {
+      csrf,
+      approvalId: hidden(confirm.body, 'approvalId'),
+      contentHash: hidden(confirm.body, 'contentHash'),
+      idempotencyKey: hidden(confirm.body, 'idempotencyKey'),
+    };
+
+    const sent = await post(`${messagePath}/send`, form, cookie);
+    expect(sent.statusCode).toBe(303);
+    expect(sent.headers.location).toBe(`${messagePath}?notice=sent#result`);
+
+    // Double submit of the same form: nothing is sent twice.
+    const again = await post(`${messagePath}/send`, form, cookie);
+    expect(again.headers.location).toBe(`${messagePath}?notice=already_sent#result`);
+    expect(h.gmail.calls).toBe(1);
+
+    page = await get(`${messagePath}?notice=sent`, cookie);
+    expect(page.body).toContain('Accepted by the fake Gmail');
+    expect(page.body).toContain('No real email left this computer.');
+
+    await h.service.syncCrm();
+    expect(h.crm.drafts.get(draft.id)!.senderStatus).toBe('SENT');
+    expect((await h.service.getMessage(messageId)).status).toBe('sent');
+  });
+
+  it('a CRM edit after the review page loaded blocks the send and says so', async () => {
+    await h.enableSending();
+    const { cookie, csrf } = await signedIn();
+    const { draft, message } = await h.approved();
+    const confirm = await get(`/messages/${message.id}/send`, cookie);
+    h.crm.edit(draft.id, (d) => {
+      d.body = 'Changed in the CRM';
+      d.draftVersion = 2;
+    });
+
+    const res = await post(
+      `/messages/${message.id}/send`,
+      {
+        csrf,
+        approvalId: hidden(confirm.body, 'approvalId'),
+        contentHash: hidden(confirm.body, 'contentHash'),
+        idempotencyKey: hidden(confirm.body, 'idempotencyKey'),
+      },
+      cookie,
+    );
+
+    expect(res.headers.location).toBe(`/messages/${message.id}?notice=content_changed#result`);
+    expect(h.gmail.calls).toBe(0);
+    const page = await get(res.headers.location as string, cookie);
+    expect(page.body).toContain('The draft changed in Knitting after you approved it');
+  });
+
+  it('kill switch: stopping is one click and blocks sends', async () => {
+    await h.enableSending();
+    const { cookie, csrf } = await signedIn();
+
+    expect((await post('/controls/sending', { csrf, enabled: 'false' }, cookie)).statusCode).toBe(303);
+    expect((await h.service.settings()).sendingEnabled).toBe(false);
+    expect((await get('/controls', cookie)).body).toContain('Sending is off');
+  });
+
+  it('daily limit: invalid input shows the rule and keeps the value; valid input saves', async () => {
+    const { cookie, csrf } = await signedIn();
+    const bad = await post('/controls/daily-limit', { csrf, limit: '25' }, cookie);
+
+    expect(bad.statusCode).toBe(400);
+    expect(bad.body).toContain('Enter a whole number from 1 to 20.');
+    expect(bad.body).toContain('value="25"');
+
+    expect((await post('/controls/daily-limit', { csrf, limit: '5' }, cookie)).statusCode).toBe(303);
+    expect((await h.service.settings()).dailyLimit).toBe(5);
+  });
+
+  it('unknown result: the page explains what to check, and the owner resolves it after a confirmation page', async () => {
+    await h.enableSending();
+    h.gmail.mode = 'timeout';
+    const { cookie, csrf } = await signedIn();
+    const { message } = await h.approved();
+    const confirm = await get(`/messages/${message.id}/send`, cookie);
+    await post(
+      `/messages/${message.id}/send`,
+      {
+        csrf,
+        approvalId: hidden(confirm.body, 'approvalId'),
+        contentHash: hidden(confirm.body, 'contentHash'),
+        idempotencyKey: hidden(confirm.body, 'idempotencyKey'),
+      },
+      cookie,
+    );
+
+    const page = await get(`/messages/${message.id}`, cookie);
+    expect(page.body).toContain('Send result unknown. Check Gmail before doing anything else.');
+    expect(page.body).toContain('the request timed out after 0.3 seconds');
+    expect(page.body).toContain('It has been 0 minutes.');
+
+    const confirmNotSent = await get(`/messages/${message.id}/resolve?outcome=failed`, cookie);
+    expect(confirmNotSent.body).toContain('Mark as not sent?');
+
+    const res = await post(`/messages/${message.id}/resolve`, { csrf, outcome: 'failed', contentHash: message.contentHash }, cookie);
+    expect(res.headers.location).toBe(`/messages/${message.id}?notice=resolved_failed#result`);
+    expect(await h.status(message.id)).toBe('failed');
+    expect(await h.quota('2026-03')).toEqual({ accepted: 0, reserved: 0 });
+    expect(h.gmail.calls).toBe(1);
+  });
+
+  it('the queue lists unopened CRM drafts and sender messages by section', async () => {
+    const { cookie } = await signedIn();
+    h.crm.add({ subject: 'Not opened yet' });
+    await h.pending({ subject: 'Opened one' });
+    const page = await get('/', cookie);
+
+    expect(page.body).toContain('Waiting for review');
+    expect(page.body).toContain('Not opened yet');
+    expect(page.body).toContain('Opened one');
+  });
+
+  it('the queue still shows sender data when the CRM is unreachable', async () => {
+    const { cookie } = await signedIn();
+    await h.pending({ subject: 'Already in the sender' });
+    h.crm.unreachable = true;
+    const page = await get('/', cookie);
+
+    expect(page.statusCode).toBe(200);
+    expect(page.body).toContain('Could not reach Knitting');
+    expect(page.body).toContain('Already in the sender');
+  });
+
+  it('records a bounce through a confirmation page and suppresses the address by default', async () => {
+    await h.enableSending();
+    const { cookie, csrf } = await signedIn();
+    const { message } = await h.approved({ to: 'gone@example.test' });
+    await h.service.send(message.id, 'key-http-bounce-1', OWNER);
+
+    expect((await get(`/messages/${message.id}/outcome?kind=bounced`, cookie)).body).toContain('Record a bounce?');
+    const res = await post(`/messages/${message.id}/outcome`, { csrf, kind: 'bounced', suppress: 'on' }, cookie);
+
+    expect(res.statusCode).toBe(303);
+    expect(await h.status(message.id)).toBe('bounced');
+    expect(await h.service.isSuppressed('gone@example.test')).toBe(true);
+  });
+});
+
+describe('connecting Gmail (OAuth return trip, mocked Google)', () => {
+  const idToken = (claims: object) => ['e30', Buffer.from(JSON.stringify(claims)).toString('base64url'), 'sig'].join('.');
+
+  it('Google redirects back cross-site (no cookie); a same-origin hop finishes the connection with the session', async () => {
+    const { SecretBox } = await import('../../src/crypto/secret-box.ts');
+    const { DbCredentialStore } = await import('../../src/gmail/credential-store.ts');
+    const { randomBytes } = await import('node:crypto');
+    const store = new DbCredentialStore(h.db, new SecretBox(randomBytes(32).toString('base64')));
+    const googleCalls: string[] = [];
+    const fetch = (async (url: string) => {
+      googleCalls.push(String(url));
+
+      return new Response(
+        JSON.stringify({
+          refresh_token: 'refresh-secret',
+          scope: 'openid https://www.googleapis.com/auth/gmail.send https://www.googleapis.com/auth/userinfo.email',
+          id_token: idToken({ email: 'owner@knitting.test', email_verified: true }),
+        }),
+        { status: 200 },
+      );
+    }) as unknown as typeof globalThis.fetch;
+    const oauthApp = await buildApp({
+      service: h.service,
+      db: h.db,
+      clock: () => h.clock.now,
+      logger: silentLogger,
+      settings: {
+        allowedHosts: [HOST],
+        cookieSecure: false,
+        crmPublicUrl: 'http://localhost:2020',
+        fakeOutboxPath: 'data/fake-outbox.jsonl',
+        oauth: {
+          store,
+          fetch,
+          config: { clientId: 'cid', clientSecret: 'cs', redirectUri: `${ORIGIN}/oauth/google/callback`, expectedEmail: 'owner@knitting.test' },
+        },
+      },
+    });
+    const call = (method: 'GET' | 'POST', url: string, cookie?: string, form?: Record<string, string>) =>
+      oauthApp.inject({
+        method,
+        url,
+        headers: { host: HOST, ...(cookie ? { cookie } : {}), ...(form ? { origin: ORIGIN, 'content-type': 'application/x-www-form-urlencoded' } : {}) },
+        ...(form ? { payload: new URLSearchParams(form).toString() } : {}),
+      });
+    const { cookie, csrf } = await signedIn();
+
+    const start = await call('POST', '/controls/gmail/connect', cookie, { csrf });
+    expect(start.statusCode).toBe(303);
+    const google = new URL(start.headers.location as string);
+    expect(google.hostname).toBe('accounts.google.com');
+    const state = google.searchParams.get('state')!;
+
+    const landing = await call('GET', `/oauth/google/callback?code=abc&state=${state}`);
+    expect(landing.statusCode).toBe(200);
+    expect(landing.body).toContain(`/oauth/google/finish?code=abc&amp;state=${state}`);
+    expect(googleCalls).toHaveLength(0);
+
+    const forged = await call('GET', '/oauth/google/finish?code=abc&state=wrong-state', cookie);
+    expect(forged.statusCode).toBe(400);
+    expect(await store.load()).toBeNull();
+
+    // The state is single-use: start again.
+    const again = new URL((await call('POST', '/controls/gmail/connect', cookie, { csrf })).headers.location as string);
+    const finish = await call('GET', `/oauth/google/finish?code=abc&state=${again.searchParams.get('state')}`, cookie);
+    expect(finish.statusCode).toBe(303);
+    expect(finish.headers.location).toBe('/controls?notice=gmail_connected');
+    expect(await store.load()).toEqual({ email: 'owner@knitting.test', refreshToken: 'refresh-secret' });
+    expect(await h.auditActions()).toContain('gmail.connected');
+    expect(JSON.stringify((await h.admin.query('SELECT details FROM audit_event')).rows)).not.toContain('refresh-secret');
+
+    await oauthApp.close();
+  });
+});
