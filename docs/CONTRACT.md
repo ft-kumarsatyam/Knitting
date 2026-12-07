@@ -56,7 +56,7 @@ Commit, then call Gmail once. No automatic retry. `unknown` keeps its reservatio
 `message`, `approval`, `monthly_quota` (check: `accepted + reserved <= 400`), `send_reservation`, `suppression`, `settings` (kill switch, pacing), `gmail_credential` (encrypted), `session`, `audit_event` (append-only: the service's database user cannot update or delete it).
 
 ## 8. Approval page security
-Listens on 127.0.0.1. Owner password stored with a slow salted hash, set from the command line. HttpOnly, SameSite=Strict session cookie; CSRF token and Origin check on every change; Host header allow-list; login rate limit. No API token can approve or send. Message text is shown escaped.
+Listens on 127.0.0.1 and is addressed as `http://127.0.0.1:3100`, never `localhost`: cookies are not separated by port, so on `localhost` the CRM would receive the session cookie. Daily pacing cannot be set above 20. Owner password stored with a slow salted hash, set from the command line. HttpOnly, SameSite=Strict session cookie; CSRF token and Origin check on every change; Host header allow-list; login rate limit. No API token can approve or send. Message text is shown escaped.
 
 ## 9. Tests that must exist
 Every row in section 5, including forbidden ones; every check in section 6; the one-slot race with at least 20 parallel requests; crash between commit and Gmail; month and day boundaries in Asia/Kolkata; CRM edit after approval.
