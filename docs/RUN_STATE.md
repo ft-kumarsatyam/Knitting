@@ -14,5 +14,11 @@ The lead updates this after every agent finishes, so a new session can continue 
 | M1 | frontend (CRM side) | built; typecheck and 56 unit tests pass (lead re-ran) | see git log | G5 pending | App 0.5.0. Not seen in a real CRM. Tester: throwaway install; widget, views, record tabs. Left out: Approvals sidebar link, overview 'results to check' row, command items; `senderUpdatedAt` field (integrations). |
 | M2 | note | | | | `M2_DISCOVERY_PLAN.md` and its link in the run plan were added during the run, not by this lead or its agents (probably another chat). Read it before M2. Lead left both uncommitted. |
 
+## Owner request: M2 is part of this run
+Asked by the owner on 2026-12-08 in another chat: "i want to make sure the m2 is also covered in this run". `M2_DISCOVERY_PLAN.md` was written at the owner's request.
+- After M1 passes its checks, continue to M2 in this run. Read the whole of `M2_DISCOVERY_PLAN.md` first, including the interface section, and the added G3 and G5 checks.
+- The run plan's rules do not change: M1 must work first, and feeds are tested on saved sample responses only.
+- Obscura (build step 8) stays out until the owner approves a trial.
+
 ## Resuming
-Read this file, `git log` and `ACCEPTANCE.md`. Re-run the last gate before continuing; do not trust a half-finished step.
+Read this file, `git log`, `ACCEPTANCE.md` and `AGENT_RUN_PLAN.md`. Re-run the last gate before continuing; do not trust a half-finished step.

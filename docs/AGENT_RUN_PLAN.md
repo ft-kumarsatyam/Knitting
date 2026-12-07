@@ -24,7 +24,7 @@ Build in milestones. Each ends with something the owner can open and try, and a 
 
 0. Lead: check each agent loads; `git init` for local checkpoints (not inside `knitting/`) with secrets ignored; commit the starting state. If another session is still editing `knitting-app/` or `local/`, start with work that touches neither (sender, design) and wait before the rest.
 - **M1, one message end to end (most important).** A contact and draft entered by hand, reviewed, approved and sent through fake Gmail, with status back in the CRM. designer (G1), backend (G2), integrations (`outreachMessage` only), frontend (review page), reviewer, tester.
-- **M2, contacts and jobs.** CSV import, deduplication, verification, then public sources.
+- **M2, contacts and jobs.** CSV import, deduplication, verification, then public sources. Details: `M2_DISCOVERY_PLAN.md`.
 - **M3, AI.** Research, scoring and drafting with fake responses.
 - **M4, finish.** Remaining screens, outcomes, analytics, then G5, G6, G7, G8.
 

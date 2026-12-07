@@ -14,6 +14,11 @@ The tester fills in evidence (command and result, or screenshot path). A box is 
 - [ ] Every discovered record has source, time and evidence. Re-import creates no duplicates.
 - [ ] Guessed or unbacked addresses cannot stay `VALID`.
 - [ ] App installs fresh and upgrades from 0.3.1 without losing records.
+- [ ] Manual add and CSV import save a record with its source.
+- [ ] Greenhouse, Lever and Ashby adapters pass on saved samples; unstated salary and remote policy stay empty or Unknown.
+- [ ] Funding feed adapters (Entrackr, Inc42, TechCrunch) pass on saved samples; unstated amount or round stays empty.
+- [ ] A failed source shows its reason and the run is "Partly done"; other sources still finish.
+- [ ] No code fetches LinkedIn, Crunchbase or the Y Combinator directory, including pasted links and redirects.
 
 ## G4 AI
 - [ ] Drafts use only approved facts and supplied evidence; injection samples have no effect.
@@ -22,6 +27,7 @@ The tester fills in evidence (command and result, or screenshot path). A box is 
 ## G5 Screens
 - [ ] Each screen checked in a browser: light and dark, keyboard only, narrow width, long text.
 - [ ] No console errors, dead buttons or placeholder data.
+- [ ] M2 interface section: screenshots of the simplified sidebar and Overview from a running throwaway copy (the owner's own CRM is not changed during the run).
 
 ## G6 Security
 - [ ] No secret in the repository, logs, browser bundle or error pages.
