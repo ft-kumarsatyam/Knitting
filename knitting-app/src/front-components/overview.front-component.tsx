@@ -1,48 +1,61 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { CoreApiClient } from 'twenty-client-sdk/core';
 import { defineFrontComponent } from 'twenty-sdk/define';
-import { AppPath, getApplicationVariable, navigate } from 'twenty-sdk/front-component';
+import { AppPath, getApplicationVariable, navigate, openSidePanelPage, SidePanelPages } from 'twenty-sdk/front-component';
 
-import { OverviewView } from 'src/components/overview-view';
+import { errorText } from 'src/components/discover-model';
+import { fetchOverviewExtras } from 'src/components/overview-extras';
+import { OverviewError, type OverviewExtrasState, OverviewLoading, OverviewView } from 'src/components/overview-view';
 import { parseSenderUrl, SENDER_URL_VARIABLE } from 'src/components/sender-url';
 import { OVERVIEW_COMPONENT_ID } from 'src/constants/universal-identifiers';
 import { fetchOverview, type OverviewData } from 'src/utils/fetch-overview';
 
-const message = { padding: 16, fontSize: 13, color: 'var(--t-font-color-secondary, #666)' };
-
 const Overview = () => {
+  const client = useMemo(() => new CoreApiClient(), []);
   const [data, setData] = useState<OverviewData>();
   const [error, setError] = useState<string>();
+  const [extras, setExtras] = useState<OverviewExtrasState>({ kind: 'loading' });
+
+  const loadExtras = useCallback(() => {
+    setExtras({ kind: 'loading' });
+    fetchOverviewExtras(client, new Date()).then(
+      (value) => setExtras({ kind: 'ready', data: value }),
+      (reason) => setExtras({ kind: 'error', message: errorText(reason) }),
+    );
+  }, [client]);
 
   const load = useCallback(() => {
     setError(undefined);
-    fetchOverview(new CoreApiClient()).then(setData, (reason) => setError(String(reason?.message ?? reason)));
-  }, []);
+    setData(undefined);
+    fetchOverview(client).then(setData, (reason) => setError(errorText(reason)));
+    loadExtras();
+  }, [client, loadExtras]);
 
   useEffect(load, [load]);
 
   if (error) {
-    return (
-      <div role="alert" style={message}>
-        <p>Could not load the overview: {error}</p>
-        <button type="button" onClick={load}>
-          Try again
-        </button>
-      </div>
-    );
+    return <OverviewError message={error} onRetry={load} />;
   }
 
   if (!data) {
-    return <p style={message}>Loading…</p>;
+    return <OverviewLoading />;
   }
 
   const senderUrl = parseSenderUrl(getApplicationVariable(SENDER_URL_VARIABLE));
+  const openList = (objectNamePlural: string) => navigate(AppPath.RecordIndexPage, { objectNamePlural });
 
   return (
     <OverviewView
       data={data}
       senderUrl={senderUrl.kind === 'ok' ? senderUrl.url : undefined}
-      onOpen={(objectNamePlural) => navigate(AppPath.RecordIndexPage, { objectNamePlural })}
+      onOpen={openList}
+      extras={extras}
+      onRetryExtras={loadExtras}
+      onOpenRun={(run) =>
+        openSidePanelPage({ page: SidePanelPages.ViewRecord, objectNameSingular: 'discoveryRun', recordId: run.id }).catch(() =>
+          openList('discoveryRuns'),
+        )
+      }
     />
   );
 };
@@ -50,6 +63,6 @@ const Overview = () => {
 export default defineFrontComponent({
   universalIdentifier: OVERVIEW_COMPONENT_ID,
   name: 'knitting-overview',
-  description: 'What needs attention, pipeline stages and record totals',
+  description: 'What needs attention, pipeline stages, record totals and the latest discovery runs',
   component: Overview,
 });

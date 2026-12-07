@@ -7,6 +7,11 @@ export const OVERVIEW_COMPONENT_ID = 'd2201274-baff-4691-a9b2-7561c9f0d18d';
 export const REVIEW_AND_SEND_COMPONENT_ID = 'd96dba4a-56b8-4145-b69c-2b0fa04521d1';
 export const DRAFT_RECORD_PAGE_ID = '7c51b8e9-1536-41c2-96ed-77b2e0ca6669';
 export const SENDER_URL_VARIABLE_ID = '4e09f1bd-7ce3-4f93-9397-d32138a91ce8';
+export const CHECKER_VARIABLE_IDS = {
+  reacherUrl: '5599a393-8a29-4287-8759-6763027dbe2a',
+  reacherSecret: 'd17d6f10-6c91-4167-993b-79b7b774086d',
+  hunterApiKey: 'fab7cb71-307e-485c-9f83-8216127b0900',
+};
 
 export const DISCOVERY_ROUTE_FUNCTION_ID = '7193cff7-69ae-4c7d-be4b-79697a8ad895';
 

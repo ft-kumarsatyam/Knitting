@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 
+import application from 'src/application.config';
 import { initialVerificationState, isEmailSyntax } from 'src/contacts/address';
 import { configuredVerifiers } from 'src/contacts/providers';
 import { hunterVerifier } from 'src/contacts/providers/hunter';
@@ -224,5 +225,32 @@ describe('verification colours', () => {
       INVALID: 'red',
       DISPOSABLE: 'red',
     });
+  });
+});
+
+describe('checker settings', () => {
+  const variables = (application.config as any).applicationVariables;
+
+  it.each([
+    ['REACHER_URL', false],
+    ['REACHER_SECRET', true],
+    ['HUNTER_API_KEY', true],
+  ])('declares %s, empty, secret: %s', (name, isSecret) => {
+    expect(variables[name]).toMatchObject({ isSecret });
+    expect(variables[name].value ?? '').toBe('');
+    expect(variables[name].universalIdentifier).toMatch(/^[0-9a-f-]{36}$/);
+  });
+
+  it('passes the SDK checks', () => {
+    expect(application.errors).toEqual([]);
+  });
+
+  it('uses no checker while they are empty or blank', () => {
+    expect(configuredVerifiers({ REACHER_URL: '', REACHER_SECRET: '', HUNTER_API_KEY: '' })).toEqual([]);
+    expect(configuredVerifiers({ REACHER_URL: '  ', HUNTER_API_KEY: ' ' })).toEqual([]);
+    expect(configuredVerifiers({ REACHER_URL: 'http://reacher:8080', HUNTER_API_KEY: 'k' }).map(({ name }) => name)).toEqual([
+      'reacher',
+      'hunter',
+    ]);
   });
 });

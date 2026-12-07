@@ -4,11 +4,12 @@ import { type ContactMethodValues, getContactMethodCorrections } from 'src/utils
 
 type ContactMethodEvent = {
   recordId: string;
-  properties: { after?: ContactMethodValues };
+  // "before" is only present on an update.
+  properties: { before?: ContactMethodValues; after?: ContactMethodValues };
 };
 
 export const applyContactMethodCorrections = async (event: ContactMethodEvent) => {
-  const data = getContactMethodCorrections(event.properties.after ?? {});
+  const data = getContactMethodCorrections(event.properties.after ?? {}, event.properties.before);
 
   if (Object.keys(data).length === 0) {
     return { corrected: false };

@@ -95,4 +95,50 @@ describe('discovery on a running server', () => {
 
     expect(result.state).toBe('RISKY');
   });
+
+  it('withdraws Valid when the address is changed, through the real trigger', async () => {
+    const read = async (id: string) =>
+      (
+        await client.query({
+          contactMethod: {
+            __args: { filter: { id: { eq: id } } },
+            verificationState: true,
+            verificationProvider: true,
+            verifiedAt: true,
+          },
+        })
+      ).contactMethod;
+    const waitFor = async (id: string, state: string) => {
+      for (let attempt = 0; attempt < 60 && (await read(id)).verificationState !== state; attempt++) {
+        await new Promise((resolve) => setTimeout(resolve, 1000));
+      }
+
+      return read(id);
+    };
+    const created = await client.mutation({
+      createContactMethod: {
+        __args: {
+          data: {
+            name: `before.${stamp}@example.com`,
+            source: 'PUBLIC_PAGE',
+            verificationState: 'VALID',
+            verificationProvider: 'me',
+            verifiedAt: new Date().toISOString(),
+          },
+        },
+        id: true,
+      },
+    });
+    const id = created.createContactMethod.id;
+
+    await client.mutation({
+      updateContactMethod: { __args: { id, data: { name: `after.${stamp}@example.com` } }, id: true },
+    });
+
+    const record = await waitFor(id, 'UNVERIFIED');
+
+    expect(record.verificationState).toBe('UNVERIFIED');
+    expect(record.verificationProvider || null).toBeNull();
+    expect(record.verifiedAt).toBeNull();
+  });
 });

@@ -3,14 +3,18 @@ import { fileURLToPath } from 'node:url';
 import { STANDARD_OBJECT_UNIVERSAL_IDENTIFIERS } from 'twenty-sdk/define';
 import { describe, expect, it } from 'vitest';
 
+import { fetchRuns } from 'src/components/discover-model';
+import { fetchOverviewExtras } from 'src/components/overview-extras';
 import { fetchDraft } from 'src/components/review-and-send';
 import { OBJECT_IDS } from 'src/constants/universal-identifiers';
 import applicationRole from 'src/roles/function.role';
 import { fetchOverview } from 'src/utils/fetch-overview';
 
 // What each front component asks the CRM for. Panels run with the application role.
+// Discover's other calls go through the discovery route, which runs with the same role.
 const READS: Record<string, (client: any) => Promise<unknown>> = {
-  'overview.front-component.tsx': fetchOverview,
+  'discover.front-component.tsx': (client) => fetchRuns(client),
+  'overview.front-component.tsx': (client) => Promise.all([fetchOverview(client), fetchOverviewExtras(client, new Date())]),
   'review-and-send.front-component.tsx': (client) => fetchDraft(client, 'draft-id'),
 };
 
@@ -19,6 +23,8 @@ const OBJECT_BY_QUERY_NAME: Record<string, string> = {
   candidateSkills: OBJECT_IDS.candidateSkill,
   companies: STANDARD_OBJECT_UNIVERSAL_IDENTIFIERS.company.universalIdentifier,
   contactMethods: OBJECT_IDS.contactMethod,
+  discoveryRuns: OBJECT_IDS.discoveryRun,
+  discoverySources: OBJECT_IDS.discoverySource,
   jobOpenings: OBJECT_IDS.jobOpening,
   outreachMessage: OBJECT_IDS.outreachMessage,
 };
@@ -63,7 +69,13 @@ describe('front component permissions', () => {
       expect(readable.has(OBJECT_BY_QUERY_NAME[name]), `the application role cannot read ${name}`).toBe(true);
 
       // A nested selection can reach another object, which this test would not check.
-      const nested = Object.entries(selection).filter(([key, value]) => key !== '__args' && value !== true);
+      // A list query's record fields sit in edges.node; pageInfo holds no records.
+      const fields = selection.edges ? { ...selection.edges.node, totalCount: selection.totalCount } : selection;
+      const nested = Object.entries(fields).filter(
+        ([key, value]) => key !== '__args' && key !== 'pageInfo' && value !== true,
+      );
+
+      expect(Object.keys(selection.edges ?? {}).filter((key) => key !== 'node')).toEqual([]);
 
       expect(nested, `${name} selects a relation: check its permission here`).toEqual([]);
     }
