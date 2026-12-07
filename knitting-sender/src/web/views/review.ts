@@ -26,6 +26,8 @@ export type UnknownInfo = {
   windowText: string;
   minutes: number;
   waitUntil: string | null;
+  /** Gmail answered later with this id: it accepted the email, so "It was not sent" is not offered. */
+  gmailMessageId: string | null;
   gmailLink: string | null;
   fakeLogPath: string | null;
 };
@@ -131,14 +133,16 @@ const unknownBanner = (u: UnknownInfo, m: ReviewModel): Banner => ({
           ? html`<a href="${u.gmailLink}" target="_blank" rel="noopener noreferrer">Open Gmail Sent ↗</a>`
           : html`In test mode, look in the fake Gmail log: <code>${u.fakeLogPath ?? ''}</code>`}</li>
       <li>Look for an email to ${marked(u.to)} with the subject “${marked(u.subject)}”, sent ${u.windowText}.</li>
-      <li>Found it? Choose It was sent. Not there? Choose It was not sent.</li>
+      ${u.gmailMessageId
+        ? html`<li>Gmail answered later with message id <code>${u.gmailMessageId}</code>: it accepted this email, so It was not sent is not offered. Find it in Sent, then choose It was sent.</li>`
+        : html`<li>Found it? Choose It was sent. Not there? Choose It was not sent.</li>`}
       <li>Not sure? Leave it. Nothing happens until you decide.</li>
     </ol>
     <div class="actions">
       <a class="button" href="/messages/${m.id}/resolve?outcome=sent">It was sent</a>
-      <a class="button" href="/messages/${m.id}/resolve?outcome=failed">It was not sent</a>
+      ${u.gmailMessageId ? '' : html`<a class="button" href="/messages/${m.id}/resolve?outcome=failed">It was not sent</a>`}
     </div>
-    ${u.waitUntil
+    ${u.waitUntil && !u.gmailMessageId
       ? html`<p class="small">It has been ${u.minutes} minutes. Gmail can take a few minutes to show a sent email. If you can, wait until ${u.waitUntil} IST before choosing It was not sent.</p>`
       : ''}`,
 });

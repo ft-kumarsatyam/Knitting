@@ -179,6 +179,18 @@ describe('CONTRACT section 5 in the database', () => {
     expect(pgCode(error)).toBe('KS004');
   });
 
+  it('refuses failed for a message that has a Gmail message id (Gmail accepted it)', async () => {
+    const id = await messageIn('unknown');
+    await db.query("UPDATE message SET gmail_message_id = 'gmail-123' WHERE id = $1", [id]);
+
+    const error = await setStatus(id, 'failed', 'owner').catch((caught) => caught);
+    expect(pgCode(error)).toBe('23514');
+    expect(await statusOf(id)).toBe('unknown');
+
+    await setStatus(id, 'sent', 'owner');
+    expect(await statusOf(id)).toBe('sent');
+  });
+
   it('refuses content edits once approved, and voids the approval when content changes', async () => {
     const id = await messageIn('approved');
     const edit = await withTx(db, 'owner', (tx) =>

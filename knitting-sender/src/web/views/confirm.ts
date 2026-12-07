@@ -43,7 +43,7 @@ export const sendConfirmPage = (m: SendConfirmModel): string => {
     </section>
     ${m.warnings.length ? html`<section><h2>Before you send:</h2><ul>${m.warnings.map((w) => html`<li>${w}</li>`)}</ul></section>` : ''}
     ${m.blocker
-      ? html`<div class="callout warning" role="alert"><span class="title">Something changed since you opened this page: ${m.blocker}. Nothing was sent.</span></div>
+      ? html`<div class="callout warning" role="alert"><span class="title">Something changed since you opened this page: ${m.blocker.replace(/\.$/, '')}. Nothing was sent.</span></div>
         <div class="actions"><a class="button" href="/messages/${m.id}">Back to review</a></div>`
       : html`<p class="tertiary small">Knitting checks everything again when you press Send now. Gmail is asked once and never retried automatically.</p>
         <form method="post" action="/messages/${m.id}/send">${hiddenCsrf(m.shell.csrf)}

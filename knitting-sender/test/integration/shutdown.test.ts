@@ -71,7 +71,9 @@ const freePort = async (): Promise<number> => {
 };
 
 /** A running sender of its own (own pool, own lock) on the test database, sharing the harness CRM and fake Gmail. */
-const startSender = async (options: { gmailTimeoutMs?: number; logger?: Logger } = {}) => {
+const startSender = async (
+  options: { gmailTimeoutMs?: number; logger?: Logger; hooks?: { afterReserve?: (messageId: string) => Promise<void> } } = {},
+) => {
   const db: Db = appPool(5);
   const logger = options.logger ?? silentLogger;
   const service = new SenderService({
@@ -82,6 +84,7 @@ const startSender = async (options: { gmailTimeoutMs?: number; logger?: Logger }
     fromAddress: FROM,
     gmailTimeoutMs: options.gmailTimeoutMs ?? 300,
     logger,
+    hooks: options.hooks,
   });
   const lock = (await acquireProcessLock(inject('db').app)) as ProcessLock;
   expect(lock).not.toBeNull();
@@ -188,6 +191,46 @@ describe('stopping the sender (T10)', () => {
     expect(await h.quota('2026-03')).toEqual({ accepted: 0, reserved: 1 });
     expect(await h.auditActions(message.id)).toContain('send.unknown');
     expect(h.gmail.calls).toBe(1);
+    expect(logger.lines.some((line) => line.level !== 'info' && JSON.stringify(line.fields).includes(message.id))).toBe(true);
+    expect(await lockIsFree()).toBe(true);
+  });
+
+  it('interrupts a send reserved just before stop began that had not reached Gmail when the grace period ended', async () => {
+    await h.enableSending();
+    const logger = recordingLogger();
+    let reachedReservation!: () => void;
+    const reserved = new Promise<void>((resolveReserved) => (reachedReservation = resolveReserved));
+    let letItContinue!: () => void;
+    const held = new Promise<void>((resolveHeld) => (letItContinue = resolveHeld));
+    // The reservation commits before stop begins; the send is then held until after the grace period.
+    const sender = await startSender({
+      gmailTimeoutMs: 60_000,
+      logger,
+      hooks: {
+        afterReserve: async () => {
+          reachedReservation();
+          await held;
+        },
+      },
+    });
+    const { message } = await h.approved();
+    h.gmail.mode = 'timeout';
+    const sending = sender.service.send(message.id, key(), OWNER);
+    await reserved;
+
+    const stopping = within(6_000, shutdown({ ...sender, graceMs: 200, finishMs: 2_000 }));
+    // Let the held send carry on only after the grace period ended and waits were interrupted.
+    setTimeout(letItContinue, 400);
+    const { value: result, ms } = await timed(stopping);
+
+    expect(ms).toBeLessThan(3_000);
+    expect(result).toEqual({ interrupted: [message.id], unsaved: [] });
+    expect(await sending).toMatchObject({ result: 'unknown', code: 'stopped' });
+    expect(h.gmail.calls).toBe(0);
+    expect(await h.status(message.id)).toBe('unknown');
+    expect(await h.reservations(message.id)).toMatchObject([{ state: 'unknown' }]);
+    expect(await h.quota('2026-03')).toEqual({ accepted: 0, reserved: 1 });
+    expect((await h.service.getMessage(message.id)).resultDetail).toContain('before Gmail was asked');
     expect(logger.lines.some((line) => line.level !== 'info' && JSON.stringify(line.fields).includes(message.id))).toBe(true);
     expect(await lockIsFree()).toBe(true);
   });

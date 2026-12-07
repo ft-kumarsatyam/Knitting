@@ -181,12 +181,13 @@ describe('send transaction checks (CONTRACT section 6, master plan section 14)',
     expect(h.gmail.calls).toBe(0);
   });
 
-  it('a draft to a non-Valid address can be opened and approved, but never sent', async () => {
+  it('a draft to a non-Valid address can be opened, but not approved (CONTRACT 3a) and never sent', async () => {
     await h.enableSending();
-    const { message } = await h.approved({ verificationState: 'UNVERIFIED' });
+    const { message } = await h.pending({ verificationState: 'UNVERIFIED' });
 
     expect(message.contactVerification).toBe('UNVERIFIED');
-    expect(await h.service.send(message.id, key(), OWNER)).toEqual({ result: 'blocked', reason: 'contact_not_valid' });
+    await expect(h.service.approve(message.id, message.contentHash, OWNER)).rejects.toMatchObject({ code: 'address_not_proven' });
+    expect(await h.service.send(message.id, key(), OWNER)).toEqual({ result: 'blocked', reason: 'not_approved' });
     expect(h.gmail.calls).toBe(0);
   });
 

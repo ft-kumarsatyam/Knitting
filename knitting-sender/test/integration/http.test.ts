@@ -573,6 +573,176 @@ describe('verification record on the review page (T7)', () => {
   });
 });
 
+describe('a proven address on the review page, at approve and at confirmation (CONTRACT 3a)', () => {
+  const TO = 'asha@northwind.example';
+  const approveButton = (body: string) => /<button[^>]*>Approve this version<\/button>/.exec(body)?.[0] ?? '';
+
+  it('the review page says why a guessed address cannot be approved, and disables Approve', async () => {
+    const { cookie } = await login();
+    const { message } = await h.pending({ to: TO, source: 'PATTERN_GUESS' });
+    const page = await get(`/messages/${message.id}`, cookie);
+
+    expect(page.body).toContain('The address is a pattern guess.');
+    expect(approveButton(page.body)).toContain('disabled');
+    expect(page.body).toMatch(/Recipient verified: <strong>Blocked<\/strong>/);
+  });
+
+  it('the review page says when the check was for a different address', async () => {
+    const { cookie } = await login();
+    const { message } = await h.pending({ to: TO, verifiedAddress: 'old@northwind.example' });
+    const page = await get(`/messages/${message.id}`, cookie);
+
+    expect(page.body).toContain('The check in Knitting was for old@northwind.example, not this address.');
+    expect(approveButton(page.body)).toContain('disabled');
+  });
+
+  it('a proven address shows as checked and Approve is enabled', async () => {
+    const { cookie } = await login();
+    const { message } = await h.pending({ to: TO });
+    const page = await get(`/messages/${message.id}`, cookie);
+
+    expect(page.body).toMatch(/Recipient verified: <strong>OK<\/strong>/);
+    expect(approveButton(page.body)).not.toContain('disabled');
+  });
+
+  it('approving after the check was cleared in the CRM approves nothing and shows the reason', async () => {
+    const { cookie, csrf } = await signedIn();
+    const { draft, message } = await h.pending({ to: TO });
+    const page = await get(`/messages/${message.id}`, cookie);
+    h.crm.edit(draft.id, (d) => {
+      d.contactMethod!.verifiedAddress = null;
+    });
+
+    const res = await post(`/messages/${message.id}/approve`, { csrf, contentHash: hidden(page.body, 'contentHash') }, cookie);
+
+    expect(res.headers.location).toBe(`/messages/${message.id}?notice=approve_address#result`);
+    expect(await h.status(message.id)).toBe('pending_approval');
+    const after = await get(res.headers.location as string, cookie);
+    expect(after.body).toContain('Nothing was approved.');
+    expect(after.body).toContain('which address was checked');
+  });
+
+  it('the send confirmation reads the CRM again and blocks with the reason', async () => {
+    await h.enableSending();
+    const { cookie } = await login();
+    const { draft, message } = await h.approved({ to: TO });
+    h.crm.edit(draft.id, (d) => {
+      d.contactMethod!.source = null;
+    });
+
+    const confirm = await get(`/messages/${message.id}/send`, cookie);
+
+    expect(confirm.body).toContain('does not say where the address came from');
+    expect(confirm.body).not.toContain('Send now');
+    expect(h.gmail.calls).toBe(0);
+  });
+
+  it('pressing Send after the address stopped being proven shows the reason and withdraws the approval', async () => {
+    await h.enableSending();
+    const { cookie, csrf } = await signedIn();
+    const { draft, message } = await h.approved({ to: TO });
+    const confirm = await get(`/messages/${message.id}/send`, cookie);
+    h.crm.edit(draft.id, (d) => {
+      d.contactMethod!.source = 'PATTERN_GUESS';
+    });
+
+    const res = await post(
+      `/messages/${message.id}/send`,
+      {
+        csrf,
+        approvalId: hidden(confirm.body, 'approvalId'),
+        contentHash: hidden(confirm.body, 'contentHash'),
+        idempotencyKey: hidden(confirm.body, 'idempotencyKey'),
+      },
+      cookie,
+    );
+
+    expect(res.headers.location).toBe(`/messages/${message.id}?notice=contact_not_valid#result`);
+    expect(h.gmail.calls).toBe(0);
+    const page = await get(res.headers.location as string, cookie);
+    expect(page.body).toContain('Not sent.');
+    expect(page.body).toContain('The address is a pattern guess.');
+    expect(page.body).toContain('Approval withdrawn: the address counts as a guess');
+  });
+});
+
+describe('removing an address from the suppression list', () => {
+  it('the confirmation shows the entry as listed and its reason, even when opened with a variant', async () => {
+    const { cookie } = await login();
+    await h.service.addSuppression('ab@gmail.com', 'opt_out', OWNER);
+
+    const page = await get(`/suppression/remove?email=${encodeURIComponent('A.B+news@googlemail.com')}`, cookie);
+
+    expect(page.statusCode).toBe(200);
+    expect(page.body).toContain('Remove ab@gmail.com from the suppression list?');
+    expect(page.body).toContain('Opt-out');
+    expect(hidden(page.body, 'email')).toBe('ab@gmail.com');
+  });
+
+  it('posts the listed address and audits which entry was removed and why', async () => {
+    const { cookie, csrf } = await signedIn();
+    await h.service.addSuppression('ab@gmail.com', 'complaint', OWNER, 'asked by email');
+    const page = await get('/suppression/remove?email=ab%40gmail.com', cookie);
+
+    const res = await post('/suppression/remove', { csrf, email: hidden(page.body, 'email'), why: 'asked to be contacted again' }, cookie);
+
+    expect(res.headers.location).toBe('/suppression?notice=removed');
+    expect(await h.service.listSuppression()).toEqual([]);
+    const { rows } = await h.admin.query("SELECT details FROM audit_event WHERE action = 'suppression.removed'");
+    expect(rows).toHaveLength(1);
+    expect(rows[0].details).toMatchObject({
+      by: OWNER,
+      reason: 'asked to be contacted again',
+      email: 'ab@gmail.com',
+      listedReason: 'complaint',
+      listedSource: 'owner',
+    });
+  });
+
+  it('an address that is not on the list gets no remove form, and posting it removes nothing', async () => {
+    const { cookie, csrf } = await signedIn();
+    await h.service.addSuppression('listed@example.test', 'manual', OWNER);
+
+    const page = await get('/suppression/remove?email=other%40example.test', cookie);
+    expect(page.body).toContain('other@example.test is not on the suppression list.');
+    expect(page.body).not.toContain('Remove from list');
+
+    const res = await post('/suppression/remove', { csrf, email: 'other@example.test', why: 'test' }, cookie);
+    expect(res.headers.location).toBe('/suppression?notice=not_listed');
+    expect(await h.service.listSuppression()).toHaveLength(1);
+    const { rows } = await h.admin.query("SELECT 1 FROM audit_event WHERE action = 'suppression.removed'");
+    expect(rows).toHaveLength(0);
+  });
+});
+
+describe('unknown result with a Gmail message id stored', () => {
+  it('offers only "It was sent", and "It was not sent" is refused on the page and on post', async () => {
+    await h.enableSending();
+    const { cookie, csrf } = await signedIn();
+    const { message } = await h.approved();
+    h.hooks.afterReserve = async () => {
+      await h.makeService().recoverInterruptedSends();
+    };
+    await h.service.send(message.id, 'key-http-late-1', OWNER);
+    const gmailId = h.gmail.sent[0]!.messageId;
+
+    const page = await get(`/messages/${message.id}`, cookie);
+    expect(page.body).toContain('Send result unknown.');
+    expect(page.body).toContain(gmailId);
+    expect(page.body).toContain(`/messages/${message.id}/resolve?outcome=sent`);
+    expect(page.body).not.toContain(`/messages/${message.id}/resolve?outcome=failed`);
+
+    const confirm = await get(`/messages/${message.id}/resolve?outcome=failed`, cookie);
+    expect(confirm.statusCode).toBe(303);
+    expect(confirm.headers.location).toBe(`/messages/${message.id}`);
+
+    const res = await post(`/messages/${message.id}/resolve`, { csrf, outcome: 'failed', contentHash: message.contentHash }, cookie);
+    expect(res.statusCode).toBe(400);
+    expect(await h.status(message.id)).toBe('unknown');
+    expect(await h.quota('2026-03')).toEqual({ accepted: 0, reserved: 1 });
+  });
+});
+
 describe('connecting Gmail (OAuth return trip, mocked Google)', () => {
   const idToken = (claims: object) => ['e30', Buffer.from(JSON.stringify(claims)).toString('base64url'), 'sig'].join('.');
 

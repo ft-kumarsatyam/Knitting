@@ -4,7 +4,9 @@ export type SenderErrorCode =
   | 'invalid_input'
   | 'invalid_draft'
   | 'hash_mismatch'
-  | 'crm_unreachable';
+  | 'crm_unreachable'
+  /** CONTRACT 3a: the CRM does not show that this exact address was checked. */
+  | 'address_not_proven';
 
 /** An expected refusal. The message is safe to show to the owner. */
 export class SenderError extends Error {

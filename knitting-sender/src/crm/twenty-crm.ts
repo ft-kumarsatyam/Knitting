@@ -15,10 +15,12 @@ export type TwentyCrmOptions = {
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-// Field names verified against knitting-app/src/objects/outreach-message.object.ts and its relations.
+// Field names verified against knitting-app/src/objects/outreach-message.object.ts, contact-method.object.ts and
+// their relations. `verifiedAddress` needs the app version that adds it (CONTRACT 3a); an older CRM answers with an
+// error, which the sender treats as unreachable: nothing can be approved or sent.
 const DRAFT_FIELDS = `
   id subject body draftVersion factsUsed evidence promptVersion model senderStatus pipelineEntryId
-  contactMethod { id name methodType verificationState verificationProvider verifiedAt verificationReason
+  contactMethod { id name methodType verificationState source verificationProvider verifiedAt verificationReason verifiedAddress
                   person { name { firstName lastName } } }`;
 
 const LOCAL_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]']);
@@ -46,8 +48,10 @@ const toDraft = (node: any): CrmDraft => {
           value: text(contact.name) ?? '',
           methodType: text(contact.methodType) ?? '',
           verificationState: text(contact.verificationState) ?? 'UNKNOWN',
+          source: text(contact.source),
           verificationProvider: text(contact.verificationProvider),
           verifiedAt: text(contact.verifiedAt),
+          verifiedAddress: text(contact.verifiedAddress),
           verificationReason: text(contact.verificationReason),
         }
       : null,
