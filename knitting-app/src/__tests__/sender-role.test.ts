@@ -7,6 +7,7 @@ import {
   applySenderRole,
   SENDER_COPY_FIELDS,
   SENDER_LOCKED_FIELDS,
+  SENDER_LOCKED_SYSTEM_FIELDS,
   SENDER_ROLE_LABEL,
 } from 'src/roles/sender-role';
 
@@ -24,6 +25,9 @@ const messageFields = [
   ...declared.map(({ name, type }) => fieldNode(name, type)),
   fieldNode('addedByOwner'),
   fieldNode('updatedBy', 'ACTOR', true),
+  fieldNode('updatedAt', 'DATE_TIME', true),
+  fieldNode('deletedAt', 'DATE_TIME', true),
+  fieldNode('position', 'POSITION', true),
   fieldNode('attachments', 'RELATION'),
 ];
 
@@ -116,16 +120,32 @@ describe('sender role', () => {
     );
   });
 
-  it('locks the draft and owner-added fields, not the sender copies or system fields', async () => {
+  it('locks the draft and owner-added fields, not the sender copies or server-written fields', async () => {
     const { gql, calls } = fakeServer();
     const { lockedFields } = await applySenderRole(gql);
 
-    expect(lockedFields.sort()).toEqual([...SENDER_LOCKED_FIELDS, 'addedByOwner'].sort());
+    expect(lockedFields.sort()).toEqual([...SENDER_LOCKED_FIELDS, 'deletedAt', 'position', 'addedByOwner'].sort());
     expect(
       inputOf(calls, 'upsertFieldPermissions').fieldPermissions.every(
         (entry: any) => entry.canUpdateFieldValue === false && !('canReadFieldValue' in entry),
       ),
     ).toBe(true);
+  });
+
+  it('stops the key from hiding, restoring or reordering a draft', async () => {
+    const { gql, calls } = fakeServer();
+
+    await applySenderRole(gql);
+
+    expect(SENDER_LOCKED_SYSTEM_FIELDS).toEqual(['deletedAt', 'position']);
+
+    for (const name of SENDER_LOCKED_SYSTEM_FIELDS) {
+      expect(inputOf(calls, 'upsertFieldPermissions').fieldPermissions).toContainEqual({
+        objectMetadataId: 'object-outreachMessage',
+        fieldMetadataId: `field-${name}`,
+        canUpdateFieldValue: false,
+      });
+    }
   });
 
   it('updates an existing role instead of making a second one', async () => {

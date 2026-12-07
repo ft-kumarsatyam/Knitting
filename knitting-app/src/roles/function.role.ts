@@ -59,6 +59,14 @@ export default defineApplicationRole({
         canSoftDeleteAllRecords: false,
         canDestroyAllRecords: false,
       },
+      // Read only: the review-and-send panel shows a draft and its sender status.
+      {
+        objectUniversalIdentifier: OBJECT_IDS.outreachMessage,
+        canReadAllRecords: true,
+        canUpdateAllRecords: false,
+        canSoftDeleteAllRecords: false,
+        canDestroyAllRecords: false,
+      },
       {
         objectUniversalIdentifier: STANDARD_OBJECT_UNIVERSAL_IDENTIFIERS.company.universalIdentifier,
         canReadAllRecords: true,

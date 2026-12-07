@@ -34,6 +34,10 @@ export const SENDER_LOCKED_FIELDS = [
   'model',
 ];
 
+// System fields that would let the key hide, restore or reorder a draft. The
+// server does not write them on an ordinary update, unlike updatedBy.
+export const SENDER_LOCKED_SYSTEM_FIELDS = ['deletedAt', 'position'];
+
 const ROLE_SETTINGS = {
   description: 'Reads drafts, contact methods and people. Writes only the sender copy fields.',
   icon: 'IconLock',
@@ -80,10 +84,11 @@ const findRole = async (gql: Gql): Promise<any> => {
   return getRoles.find((role: any) => role.label === SENDER_ROLE_LABEL);
 };
 
-// Everything the owner added later is locked too. System fields stay open: the
-// server itself writes updatedBy on every update, so locking it blocks all writes.
+// Everything the owner added later is locked too. Other system fields stay open:
+// the server itself writes updatedBy on every update, so locking it blocks all writes.
 const lockedFieldsOf = (message: ObjectMetadata): Field[] => {
-  const missing = [...SENDER_COPY_FIELDS, ...SENDER_LOCKED_FIELDS].filter(
+  const always = [...SENDER_LOCKED_FIELDS, ...SENDER_LOCKED_SYSTEM_FIELDS];
+  const missing = [...SENDER_COPY_FIELDS, ...always].filter(
     (name) => !message.fields.some((field) => field.name === name),
   );
 
@@ -94,7 +99,7 @@ const lockedFieldsOf = (message: ObjectMetadata): Field[] => {
   return message.fields.filter(
     (field) =>
       !SENDER_COPY_FIELDS.includes(field.name) &&
-      (SENDER_LOCKED_FIELDS.includes(field.name) ||
+      (always.includes(field.name) ||
         (!field.isSystem && !field.type.includes('RELATION'))),
   );
 };

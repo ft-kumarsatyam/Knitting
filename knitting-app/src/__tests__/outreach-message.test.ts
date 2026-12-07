@@ -81,9 +81,11 @@ describe('outreach message', () => {
   it('is not writable by the app role', () => {
     const objects = (applicationRole.config as any).recordsPermissions.objects;
 
-    expect(
-      objects.some((entry: any) => entry.objectUniversalIdentifier === OBJECT_IDS.outreachMessage),
-    ).toBe(false);
+    const writes = ['canCreateAllRecords', 'canUpdateAllRecords', 'canSoftDeleteAllRecords', 'canDestroyAllRecords'];
+
+    for (const entry of objects.filter((item: any) => item.objectUniversalIdentifier === OBJECT_IDS.outreachMessage)) {
+      expect(writes.filter((write) => entry[write])).toEqual([]);
+    }
   });
 
   it('reuses no identifier', () => {
