@@ -1,0 +1,15 @@
+{
+  "permissions": {
+    "deny": [
+      "Bash(git push:*)",
+      "Bash(gh:*)",
+      "Bash(vercel:*)",
+      "Bash(docker volume rm:*)",
+      "Bash(docker volume prune:*)",
+      "Bash(docker system prune:*)",
+      "Bash(docker image prune:*)",
+      "Read(./local/.env)",
+      "Read(./local/sender-db.env)"
+    ]
+  }
+}

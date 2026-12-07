@@ -1,0 +1,103 @@
+/* Knitting theme. Restyles every screen by overriding the app's theme variables.
+   To change the look, edit the colour scale and surfaces below. */
+
+html.light {
+  --k-1: #fefcff; --k-2: #f9f6fd; --k-3: #f2ecfb; --k-4: #eae0f9; --k-5: #dfd1f5; --k-6: #d1beef;
+  --k-7: #bfa4e7; --k-8: #a681da; --k-9: #6c3bb0; --k-10: #5f31a0; --k-11: #62359f; --k-12: #2f1a4d;
+
+  --t-background-primary: #fffdf9;
+  --t-background-secondary: #faf6f0;
+  --t-background-tertiary: #f2ede5;
+  --t-background-quaternary: #e9e2d7;
+  --t-background-transparent-medium: rgba(76, 45, 112, 0.09);
+  --t-background-transparent-light: rgba(76, 45, 112, 0.05);
+  --t-background-transparent-lighter: rgba(76, 45, 112, 0.025);
+
+  --t-border-color-light: #efe9df;
+  --t-border-color-medium: #e5ddd1;
+  --t-border-color-strong: #d2c8b8;
+
+  --t-font-color-primary: #231c2e;
+  --t-font-color-secondary: #524960;
+  --t-font-color-tertiary: #746b81;
+  --t-font-color-light: #a49cae;
+  --t-font-color-extra-light: #c9c3d0;
+}
+
+html.dark {
+  --k-1: #14101c; --k-2: #1a1425; --k-3: #261c39; --k-4: #30224a; --k-5: #3a2959; --k-6: #46326b;
+  --k-7: #574086; --k-8: #6f53a8; --k-9: #8a5fd0; --k-10: #7f54c4; --k-11: #c3a6f2; --k-12: #e9defc;
+
+  --t-background-primary: #18141f;
+  --t-background-secondary: #1d1826;
+  --t-background-tertiary: #110e17;
+  --t-background-quaternary: #2a2436;
+
+  --t-border-color-light: #27212f;
+  --t-border-color-medium: #312a3c;
+  --t-border-color-strong: #463e54;
+
+  --t-font-color-primary: #efebf5;
+  --t-font-color-secondary: #c3bccf;
+  --t-font-color-tertiary: #958da4;
+  --t-font-color-light: #6f687d;
+}
+
+html.light, html.dark {
+  --t-accent-accent1: var(--k-1); --t-accent-accent2: var(--k-2); --t-accent-accent3: var(--k-3);
+  --t-accent-accent4: var(--k-4); --t-accent-accent5: var(--k-5); --t-accent-accent6: var(--k-6);
+  --t-accent-accent7: var(--k-7); --t-accent-accent8: var(--k-8); --t-accent-accent9: var(--k-9);
+  --t-accent-accent10: var(--k-10); --t-accent-accent11: var(--k-11); --t-accent-accent12: var(--k-12);
+  --t-accent-primary: var(--k-5); --t-accent-secondary: var(--k-5);
+  --t-accent-tertiary: var(--k-3); --t-accent-quaternary: var(--k-2);
+  --t-color-blue: var(--k-9); --t-color-blue1: var(--k-1); --t-color-blue2: var(--k-2);
+  --t-color-blue3: var(--k-3); --t-color-blue4: var(--k-4); --t-color-blue5: var(--k-5);
+  --t-color-blue6: var(--k-6); --t-color-blue7: var(--k-7); --t-color-blue8: var(--k-8);
+  --t-color-blue9: var(--k-9); --t-color-blue10: var(--k-10); --t-color-blue11: var(--k-11);
+  --t-color-blue12: var(--k-12);
+  --t-border-color-blue: var(--k-7);
+
+  --t-font-family: ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, sans-serif;
+  --k-serif: ui-serif, 'New York', 'Iowan Old Style', Georgia, serif;
+
+  --t-corner-shape: round;
+  --t-border-radius-xs: 4px; --t-border-radius-sm: 8px; --t-border-radius-md: 12px;
+  --t-border-radius-sm-round: 6px; --t-border-radius-md-round: 10px; --t-border-radius-lg-round: 14px;
+  --t-border-radius-lg: 14px; --t-border-radius-xl: 20px;
+}
+
+html body, html button, html input, html textarea, html select { font-family: var(--t-font-family); }
+h1, h2, h3 { font-family: var(--k-serif); letter-spacing: -0.01em; }
+
+/* Dark aubergine sidebar in both colour schemes. */
+[data-click-outside-id='navigation-drawer'] {
+  --t-background-primary: #342850;
+  --t-background-secondary: #2c2144;
+  --t-background-tertiary: #241a38;
+  --t-background-quaternary: #3d305b;
+  --t-background-transparent-medium: rgba(255, 255, 255, 0.14);
+  --t-background-transparent-light: rgba(255, 255, 255, 0.08);
+  --t-background-transparent-lighter: rgba(255, 255, 255, 0.05);
+  --t-border-color-light: rgba(255, 255, 255, 0.08);
+  --t-border-color-medium: rgba(255, 255, 255, 0.13);
+  --t-border-color-strong: rgba(255, 255, 255, 0.24);
+  --t-font-color-primary: #f6f1fd;
+  --t-font-color-secondary: #d5cbe6;
+  --t-font-color-tertiary: #ab9ec2;
+  --t-font-color-light: #9486ad;
+  background: #241a38;
+  color: var(--t-font-color-secondary);
+}
+
+/* Links that leave Knitting, and screens that do not apply to a personal workspace. */
+a[href*='twenty.com'], a[href*='twentycrm'], a[href*='discord.gg'], a[href*='/apps/twenty'],
+a[href='/settings/community'], [data-testid='tab-marketplace'] { display: none !important; }
+
+/* Upstream promo banners (their images show another product's addresses). */
+*:has(> [class*='_cardContent'] img[src*='cover-']) { display: none !important; }
+
+/* Only the separate Knitting sender may send mail, once it exists. */
+button[aria-label='Send Email'] { display: none !important; }
+
+/* The sign-in footer only links to another product's terms. */
+*:has(> a[href*='twenty.com'] ~ a[href*='twenty.com']) { display: none !important; }

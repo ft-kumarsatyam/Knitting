@@ -1,0 +1,14 @@
+# knitting/ has its own repository
+/knitting/
+node_modules/
+dist/
+.twenty/
+.yarn/cache/
+.yarn/unplugged/
+.yarn/install-state.gz
+.env
+.env.*
+*.env
+local/backups/
+*.log
+.DS_Store

@@ -1,0 +1,62 @@
+# Contract: CRM app and sender service
+
+Binding for every agent. Change it only through the lead, and update tests with it. Verify CRM API details against the installed SDK before coding.
+
+## 1. Who is the source of truth
+| Data | Owner | The other side |
+|---|---|---|
+| Companies, people, jobs, contact methods, profile, research, draft text | CRM | sender reads |
+| Approval, send state, quota, suppression, kill switch, Gmail token, send audit | sender | CRM shows a copy |
+
+A value in the CRM can never cause or permit a send. Editing a CRM status or stage changes nothing in the sender.
+
+## 2. How data moves
+The sender pulls; the CRM never calls a send or approve endpoint.
+1. Owner opens a draft on the sender page. Sender reads draft and contact method from the CRM with its own limited API key.
+2. Sender stores a snapshot and hash. Owner approves that snapshot.
+3. Owner presses Send (separate action). Sender reads the CRM again. Any difference in the hash, or contact no longer `VALID`, blocks the send and voids the approval.
+4. Sender writes the status back to the CRM. A failed write-back is retried and never changes the sender's record.
+
+CRM unreachable at step 3 means no send.
+
+## 3. CRM object `outreachMessage` (new)
+`subject`, `body` (plain text), `draftVersion`, relations to contact method and pipeline entry, `factsUsed`, `evidence`, `promptVersion`, `model`, and read-only copies `senderStatus`, `sentAt`, `gmailMessageId`, `gmailThreadId`.
+
+## 4. Content hash
+SHA-256 of canonical JSON: `{from, to, subject, body, contactMethodId, draftVersion}`. `to` is trimmed and lowercased; line endings are `\n`.
+
+## 5. States
+| From | To | Who |
+|---|---|---|
+| draft | pending_approval | owner opens it in the sender |
+| pending_approval | approved, rejected | owner |
+| approved | sending | owner presses Send, all checks pass |
+| approved | pending_approval | content changed |
+| sending | sent | Gmail accepted |
+| sending | failed | Gmail definitely refused; reservation released |
+| sending | unknown | timeout, 5xx, dropped connection, crash |
+| unknown | sent, failed | owner only, after checking the Sent folder |
+| draft, pending_approval, approved | cancelled | owner |
+| sent | bounced, replied | owner, recorded by hand |
+
+No other transition is allowed. The database enforces this, not only the code.
+
+## 6. Send transaction
+In one transaction, locking the month row:
+1. kill switch is on "enabled" (a new install starts disabled)
+2. approval exists and its hash matches
+3. recipient not suppressed
+4. `accepted + reserved < 400` for the Asia/Kolkata month `YYYY-MM`
+5. daily pacing not exceeded (default 10, Asia/Kolkata day)
+6. insert reservation (unique: one open or accepted reservation per message), increment `reserved`
+
+Commit, then call Gmail once. No automatic retry. `unknown` keeps its reservation and counts against the cap. On start-up, every `sending` message becomes `unknown`. A reservation counts in the month it was made.
+
+## 7. Tables
+`message`, `approval`, `monthly_quota` (check: `accepted + reserved <= 400`), `send_reservation`, `suppression`, `settings` (kill switch, pacing), `gmail_credential` (encrypted), `session`, `audit_event` (append-only: the service's database user cannot update or delete it).
+
+## 8. Approval page security
+Listens on 127.0.0.1. Owner password stored with a slow salted hash, set from the command line. HttpOnly, SameSite=Strict session cookie; CSRF token and Origin check on every change; Host header allow-list; login rate limit. No API token can approve or send. Message text is shown escaped.
+
+## 9. Tests that must exist
+Every row in section 5, including forbidden ones; every check in section 6; the one-slot race with at least 20 parallel requests; crash between commit and Gmail; month and day boundaries in Asia/Kolkata; CRM edit after approval.
