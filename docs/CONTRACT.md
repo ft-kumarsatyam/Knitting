@@ -22,6 +22,15 @@ CRM unreachable at step 3 means no send.
 ## 3. CRM object `outreachMessage` (new)
 `subject`, `body` (plain text), `draftVersion`, relations to contact method and pipeline entry, `factsUsed`, `evidence`, `promptVersion`, `model`, and read-only copies `senderStatus`, `sentAt`, `gmailMessageId`, `gmailThreadId`.
 
+## 3a. When an address may be sent to
+The CRM label alone is not enough. At approve, send confirmation and inside the send checks, all must hold on a fresh read of the contact method:
+- `verificationState` is `VALID`
+- `source` is not `PATTERN_GUESS`
+- `verificationProvider` and `verifiedAt` are set
+- `verifiedAddress` (new text field) equals the recipient, trimmed and lowercased
+
+A checker writes `verifiedAddress` with the address it actually checked, and writes nothing if the address changed meanwhile. For a check the owner records by hand, the CRM fills an empty `verifiedAddress` only when that same update did not change the address. Any address change clears it. An origin the owner did not state is treated as a guess.
+
 ## 4. Content hash
 SHA-256 of canonical JSON: `{from, to, subject, body, contactMethodId, draftVersion}`. `to` is trimmed and lowercased; line endings are `\n`.
 
