@@ -146,6 +146,24 @@ describe('approval bound to the content hash', () => {
     ).toMatchObject({ result: 'sent' });
   });
 
+  it('the reservation recomputes the hash from the stored content: a changed row sends nothing (G2 L2)', async () => {
+    await h.enableSending();
+    const { message } = await h.approved();
+
+    // Bypass the database rules the way only an administrator could.
+    await h.admin.query('SET session_replication_role = replica');
+    try {
+      await h.admin.query("UPDATE message SET body = 'Changed behind the approval' WHERE id = $1", [message.id]);
+    } finally {
+      await h.admin.query('SET session_replication_role = DEFAULT');
+    }
+
+    expect(await h.service.send(message.id, key(), OWNER)).toEqual({ result: 'blocked', reason: 'content_changed' });
+    expect(h.gmail.calls).toBe(0);
+    expect(await h.reservations(message.id)).toEqual([]);
+    expect(await h.quota('2026-03')).toEqual({ accepted: 0, reserved: 0 });
+  });
+
   it('reject and cancel need the hash the page showed', async () => {
     const { message } = await h.pending();
 

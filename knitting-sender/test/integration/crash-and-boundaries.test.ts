@@ -42,6 +42,45 @@ describe('crash between commit and Gmail', () => {
     expect(h.gmail.calls).toBe(0);
   });
 
+  it('recovery running during an in-flight send: the Gmail id is still kept (G2 M3)', async () => {
+    const { message } = await h.approved();
+    h.hooks.afterReserve = async () => {
+      expect(await h.makeService().recoverInterruptedSends()).toBe(1);
+    };
+
+    const outcome = await h.service.send(message.id, key(), OWNER);
+
+    expect(h.gmail.calls).toBe(1);
+    expect(outcome).toMatchObject({ result: 'unknown', code: 'late_result' });
+    const record = await h.service.getMessage(message.id);
+    expect(record).toMatchObject({
+      status: 'unknown',
+      resultCode: 'late_result',
+      gmailMessageId: h.gmail.sent[0]!.messageId,
+      gmailThreadId: expect.any(String),
+    });
+    expect(record.resultDetail).toContain(h.gmail.sent[0]!.messageId);
+    expect(await h.auditActions(message.id)).toEqual(expect.arrayContaining(['send.recovered_unknown', 'send.late_result']));
+    expect(await h.quota('2026-03')).toEqual({ accepted: 0, reserved: 1 });
+
+    // Still the owner's decision; the id is there to check against Gmail Sent.
+    await h.service.resolveUnknown(message.id, 'sent', OWNER);
+    expect(await h.quota('2026-03')).toEqual({ accepted: 1, reserved: 0 });
+    expect(await h.service.getMessage(message.id)).toMatchObject({ status: 'sent', gmailMessageId: h.gmail.sent[0]!.messageId });
+  });
+
+  it('recovery during an in-flight send that Gmail refuses: stays unknown and records the refusal', async () => {
+    const { message } = await h.approved();
+    h.gmail.mode = 'refuse';
+    h.hooks.afterReserve = async () => {
+      await h.makeService().recoverInterruptedSends();
+    };
+
+    expect(await h.service.send(message.id, key(), OWNER)).toMatchObject({ result: 'unknown', code: 'late_result' });
+    expect(await h.service.getMessage(message.id)).toMatchObject({ status: 'unknown', gmailMessageId: null });
+    expect(await h.auditActions(message.id)).toContain('send.late_result');
+  });
+
   it('a real process killed (SIGKILL) after commit and before Gmail: recovery marks it unknown', async () => {
     const { message } = await h.approved();
     const { app } = inject('db');

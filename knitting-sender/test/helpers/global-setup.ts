@@ -1,7 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import type { TestProject } from 'vitest/node';
 
-import { connectAdmin, ensureDatabase, ensureLoginRole, loadAdminSettings, resetTestSchema } from '../../src/db/admin.ts';
+import { connectAdmin, ensureDatabase, ensureLoginRole, loadAdminSettings, resetTestSchema, restrictDatabase } from '../../src/db/admin.ts';
 import type { ConnectionSettings } from '../../src/db/env-file.ts';
 import { TEST_DATABASE, TEST_DB_ROLE } from '../../src/db/paths.ts';
 
@@ -11,7 +11,10 @@ declare module 'vitest' {
   }
 }
 
-/** Rebuilds the separate test database (never knitting_sender) and a test-only login role. */
+/**
+ * Rebuilds the separate test database (never knitting_sender) and a test-only login role
+ * that may connect to the test database only. Never grants anything on knitting_sender.
+ */
 export default async function setup(project: TestProject): Promise<void> {
   const settings = loadAdminSettings();
   const server = await connectAdmin(settings);
@@ -27,6 +30,7 @@ export default async function setup(project: TestProject): Promise<void> {
   const admin = await connectAdmin(settings, TEST_DATABASE);
 
   try {
+    await restrictDatabase(admin, TEST_DATABASE, TEST_DB_ROLE);
     await resetTestSchema(admin);
   } finally {
     await admin.end();

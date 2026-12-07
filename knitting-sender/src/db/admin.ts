@@ -61,9 +61,51 @@ export const ensureLoginRole = async (admin: pg.Client, role: string, password: 
   await admin.query(`GRANT ${SERVICE_GROUP_ROLE} TO ${quoteIdent(role)}`);
 };
 
-export const restrictDatabase = async (admin: pg.Client, database: string): Promise<void> => {
-  await admin.query(`REVOKE ALL ON DATABASE ${quoteIdent(database)} FROM PUBLIC`);
-  await admin.query(`GRANT CONNECT ON DATABASE ${quoteIdent(database)} TO ${SERVICE_GROUP_ROLE}`);
+/** Non-superuser login roles that can connect to `database`, directly or through membership. */
+export const connectableRoles = async (admin: pg.Client, database: string): Promise<string[]> => {
+  const { rows } = await admin.query<{ rolname: string }>(
+    `SELECT r.rolname FROM pg_roles r
+      WHERE r.rolcanlogin AND NOT r.rolsuper AND has_database_privilege(r.oid, $1, 'CONNECT')
+      ORDER BY r.rolname`,
+    [database],
+  );
+
+  return rows.map((row) => row.rolname);
+};
+
+/**
+ * Only `allowedRole` (one login role) may connect to `database`. Repairs older
+ * setups: revokes PUBLIC, the service group and any other direct grant, then
+ * checks that no other non-superuser login can still connect, and throws if one can.
+ * Table grants still come from the service group; without CONNECT they are unusable.
+ */
+export const restrictDatabase = async (admin: pg.Client, database: string, allowedRole: string): Promise<string[]> => {
+  const db = quoteIdent(database);
+  const { rows } = await admin.query<{ grantee: string }>(
+    `SELECT DISTINCT pg_get_userbyid(acl.grantee) AS grantee
+       FROM pg_database d, aclexplode(d.datacl) acl
+      WHERE d.datname = $1 AND acl.grantee <> 0 AND acl.grantee <> d.datdba`,
+    [database],
+  );
+  const revoked: string[] = [];
+
+  await admin.query(`REVOKE ALL ON DATABASE ${db} FROM PUBLIC`);
+
+  for (const { grantee } of rows) {
+    if (grantee === allowedRole) continue;
+    await admin.query(`REVOKE ALL ON DATABASE ${db} FROM ${quoteIdent(grantee)}`);
+    revoked.push(grantee);
+  }
+
+  await admin.query(`GRANT CONNECT ON DATABASE ${db} TO ${quoteIdent(allowedRole)}`);
+
+  const others = (await connectableRoles(admin, database)).filter((role) => role !== allowedRole);
+
+  if (others.length > 0) {
+    throw new Error(`Other logins can still connect to ${database}: ${others.join(', ')}. Remove their membership in ${allowedRole}.`);
+  }
+
+  return revoked;
 };
 
 /** Drops and rebuilds the sender schema. Refuses any database whose name does not end in _test. */

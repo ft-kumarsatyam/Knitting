@@ -33,6 +33,19 @@ const required = (env: Record<string, string | undefined>, name: string): string
   return value;
 };
 
+/** GMAIL_TIMEOUT_SECONDS: a plain number of seconds from 1 to 120 (default 20). */
+const gmailTimeoutMs = (raw: string | undefined): number => {
+  if (raw === undefined) return 20_000;
+
+  const seconds = /^\d+(\.\d+)?$/.test(raw.trim()) ? Number(raw.trim()) : Number.NaN;
+
+  if (!Number.isFinite(seconds) || seconds < 1 || seconds > 120) {
+    throw new Error('GMAIL_TIMEOUT_SECONDS must be a number of seconds from 1 to 120.');
+  }
+
+  return Math.round(seconds * 1000);
+};
+
 export const loadConfig = (
   overrides: Record<string, string | undefined> = process.env,
   files: { local: string; admin: string } = { local: LOCAL_ENV_FILE, admin: ADMIN_ENV_FILE },
@@ -73,7 +86,7 @@ export const loadConfig = (
             redirectUri: env.GOOGLE_OAUTH_REDIRECT_URI ?? `http://127.0.0.1:${port}/oauth/google/callback`,
           }
         : { mode: 'fake', outboxFile: resolve(SENDER_ROOT, env.SENDER_FAKE_OUTBOX_FILE ?? 'data/fake-outbox.jsonl') },
-    gmailTimeoutMs: Math.round(Number(env.GMAIL_TIMEOUT_SECONDS ?? 20) * 1000),
+    gmailTimeoutMs: gmailTimeoutMs(env.GMAIL_TIMEOUT_SECONDS),
     db: {
       host: admin.host,
       port: admin.port,

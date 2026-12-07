@@ -127,6 +127,10 @@ const historyText = (event: HistoryEvent, testMode: boolean): string => {
       return `Result unknown: ${d.detail}`;
     case 'send.recovered_unknown':
       return 'Result unknown: the sender stopped while sending';
+    case 'send.late_result':
+      return d.kind === 'accepted'
+        ? `Gmail accepted it after the restart (message id ${d.gmailMessageId}); check Sent and mark it`
+        : `Gmail answered after the restart (${d.kind}: ${d.code}); check Sent and mark it`;
     case 'send.resolved_sent':
       return 'Marked as sent by you';
     case 'send.resolved_failed':
@@ -165,7 +169,7 @@ export type ReviewData = {
   settings: SenderSettings;
   quota: QuotaSummary;
   gmail: GmailReadiness;
-  suppression: { reason: string; createdAt: Date } | null;
+  suppression: { email: string; reason: string; createdAt: Date } | null;
   latestApproval: ApprovalRecord | null;
   lastVoided: ApprovalRecord | null;
   earlier: MessageRecord[];
@@ -224,7 +228,9 @@ export const buildChecks = (ctx: PageContext, d: ReviewData): { checks: Check[];
       {
         label: 'Suppression',
         result: 'blocked',
-        text: `On the suppression list: ${SUPPRESSION_WORDS[d.suppression.reason] ?? d.suppression.reason}, ${istDate(d.suppression.createdAt)}.`,
+        text: `On the suppression list: ${SUPPRESSION_WORDS[d.suppression.reason] ?? d.suppression.reason}, ${istDate(d.suppression.createdAt)}.${
+          d.suppression.email === m.toAddress ? '' : ` Listed as ${d.suppression.email} (same person: +tags and Gmail dots are ignored).`
+        }`,
       },
       'suppressed',
       { suppression: d.suppression.reason },

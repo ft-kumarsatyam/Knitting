@@ -204,22 +204,22 @@ export const buildApp = async (deps: AppDeps): Promise<FastifyInstance> => {
 
     if (!cookieToken || !formToken || !safeEqual(cookieToken, formToken)) return sendHtml(reply, forbiddenPage(), 403);
 
-    const locked = app.loginLimiter.lockedMinutes();
+    // Counted now, before any await and before the slow hash, so parallel attempts cannot slip past the limit.
+    const attempt = app.loginLimiter.begin();
 
-    if (locked > 0) return renderLogin(reply, next, { error: 'locked', lockedMinutes: locked }, 429);
+    if (!attempt.ok) return renderLogin(reply, next, { error: 'locked', lockedMinutes: attempt.lockedMinutes }, 429);
 
     const account = await getOwner(db);
 
     if (!account) return renderLogin(reply, next, { error: 'no_owner' }, 503);
 
     if (!(await verifyPassword(formValue(form, 'password'), account.passwordHash))) {
-      app.loginLimiter.recordFailure();
       await service.recordEvent('owner', 'session.sign_in_failed');
 
       return renderLogin(reply, next, { error: 'wrong' }, 401);
     }
 
-    app.loginLimiter.recordSuccess();
+    app.loginLimiter.succeeded();
     const session = await createSession(db, account.login, clock);
     appendCookie(reply, serializeCookie(SESSION_COOKIE, session.token, { maxAgeSeconds: session.maxAgeSeconds, secure: settings.cookieSecure }));
     appendCookie(reply, serializeCookie(LOGIN_COOKIE, '', { maxAgeSeconds: 0, secure: settings.cookieSecure }));

@@ -3,6 +3,7 @@ import { loadConfig } from './config.ts';
 import { systemClock } from './core/clock.ts';
 import { consoleLogger } from './core/logger.ts';
 import { SenderService } from './core/service.ts';
+import { AlreadyRunningError, prepareStart } from './core/startup.ts';
 import { FileCrm } from './crm/file-crm.ts';
 import { TwentyCrm } from './crm/twenty-crm.ts';
 import type { CrmClient } from './crm/types.ts';
@@ -38,10 +39,21 @@ const service = new SenderService({
   logger,
 });
 
-// Anything left in `sending` by a crash becomes `unknown`, keeping its reservation.
-const recovered = await service.recoverInterruptedSends();
-
-if (recovered > 0) logger.warn('interrupted sends marked unknown; check Gmail Sent before resolving', { count: recovered });
+// One sender per database: take the process lock (held until exit), then turn
+// anything left in `sending` by a crash into `unknown`, keeping its reservation.
+const started = await prepareStart({
+  settings: config.db,
+  service,
+  logger,
+  onLockLost: (error) => {
+    logger.error('lost the process lock connection; stopping so a second sender cannot overlap', { error: error.message });
+    process.exit(1);
+  },
+}).catch(async (error: Error) => {
+  logger.error(error instanceof AlreadyRunningError ? error.message : 'start-up failed', { error: error.message });
+  await db.end();
+  process.exit(1);
+});
 
 const settings: AppSettings = {
   allowedHosts: config.allowedHosts,
@@ -80,6 +92,7 @@ logger.info('knitting-sender listening', {
 const stop = async () => {
   clearInterval(sync);
   await app.close();
+  await started.lock.release();
   await db.end();
   process.exit(0);
 };
