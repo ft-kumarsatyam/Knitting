@@ -35,9 +35,12 @@ Never paste a key or token into the chat.
 ## Running it
 - Before you shut down or restart the Mac, or run `colima stop`, run `./local/knitting.sh stop`. A plain `docker stop`, a reboot or `colima stop` can still kill the CRM database if a CRM tab is open; it has recovered each time, but `stop` avoids the risk. Your CRM container does not need to be recreated.
 - [ ] Optional cleanup of a stopped test copy (removing it was not permitted to the agent): `docker rm -v knitting-t-t9 && docker volume rm knitting-t-t9-db knitting-t-t9-files`. It holds none of your CRM data, but its Docker settings carry the same app keys as `local/.env`, so it is better removed.
+- [ ] Optional cleanup of the M2 test copies (removing them was not permitted to the agent). They are stopped and hold only made-up data and their own throwaway keys: `for n in knitting-t-m2q-m1 knitting-t-m2q-v031 knitting-t-m2q-fresh knitting-t-m2q-try; do docker rm -v "$n" && docker volume rm "$n-db" "$n-files"; done`
+  - The tester also left two test databases (made-up data only) in the sender's Postgres, `knitting_sender_m2q` and `knitting_sender_m2q_test`, with login roles `knitting_sender_m2q_app` and `knitting_sender_m2q_app_test`. Never remove `knitting_sender`.
 
 ## Decisions waiting for you
 - [ ] Before using the Entrackr, Inc42 or TechCrunch sources, check each publisher's reuse terms. Knitting keeps only the headline, link, date and up to 200 characters, but the terms have not been read.
 - [ ] No job board, feed or careers page has been contacted yet. Treat the first run of each source as a test: compare a few results with the page itself before importing.
 - [ ] The sender's Gmail sign-in asks for `openid email` besides `gmail.send`, only to check that the connected account is your sending address. It does not read mail. Say if you want it removed.
 - [ ] Sidebar names: the build kept Jobs, Outreach campaigns and Drafts. Say if you want Job openings, Campaigns and Messages instead.
+- [ ] Company icons: the CRM asks twenty-icons.com for each company's icon (standard Twenty behaviour, seen in the test browser), so the website domains of your companies reach that service. Say if you want this switched off before importing real companies.
