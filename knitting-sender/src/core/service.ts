@@ -2,6 +2,7 @@ import type { CrmClient, CrmSenderStatus } from '../crm/types.ts';
 import { pgCode, withTx, type Actor, type Db, type Tx } from '../db/pool.ts';
 import { isSingleAddress, type OutgoingEmail } from '../gmail/mime.ts';
 import type { GmailResult, GmailSender } from '../gmail/types.ts';
+import { addressProblemText, evidenceOf, recordAddressProblem } from './address-proof.ts';
 import { kolkataDayKey, kolkataMonthKey, type Clock } from './clock.ts';
 import { contentHash, normalizeAddress } from './content-hash.ts';
 import { SenderError } from './errors.ts';
@@ -34,8 +35,10 @@ export type MessageRecord = {
   draftVersion: number;
   contentHash: string;
   contactVerification: string;
+  contactSource: string | null;
   contactVerificationProvider: string | null;
   contactVerifiedAt: Date | null;
+  contactVerifiedAddress: string | null;
   contactVerificationReason: string | null;
   pipelineEntryId: string | null;
   personName: string | null;
@@ -124,8 +127,8 @@ const SUPPRESSION_REASONS: SuppressionReason[] = ['opt_out', 'complaint', 'bounc
 
 const MESSAGE_COLUMNS = `
   id, crm_message_id, status, from_address, to_address, subject, body, contact_method_id, draft_version,
-  content_hash, contact_verification, contact_verification_provider, contact_verified_at, contact_verification_reason,
-  pipeline_entry_id, person_name, facts_used, evidence, prompt_version, model, gmail_message_id, gmail_thread_id, sent_at, result_code, result_detail, crm_synced_status,
+  content_hash, contact_verification, contact_source, contact_verification_provider, contact_verified_at,
+  contact_verified_address, contact_verification_reason, pipeline_entry_id, person_name, facts_used, evidence, prompt_version, model, gmail_message_id, gmail_thread_id, sent_at, result_code, result_detail, crm_synced_status,
   crm_sync_attempts, crm_sync_error, created_at, updated_at`;
 
 const toMessage = (row: Record<string, any>): MessageRecord => ({
@@ -140,8 +143,10 @@ const toMessage = (row: Record<string, any>): MessageRecord => ({
   draftVersion: row.draft_version,
   contentHash: row.content_hash,
   contactVerification: row.contact_verification,
+  contactSource: row.contact_source,
   contactVerificationProvider: row.contact_verification_provider,
   contactVerifiedAt: row.contact_verified_at,
+  contactVerifiedAddress: row.contact_verified_address,
   contactVerificationReason: row.contact_verification_reason,
   pipelineEntryId: row.pipeline_entry_id,
   personName: row.person_name,
@@ -196,7 +201,7 @@ const SNAPSHOT_ASSIGNMENTS = `
   from_address = $2, to_address = $3, subject = $4, body = $5, contact_method_id = $6, draft_version = $7,
   content_hash = $8, contact_verification = $9, pipeline_entry_id = $10, person_name = $11, facts_used = $12,
   evidence = $13, prompt_version = $14, model = $15, contact_verification_provider = $16, contact_verified_at = $17,
-  contact_verification_reason = $18`;
+  contact_verification_reason = $18, contact_source = $19, contact_verified_address = $20`;
 
 const snapshotParams = (s: Snapshot) => [
   s.fromAddress,
@@ -216,6 +221,22 @@ const snapshotParams = (s: Snapshot) => [
   s.contactVerificationProvider,
   s.contactVerifiedAt,
   s.contactVerificationReason,
+  s.contactSource,
+  s.contactVerifiedAddress,
+];
+
+/** The verification record only (CONTRACT 3a fields plus the display reason): may change in any state. */
+const VERIFICATION_ASSIGNMENTS = `
+  contact_verification = $2, contact_source = $3, contact_verification_provider = $4, contact_verified_at = $5,
+  contact_verified_address = $6, contact_verification_reason = $7`;
+
+const verificationParams = (s: Snapshot) => [
+  s.contactVerification,
+  s.contactSource,
+  s.contactVerificationProvider,
+  s.contactVerifiedAt,
+  s.contactVerifiedAddress,
+  s.contactVerificationReason,
 ];
 
 /**
@@ -230,6 +251,10 @@ export class SenderService {
   readonly #inFlight = new Map<Promise<SendOutcome>, string>();
   /** One entry per Gmail call still waiting for an answer; calling it gives up waiting (the send becomes unknown). */
   readonly #gmailWaits = new Map<string, () => void>();
+  /** Sends whose reservation committed and that have not called Gmail yet. */
+  readonly #reservedNotCalled = new Set<string>();
+  /** Set by interruptGmailWaits(): from then on no send calls Gmail, even one reserved before stop began. */
+  #interrupted = false;
 
   constructor(deps: SenderDeps) {
     this.#deps = deps;
@@ -402,13 +427,13 @@ export class SenderService {
   }
 
   /** The list entry covering this address or any variant of it (sender.address_key). `email` is the address as listed. */
-  async suppressionFor(email: string): Promise<{ email: string; reason: SuppressionReason; createdAt: Date } | null> {
+  async suppressionFor(email: string): Promise<{ email: string; reason: SuppressionReason; source: string; createdAt: Date } | null> {
     const { rows } = await this.#deps.db.query(
-      'SELECT email, reason, created_at FROM suppression WHERE address_key(email) = address_key($1)',
+      'SELECT email, reason, source, created_at FROM suppression WHERE address_key(email) = address_key($1)',
       [normalizeAddress(email)],
     );
 
-    return rows[0] ? { email: rows[0].email, reason: rows[0].reason, createdAt: rows[0].created_at } : null;
+    return rows[0] ? { email: rows[0].email, reason: rows[0].reason, source: rows[0].source, createdAt: rows[0].created_at } : null;
   }
 
   async listSuppression(): Promise<{ email: string; reason: SuppressionReason; source: string; note: string | null; createdAt: Date }[]> {
@@ -474,8 +499,8 @@ export class SenderService {
         `INSERT INTO message (crm_message_id, from_address, to_address, subject, body, contact_method_id, draft_version,
                               content_hash, contact_verification, pipeline_entry_id, person_name, facts_used, evidence,
                               prompt_version, model, contact_verification_provider, contact_verified_at,
-                              contact_verification_reason)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18) RETURNING id`,
+                              contact_verification_reason, contact_source, contact_verified_address)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20) RETURNING id`,
         [crmMessageId, ...snapshotParams(snapshot)],
       );
       const id = inserted.rows[0].id;
@@ -502,23 +527,18 @@ export class SenderService {
     } else {
       // Later states keep their content. Only display fields refresh.
       // The verification record follows the same rule as the state: refreshed while approved, frozen after.
-      const refreshVerification = existing.status === 'approved';
-      await tx.query(
-        `UPDATE message SET person_name = $2, facts_used = $3, evidence = $4, prompt_version = $5, model = $6, contact_verification = $7,
-                contact_verification_provider = $8, contact_verified_at = $9, contact_verification_reason = $10 WHERE id = $1`,
-        [
-          existing.id,
-          snapshot.personName,
-          snapshot.factsUsed,
-          snapshot.evidence,
-          snapshot.promptVersion,
-          snapshot.model,
-          refreshVerification ? snapshot.contactVerification : existing.contactVerification,
-          refreshVerification ? snapshot.contactVerificationProvider : existing.contactVerificationProvider,
-          refreshVerification ? snapshot.contactVerifiedAt : existing.contactVerifiedAt,
-          refreshVerification ? snapshot.contactVerificationReason : existing.contactVerificationReason,
-        ],
-      );
+      await tx.query('UPDATE message SET person_name = $2, facts_used = $3, evidence = $4, prompt_version = $5, model = $6 WHERE id = $1', [
+        existing.id,
+        snapshot.personName,
+        snapshot.factsUsed,
+        snapshot.evidence,
+        snapshot.promptVersion,
+        snapshot.model,
+      ]);
+
+      if (existing.status === 'approved') {
+        await tx.query(`UPDATE message SET ${VERIFICATION_ASSIGNMENTS} WHERE id = $1`, [existing.id, ...verificationParams(snapshot)]);
+      }
     }
 
     return this.#reload(tx, existing.id);
@@ -539,8 +559,21 @@ export class SenderService {
     return toMessage(rows[0]);
   }
 
-  /** pending_approval -> approved, bound to the hash the owner was shown. */
+  /**
+   * pending_approval -> approved, bound to the hash the owner was shown. Reads the CRM
+   * again first (CONTRACT 3a): unreachable approves nothing, changed text is a hash
+   * mismatch, and an address that is not proven is refused.
+   */
   async approve(messageId: string, shownHash: string, owner: string): Promise<MessageRecord> {
+    const before = await this.getMessage(messageId);
+
+    if (before.status !== 'pending_approval') {
+      throw new SenderError('invalid_state', 'Only an email waiting for approval can be approved.');
+    }
+
+    // Stores the fresh read, so the page shows the reason when approval is refused below.
+    await this.openForReview(before.crmMessageId, owner);
+
     return withTx(this.#deps.db, 'owner', async (tx) => {
       const message = await this.#lock(tx, messageId);
 
@@ -554,6 +587,12 @@ export class SenderService {
 
       if (message.subject.trim() === '' || message.body.trim() === '') {
         throw new SenderError('invalid_draft', 'Add a subject and body in Knitting first.');
+      }
+
+      const problem = recordAddressProblem(message);
+
+      if (problem) {
+        throw new SenderError('address_not_proven', `${addressProblemText(problem, evidenceOf(message), message.toAddress)} Nothing was approved.`);
       }
 
       await tx.query(
@@ -669,10 +708,13 @@ export class SenderService {
   /**
    * Stops waiting for Gmail on every send still waiting. Gmail may already have the
    * message, so each becomes `unknown` (code `stopped`), keeps its reservation and is
-   * never retried. Returns their message ids.
+   * never retried. A send whose reservation committed (even just before stop began) but
+   * that has not called Gmail yet never calls it: it also becomes `unknown` (code
+   * `stopped`), with a detail saying Gmail was not asked. Returns their message ids.
    */
   interruptGmailWaits(): string[] {
-    const ids = [...this.#gmailWaits.keys()];
+    this.#interrupted = true;
+    const ids = [...new Set([...this.#gmailWaits.keys(), ...this.#reservedNotCalled])];
 
     for (const giveUp of this.#gmailWaits.values()) giveUp();
 
@@ -692,7 +734,7 @@ export class SenderService {
     if (replay) return replay;
 
     const message = await this.getMessage(messageId);
-    const block = (reason: BlockReason) => this.#blocked(message.id, reason, owner);
+    const block = (reason: BlockReason, details: Record<string, unknown> = {}) => this.#blocked(message.id, reason, owner, details);
 
     if (message.status !== 'approved') return block('not_approved');
     if (this.#stopping) return block('stopping');
@@ -736,15 +778,18 @@ export class SenderService {
       return block('content_changed');
     }
 
-    if (fresh.contactVerification !== 'VALID') {
-      await this.#voidApproval(message.id, fresh, 'contact_not_valid');
-      return block('contact_not_valid');
+    // CONTRACT 3a on the fresh read.
+    const problem = recordAddressProblem(fresh);
+
+    if (problem) {
+      await this.#voidApproval(message.id, fresh, 'contact_not_valid', { problem });
+      return block('contact_not_valid', { problem });
     }
 
     let reserved: { outcome: SendOutcome } | { email: OutgoingEmail };
 
     try {
-      reserved = await withTx(this.#deps.db, 'owner', (tx) => this.#reserve(tx, message.id, idempotencyKey, owner, expected));
+      reserved = await withTx(this.#deps.db, 'owner', (tx) => this.#reserve(tx, message.id, idempotencyKey, owner, fresh, expected));
     } catch (error) {
       if (pgCode(error) === '23505') {
         return (await this.#replay(messageId, idempotencyKey)) ?? block('not_approved');
@@ -759,9 +804,15 @@ export class SenderService {
       return reserved.outcome;
     }
 
-    await this.#deps.hooks?.afterReserve?.(message.id);
+    this.#reservedNotCalled.add(message.id);
+    let result: GmailResult;
 
-    const result = await this.#callGmailOnce(message.id, reserved.email);
+    try {
+      await this.#deps.hooks?.afterReserve?.(message.id);
+      result = this.#interrupted ? this.#notCalled(message.id) : await this.#callGmailOnce(message.id, reserved.email);
+    } finally {
+      this.#reservedNotCalled.delete(message.id);
+    }
 
     return this.#finish(message.id, result);
   }
@@ -778,18 +829,18 @@ export class SenderService {
     return { result: 'duplicate', status: rows[0].status };
   }
 
-  async #blocked(messageId: string, reason: BlockReason, owner: string): Promise<SendOutcome> {
-    await this.#auditBlocked(messageId, reason, owner);
+  async #blocked(messageId: string, reason: BlockReason, owner: string, details: Record<string, unknown> = {}): Promise<SendOutcome> {
+    await this.#auditBlocked(messageId, reason, owner, details);
 
     return { result: 'blocked', reason };
   }
 
-  #auditBlocked(messageId: string, reason: BlockReason, owner: string) {
-    return audit(this.#deps.db, 'owner', 'send.blocked', messageId, { by: owner, reason });
+  #auditBlocked(messageId: string, reason: BlockReason, owner: string, details: Record<string, unknown> = {}) {
+    return audit(this.#deps.db, 'owner', 'send.blocked', messageId, { by: owner, reason, ...details });
   }
 
   /** approved -> pending_approval (system). Stores the new snapshot when it is representable. */
-  async #voidApproval(messageId: string, fresh: Snapshot | null, reason: string): Promise<void> {
+  async #voidApproval(messageId: string, fresh: Snapshot | null, reason: string, details: Record<string, unknown> = {}): Promise<void> {
     await withTx(this.#deps.db, 'system', async (tx) => {
       const message = await this.#lock(tx, messageId);
 
@@ -804,7 +855,7 @@ export class SenderService {
         await tx.query("UPDATE message SET status = 'pending_approval' WHERE id = $1", [messageId]);
       }
 
-      await audit(tx, 'system', 'approval.voided', messageId, { reason });
+      await audit(tx, 'system', 'approval.voided', messageId, { reason, ...details });
     });
   }
 
@@ -814,12 +865,16 @@ export class SenderService {
     messageId: string,
     idempotencyKey: string,
     owner: string,
+    fresh: Snapshot,
     expected?: { approvalId: string; contentHash: string },
   ): Promise<{ outcome: SendOutcome } | { email: OutgoingEmail }> {
     const blocked = (reason: BlockReason) => ({ outcome: { result: 'blocked', reason } as SendOutcome });
     const message = await this.#lock(tx, messageId);
 
     if (message.status !== 'approved') return blocked('not_approved');
+    // CONTRACT 3a once more, against the locked row's recipient: the fresh read is for this exact address.
+    if (fresh.contentHash !== message.contentHash) return blocked('content_changed');
+    if (recordAddressProblem({ ...fresh, toAddress: message.toAddress })) return blocked('contact_not_valid');
     // The process is stopping: reserving now would only turn into an avoidable `unknown`.
     if (this.#stopping) return blocked('stopping');
 
@@ -880,7 +935,8 @@ export class SenderService {
        VALUES ($1, $2, $3, $4, $5)`,
       [idempotencyKey, messageId, monthKey, dayKey, now],
     );
-    await tx.query("UPDATE message SET status = 'sending' WHERE id = $1", [messageId]);
+    // Keep the verification record this send was checked against.
+    await tx.query(`UPDATE message SET status = 'sending', ${VERIFICATION_ASSIGNMENTS} WHERE id = $1`, [messageId, ...verificationParams(fresh)]);
     await audit(tx, 'owner', 'send.reserved', messageId, { by: owner, monthKey, dayKey, idempotencyKey });
 
     return {
@@ -892,6 +948,17 @@ export class SenderService {
         idempotencyKey,
       },
     };
+  }
+
+  /**
+   * Stop interrupted this send after its reservation and before Gmail was called. Recorded as
+   * `unknown` (the contract's state for an interrupted send), keeping its reservation; the owner
+   * marks it, and the detail says Gmail was never asked.
+   */
+  #notCalled(messageId: string): GmailResult {
+    this.#deps.logger.warn('stopped before Gmail was called: marked unknown, not sent, never retried', { messageId });
+
+    return { kind: 'ambiguous', code: 'stopped', detail: 'the sender was stopped before Gmail was asked to send it, so it was not sent' };
   }
 
   /** Exactly one call. A timeout, an exception or a stop while waiting is ambiguous: it may have been sent. */
@@ -1066,6 +1133,14 @@ export class SenderService {
 
       if (message.status !== 'unknown') throw new SenderError('invalid_state', 'Only an email with an unknown result can be resolved.');
 
+      // Gmail answered with a message id (after a restart had already marked it unknown): it was accepted.
+      if (outcome === 'failed' && message.gmailMessageId) {
+        throw new SenderError(
+          'invalid_state',
+          `Gmail accepted this email (message id ${message.gmailMessageId}), so it cannot be marked as not sent. Find it in Gmail Sent and mark it as sent.`,
+        );
+      }
+
       const reservation = (
         await tx.query("SELECT id, created_at FROM send_reservation WHERE message_id = $1 AND state = 'unknown' FOR UPDATE", [messageId])
       ).rows[0];
@@ -1165,15 +1240,39 @@ export class SenderService {
     });
   }
 
-  async removeSuppression(email: string, owner: string, why: string): Promise<void> {
+  /**
+   * Removes the list entry covering this address (or a variant of it) and audits which entry
+   * it was: the address as listed, its reason, source and when it was added. Returns that
+   * entry, or null when nothing was listed (nothing is removed or audited).
+   */
+  async removeSuppression(
+    email: string,
+    owner: string,
+    why: string,
+  ): Promise<{ email: string; reason: SuppressionReason; source: string; createdAt: Date } | null> {
     const reason = why.trim();
 
     if (!reason) throw new SenderError('invalid_input', 'Give a reason for removing the address.');
 
-    await withTx(this.#deps.db, 'owner', async (tx) => {
-      const removed = await tx.query('DELETE FROM suppression WHERE address_key(email) = address_key($1)', [normalizeAddress(email)]);
+    return withTx(this.#deps.db, 'owner', async (tx) => {
+      const { rows } = await tx.query(
+        'DELETE FROM suppression WHERE address_key(email) = address_key($1) RETURNING email, reason, source, created_at',
+        [normalizeAddress(email)],
+      );
+      const removed = rows[0];
 
-      if (removed.rowCount) await audit(tx, 'owner', 'suppression.removed', null, { by: owner, reason: reason.slice(0, 500) });
+      if (!removed) return null;
+
+      await audit(tx, 'owner', 'suppression.removed', null, {
+        by: owner,
+        reason: reason.slice(0, 500),
+        email: removed.email,
+        listedReason: removed.reason,
+        listedSource: removed.source,
+        listedAt: removed.created_at.toISOString(),
+      });
+
+      return { email: removed.email, reason: removed.reason, source: removed.source, createdAt: removed.created_at };
     });
   }
 

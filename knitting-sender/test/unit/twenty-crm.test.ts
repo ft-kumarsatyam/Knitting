@@ -67,8 +67,10 @@ describe('Twenty CRM client (outreachMessage, CONTRACT section 3)', () => {
         value: 'Person@Example.test',
         methodType: 'EMAIL',
         verificationState: 'VALID',
+        source: null,
         verificationProvider: null,
         verifiedAt: null,
+        verifiedAddress: null,
         verificationReason: null,
       },
       pipelineEntryId: 'pe-1',
@@ -97,6 +99,28 @@ describe('Twenty CRM client (outreachMessage, CONTRACT section 3)', () => {
       verifiedAt: '2026-03-10T05:00:00.000Z',
       verificationReason: 'accept_all: false',
     });
+  });
+
+  it('reads where the address came from and which address was checked (CONTRACT 3a)', async () => {
+    const checked = {
+      ...node,
+      contactMethod: { ...node.contactMethod, source: 'PUBLIC_PAGE', verifiedAddress: 'person@example.test' },
+    };
+    const { calls, fetch } = mockFetch(() => json({ data: { outreachMessage: checked } }));
+
+    const draft = await crm(fetch).getDraft(ID);
+
+    expect(calls[0]!.body.query).toMatch(/contactMethod \{[^}]*\bsource\b/);
+    expect(calls[0]!.body.query).toMatch(/contactMethod \{[^}]*\bverifiedAddress\b/);
+    expect(draft?.contactMethod).toMatchObject({ source: 'PUBLIC_PAGE', verifiedAddress: 'person@example.test' });
+  });
+
+  it('lists drafts with the same contact method fields', async () => {
+    const { calls, fetch } = mockFetch(() => json({ data: { outreachMessages: { edges: [{ node }] } } }));
+
+    await crm(fetch).listDrafts();
+
+    expect(calls[0]!.body.query).toMatch(/contactMethod \{[^}]*\bsource\b[^}]*\bverifiedAddress\b/);
   });
 
   it('returns null for a missing record or a non-uuid id, without calling the CRM for the latter', async () => {

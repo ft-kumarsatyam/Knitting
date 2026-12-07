@@ -18,6 +18,7 @@ import {
   setOAuthState,
   type Session,
 } from '../auth/sessions.ts';
+import { recordAddressProblemText } from '../core/address-proof.ts';
 import type { Clock } from '../core/clock.ts';
 import { SenderError } from '../core/errors.ts';
 import type { Logger } from '../core/logger.ts';
@@ -26,7 +27,7 @@ import type { Db } from '../db/pool.ts';
 import type { DbCredentialStore } from '../gmail/credential-store.ts';
 import { buildAuthUrl, completeOAuth, revokeToken, type OAuthConfig } from '../gmail/google-oauth.ts';
 import { html } from '../web/html.ts';
-import { istDate, istDateTime, istTime, monthLabel, nextMonthStart } from '../web/format.ts';
+import { istDate, istDateTime, istTime, monthLabel, nextMonthStart, SUPPRESSION_WORDS } from '../web/format.ts';
 import { confirmPage, sendConfirmPage } from '../web/views/confirm.ts';
 import { controlsPage, suppressionPage, type ControlsModel } from '../web/views/controls.ts';
 import { queuePage } from '../web/views/queue.ts';
@@ -342,6 +343,10 @@ export const buildApp = async (deps: AppDeps): Promise<FastifyInstance> => {
         return 'The draft changed while you were reading. Nothing was approved. Read the new version below.';
       case 'approve_invalid':
         return 'Add a subject and body in Knitting first. Nothing was approved.';
+      case 'approve_address':
+        return `${recordAddressProblemText(m) ?? 'The address could not be shown to be checked.'} Nothing was approved.`;
+      case 'approve_unreachable':
+        return 'Could not reach Knitting, so the draft and its address could not be checked again. Nothing was approved.';
       case 'changed':
         return 'The draft changed while you were reading. Nothing was changed.';
       case 'rejected':
@@ -357,7 +362,7 @@ export const buildApp = async (deps: AppDeps): Promise<FastifyInstance> => {
       case 'content_changed':
         return 'Not sent. The draft changed in Knitting after you approved it, so your approval was withdrawn. Read the new version and approve again.';
       case 'contact_not_valid':
-        return 'Not sent. The address is no longer Valid, so your approval was withdrawn. Verify it in Knitting, then approve again.';
+        return `Not sent. ${recordAddressProblemText(m) ?? 'The address can no longer be sent to.'} Your approval was withdrawn: fix it in Knitting, then approve again.`;
       case 'already_sent':
         return 'This email was already sent or is being sent. Nothing was sent twice.';
       case 'blocked':
@@ -405,6 +410,8 @@ export const buildApp = async (deps: AppDeps): Promise<FastifyInstance> => {
     } catch (error) {
       if (error instanceof SenderError && error.code === 'hash_mismatch') return redirect(reply, back(id, 'approve_changed'));
       if (error instanceof SenderError && error.code === 'invalid_draft') return redirect(reply, back(id, 'approve_invalid'));
+      if (error instanceof SenderError && error.code === 'address_not_proven') return redirect(reply, back(id, 'approve_address'));
+      if (error instanceof SenderError && error.code === 'crm_unreachable') return redirect(reply, back(id, 'approve_unreachable'));
       if (error instanceof SenderError && error.code === 'invalid_state') return redirect(reply, back(id));
       throw error;
     }
@@ -534,9 +541,12 @@ export const buildApp = async (deps: AppDeps): Promise<FastifyInstance> => {
   app.get<{ Params: Params; Querystring: { outcome?: string } }>('/messages/:id/resolve', async (request, reply) => {
     const message = await service.getMessage(request.params.id);
 
-    if (message.status !== 'unknown') return redirect(reply, `/messages/${message.id}`);
-
     const sent = request.query.outcome === 'sent';
+
+    if (message.status !== 'unknown') return redirect(reply, `/messages/${message.id}`);
+    // Gmail accepted it (its message id is stored): "It was not sent" is never offered.
+    if (!sent && message.gmailMessageId) return redirect(reply, `/messages/${message.id}`);
+
     const month = monthLabel((await service.reservationFor(message.id))?.monthKey ?? (await service.quotaSummary()).monthKey).split(' ')[0];
 
     return sendHtml(
@@ -788,8 +798,14 @@ export const buildApp = async (deps: AppDeps): Promise<FastifyInstance> => {
     rows: (await service.listSuppression()).map((row) => ({ email: row.email, reason: row.reason, added: istDate(row.createdAt), source: row.source })),
   });
 
+  const SUPPRESSION_NOTICES: Record<string, string> = {
+    added: 'Address added to the suppression list.',
+    removed: 'Address removed from the suppression list.',
+    not_listed: 'That address was not on the suppression list. Nothing was removed.',
+  };
+
   app.get<{ Querystring: { notice?: string } }>('/suppression', async (request, reply) => {
-    const notice = request.query.notice === 'added' ? 'Address added to the suppression list.' : request.query.notice === 'removed' ? 'Address removed from the suppression list.' : null;
+    const notice = SUPPRESSION_NOTICES[request.query.notice ?? ''] ?? null;
 
     return sendHtml(reply, suppressionPage(await suppressionModel(request, notice, null)));
   });
@@ -808,15 +824,32 @@ export const buildApp = async (deps: AppDeps): Promise<FastifyInstance> => {
     return redirect(reply, '/suppression?notice=added');
   });
 
-  app.get<{ Querystring: { email?: string } }>('/suppression/remove', async (request, reply) =>
-    sendHtml(
+  // Shows the entry as listed (the link may carry a +tag or dotted Gmail variant) and posts that address.
+  app.get<{ Querystring: { email?: string } }>('/suppression/remove', async (request, reply) => {
+    const asked = (request.query.email ?? '').trim().slice(0, 320);
+    const crumbs = [{ label: 'Suppression list', href: '/suppression' }, { label: 'Remove' }];
+    const entry = asked ? await service.suppressionFor(asked) : null;
+
+    if (!entry) {
+      return sendHtml(
+        reply,
+        messagePage(await shell(request, 'Not on the list', 'suppression', crumbs), 'Not on the list', `${asked || 'That address'} is not on the suppression list.`, [
+          { href: '/suppression', label: 'Back to the suppression list' },
+        ]),
+        404,
+      );
+    }
+
+    const variant = asked.toLowerCase() === entry.email ? '' : ` You opened this for ${asked}; it is covered by this entry (+tags and Gmail dots are ignored).`;
+
+    return sendHtml(
       reply,
       confirmPage({
-        shell: await shell(request, 'Remove from list?', 'suppression', [{ label: 'Suppression list', href: '/suppression' }, { label: 'Remove' }]),
-        title: `Remove ${request.query.email ?? ''} from the suppression list?`,
-        text: 'Emails to this address become possible again after approval.',
+        shell: await shell(request, 'Remove from list?', 'suppression', crumbs),
+        title: `Remove ${entry.email} from the suppression list?`,
+        text: `Listed as ${entry.email} · Reason: ${SUPPRESSION_WORDS[entry.reason] ?? entry.reason} · Added ${istDate(entry.createdAt)}${entry.source === 'owner' ? ' by you' : ` (${entry.source})`}.${variant} Emails to this address become possible again after approval.`,
         action: '/suppression/remove',
-        hidden: { email: request.query.email ?? '' },
+        hidden: { email: entry.email },
         submitLabel: 'Remove from list',
         submitTone: 'danger',
         backHref: '/suppression',
@@ -824,13 +857,13 @@ export const buildApp = async (deps: AppDeps): Promise<FastifyInstance> => {
         backFirst: true,
         fields: html`<div class="field"><label for="why">Reason for removing</label><input id="why" name="why" type="text" required maxlength="500"></div>`,
       }),
-    ),
-  );
+    );
+  });
 
   app.post('/suppression/remove', async (request, reply) => {
-    await service.removeSuppression(formValue(request.form, 'email'), owner(request), formValue(request.form, 'why'));
+    const removed = await service.removeSuppression(formValue(request.form, 'email'), owner(request), formValue(request.form, 'why'));
 
-    return redirect(reply, '/suppression?notice=removed');
+    return redirect(reply, `/suppression?notice=${removed ? 'removed' : 'not_listed'}`);
   });
 
   return app;

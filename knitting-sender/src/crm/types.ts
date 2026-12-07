@@ -18,10 +18,14 @@ export type CrmContactMethod = {
   value: string;
   methodType: string;
   verificationState: string;
-  /** Who checked the address ("Verified by" in the CRM). Display only. */
+  /** Where the address came from ("Discovery source"): PATTERN_GUESS, or none at all, is never sent to (CONTRACT 3a). */
+  source?: string | null;
+  /** Who checked the address ("Verified by" in the CRM). Required to send (CONTRACT 3a). */
   verificationProvider?: string | null;
-  /** When it was checked, ISO 8601. Display only. */
+  /** When it was checked, ISO 8601. Required to send (CONTRACT 3a). */
   verifiedAt?: string | null;
+  /** The address the check actually ran on; must equal the recipient (CONTRACT 3a). */
+  verifiedAddress?: string | null;
   verificationReason?: string | null;
 };
 

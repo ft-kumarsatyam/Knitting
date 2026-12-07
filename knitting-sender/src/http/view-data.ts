@@ -1,5 +1,6 @@
 // Turns service data into view models. No rules are decided here: everything shown
 // as a check is repeated by SenderService.send.
+import { addressProblemShort, recordAddressProblemText } from '../core/address-proof.ts';
 import type { Clock } from '../core/clock.ts';
 import type {
   ApprovalRecord,
@@ -68,13 +69,19 @@ export const shellFor = async (
   };
 };
 
-export const blockerText = (reason: BlockReason, extra: { verification?: string; suppression?: string; monthKey?: string } = {}): string => {
+export const blockerText = (
+  reason: BlockReason,
+  extra: { verification?: string; suppression?: string; monthKey?: string; addressText?: string; problem?: string } = {},
+): string => {
   switch (reason) {
     case 'kill_switch':
       return 'Sending is off. Turn it on in Sending controls.';
     case 'gmail_not_ready':
       return 'Gmail is not connected.';
     case 'contact_not_valid':
+      if (extra.addressText) return extra.addressText;
+      if (extra.problem && extra.problem !== 'not_valid') return `The address cannot be sent to: ${addressProblemShort(extra.problem)}.`;
+
       return `The address is ${verificationWord(extra.verification ?? 'UNKNOWN').word}, not Valid. Verify it in Knitting first.`;
     case 'suppressed':
       return `The address is on the suppression list (${SUPPRESSION_WORDS[extra.suppression ?? ''] ?? 'listed'}).`;
@@ -111,7 +118,7 @@ const historyText = (event: HistoryEvent, testMode: boolean): string => {
       return `Approved version ${d.draftVersion}`;
     case 'approval.voided':
       return d.reason === 'contact_not_valid'
-        ? 'Approval withdrawn: the address is no longer Valid'
+        ? `Approval withdrawn: ${addressProblemShort(d.problem)}`
         : 'Approval withdrawn: draft changed in Knitting';
     case 'message.rejected':
       return d.reason ? `Rejected: ${d.reason}` : 'Rejected';
@@ -120,7 +127,7 @@ const historyText = (event: HistoryEvent, testMode: boolean): string => {
     case 'send.reserved':
       return 'Send requested · checks passed';
     case 'send.blocked':
-      return `Send blocked: ${blockerText(d.reason)}`;
+      return `Send blocked: ${blockerText(d.reason, { problem: d.problem })}`;
     case 'send.accepted':
       return d.test ?? testMode ? 'Accepted by the fake Gmail' : 'Gmail accepted';
     case 'send.refused':
@@ -223,17 +230,18 @@ export const buildChecks = (ctx: PageContext, d: ReviewData): { checks: Check[];
   else if (d.gmail.ready) checks.push({ label: 'Gmail', result: 'ok', text: `Connected as ${d.gmail.fromAddress} · send only` });
   else block({ label: 'Gmail', result: 'blocked', text: 'Gmail is not connected.' }, 'gmail_not_ready');
 
-  if (m.contactVerification === 'VALID') checks.push({ label: 'Recipient verified', result: 'ok', text: 'Valid' });
-  else
-    block(
-      {
-        label: 'Recipient verified',
-        result: 'blocked',
-        text: `Not Valid: ${verificationWord(m.contactVerification).word}. Only Valid addresses can be sent to.`,
-      },
-      'contact_not_valid',
-      { verification: m.contactVerification },
-    );
+  // CONTRACT 3a, on the copy refreshed from Knitting when this page loaded. Send checks it again on a fresh read.
+  const addressText = recordAddressProblemText(m);
+
+  if (!addressText) {
+    checks.push({
+      label: 'Recipient verified',
+      result: 'ok',
+      text: `Valid · ${m.contactVerificationProvider}${m.contactVerifiedAt ? `, ${istDate(m.contactVerifiedAt)}` : ''} · this exact address was checked`,
+    });
+  } else {
+    block({ label: 'Recipient verified', result: 'blocked', text: addressText }, 'contact_not_valid', { addressText });
+  }
 
   if (!d.suppression) checks.push({ label: 'Suppression', result: 'ok', text: 'Not on the suppression list' });
   else
@@ -347,7 +355,7 @@ export const reviewModel = (ctx: PageContext, shell: Shell, d: ReviewData, notic
             ? 'Add a subject and body in Knitting first.'
             : d.crm && !d.crm.reachable
               ? 'Knitting must be reachable to approve.'
-              : null,
+              : recordAddressProblemText(m),
       };
       break;
     case 'rejected': {
@@ -416,6 +424,7 @@ export const reviewModel = (ctx: PageContext, shell: Shell, d: ReviewData, notic
       windowText: `between ${istTime(attempt)} and ${istTime(windowEnd)} IST`,
       minutes,
       waitUntil: minutes < 15 ? istTime(windowEnd) : null,
+      gmailMessageId: m.gmailMessageId,
       gmailLink: ctx.service.testMode
         ? null
         : `https://mail.google.com/mail/?authuser=${encodeURIComponent(m.fromAddress)}#search/${encodeURIComponent(`in:sent to:${m.toAddress}`)}`,

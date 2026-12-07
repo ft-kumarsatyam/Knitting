@@ -9,8 +9,11 @@ export type MemoryDraftInput = {
   body?: string;
   draftVersion?: number;
   verificationState?: string;
+  /** Defaults (only for a VALID contact) make the address pass CONTRACT 3a; pass null to leave one out. */
+  source?: string | null;
   verificationProvider?: string | null;
   verifiedAt?: string | null;
+  verifiedAddress?: string | null;
   verificationReason?: string | null;
   methodType?: string;
   contactMethodId?: string;
@@ -32,6 +35,12 @@ export class MemoryCrm implements CrmClient {
 
   add(input: MemoryDraftInput = {}): CrmDraft {
     const id = input.id ?? randomUUID();
+    const to = input.to ?? `person-${id.slice(0, 8)}@example.test`;
+    const verificationState = input.verificationState ?? 'VALID';
+    const checked = verificationState === 'VALID';
+    // A VALID contact gets a full check record by default; any field given (even null) wins.
+    const pick = <K extends keyof MemoryDraftInput>(field: K, fallback: string | null) =>
+      field in input ? (input[field] as string | null) : checked ? fallback : null;
     const draft: CrmDraft = {
       id,
       subject: input.subject ?? 'Backend role at your team',
@@ -39,11 +48,13 @@ export class MemoryCrm implements CrmClient {
       draftVersion: input.draftVersion ?? 1,
       contactMethod: {
         id: input.contactMethodId ?? `cm-${id}`,
-        value: input.to ?? `person-${id.slice(0, 8)}@example.test`,
+        value: to,
         methodType: input.methodType ?? 'EMAIL',
-        verificationState: input.verificationState ?? 'VALID',
-        verificationProvider: input.verificationProvider ?? null,
-        verifiedAt: input.verifiedAt ?? null,
+        verificationState,
+        source: pick('source', 'PUBLIC_PAGE'),
+        verificationProvider: pick('verificationProvider', 'Test check'),
+        verifiedAt: pick('verifiedAt', '2026-03-01T05:00:00.000Z'),
+        verifiedAddress: pick('verifiedAddress', to.trim().toLowerCase()),
         verificationReason: input.verificationReason ?? null,
       },
       pipelineEntryId: null,

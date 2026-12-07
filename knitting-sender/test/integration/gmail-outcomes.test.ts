@@ -96,6 +96,29 @@ describe('Gmail results', () => {
     expect(await h.quota(MONTH)).toEqual({ accepted: 0, reserved: 0 });
   });
 
+  it('an unknown message with a stored Gmail message id cannot be marked as not sent (Gmail accepted it)', async () => {
+    const { message } = await h.approved();
+    // Start-up recovery runs while Gmail is answering: the late answer stores Gmail's id on the unknown message.
+    h.hooks.afterReserve = async () => {
+      await h.makeService().recoverInterruptedSends();
+    };
+    await h.service.send(message.id, key(), OWNER);
+    const gmailId = h.gmail.sent[0]!.messageId;
+    expect(await h.service.getMessage(message.id)).toMatchObject({ status: 'unknown', gmailMessageId: gmailId });
+
+    await expect(h.service.resolveUnknown(message.id, 'failed', OWNER)).rejects.toMatchObject({
+      code: 'invalid_state',
+      message: expect.stringContaining(gmailId),
+    });
+    expect(await h.status(message.id)).toBe('unknown');
+    expect((await h.reservations(message.id))[0]!.state).toBe('unknown');
+    expect(await h.quota(MONTH)).toEqual({ accepted: 0, reserved: 1 });
+    expect(await h.auditActions(message.id)).not.toContain('send.resolved_failed');
+
+    // Marking it as sent is still the owner's decision.
+    await expect(h.service.resolveUnknown(message.id, 'sent', OWNER)).resolves.toMatchObject({ status: 'sent', gmailMessageId: gmailId });
+  });
+
   it('resolving is refused for messages that are not unknown', async () => {
     const { message } = await h.approved();
 

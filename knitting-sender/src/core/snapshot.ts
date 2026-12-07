@@ -13,9 +13,12 @@ export type Snapshot = {
   draftVersion: number;
   contentHash: string;
   contactVerification: string;
-  /** Display only, from the CRM contact method; not part of the content hash. */
+  /** From the CRM contact method; not part of the content hash. Checked against CONTRACT 3a (core/address-proof.ts). */
+  contactSource: string | null;
   contactVerificationProvider: string | null;
   contactVerifiedAt: Date | null;
+  contactVerifiedAddress: string | null;
+  /** Display only. */
   contactVerificationReason: string | null;
   pipelineEntryId: string | null;
   personName: string | null;
@@ -43,8 +46,9 @@ const MAX_BODY = 100_000;
 
 /**
  * Builds the snapshot from a CRM draft. Refuses drafts that cannot be represented
- * safely (no email contact, a multi-line subject). Verification is recorded, not
- * required here: approval sends nothing, and Send refuses anything not VALID.
+ * safely (no email contact, a multi-line subject). The verification record is stored,
+ * not judged, here: a draft to an unproven address can be opened and read, but approve,
+ * the send confirmation and Send each refuse it (CONTRACT 3a).
  */
 export const buildSnapshot = (draft: CrmDraft, fromAddress: string): Snapshot => {
   const contact = draft.contactMethod;
@@ -86,8 +90,10 @@ export const buildSnapshot = (draft: CrmDraft, fromAddress: string): Snapshot =>
       draftVersion: draft.draftVersion,
     }),
     contactVerification: contact.verificationState ?? 'UNKNOWN',
+    contactSource: shortText(contact.source, 50),
     contactVerificationProvider: shortText(contact.verificationProvider, 200),
     contactVerifiedAt: isoDate(contact.verifiedAt),
+    contactVerifiedAddress: shortText(contact.verifiedAddress, 320)?.toLowerCase() ?? null,
     contactVerificationReason: shortText(contact.verificationReason, 500),
     pipelineEntryId: draft.pipelineEntryId ?? null,
     personName: draft.personName ?? null,
