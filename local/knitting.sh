@@ -38,8 +38,9 @@ case "${1:-}" in
     elif docker container inspect "$NAME" >/dev/null 2>&1; then
       docker start "$NAME" >/dev/null
     else
-      docker run -d --name "$NAME" --restart unless-stopped -p "127.0.0.1:$PORT:2020" \
-        --env-file "$HERE/.env" -e NODE_PORT=2020 -e SERVER_URL="$URL" \
+      # Same port inside and out: upload addresses use SERVER_URL, also from inside the container.
+      docker run -d --name "$NAME" --restart unless-stopped -p "127.0.0.1:$PORT:$PORT" \
+        --env-file "$HERE/.env" -e NODE_PORT="$PORT" -e SERVER_URL="$URL" \
         -v "$NAME-db:/data/postgres" -v "$NAME-files:/app/packages/twenty-server/.local-storage" \
         "$IMAGE" >/dev/null
     fi
