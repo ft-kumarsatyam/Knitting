@@ -26,7 +26,7 @@ Agents add exact file names and setting names here as they build.
   - Note: changing `SENDER_FROM_ADDRESS` withdraws existing approvals at Send (the address is part of the content hash). The real adapter has only been tested against a mocked Google.
 - [ ] Optional: Hunter, Prospeo or Reacher keys.
 - [ ] Confirm the Workspace plan and mailbox, then DNS: see `DOMAIN_AND_WORKSPACE_READINESS.md`.
-- [ ] Send one test email to yourself (a draft to your own address, contact method marked Valid), then check it in Gmail Sent. If the page ever says "Send result unknown", look in Gmail Sent before choosing "It was sent" or "It was not sent".
+- [ ] Send one test email to yourself (a draft to your own address; on the contact method fill "Verified by" and "Verified at" first, then set Verification to Valid, otherwise Knitting puts it back to Unverified), then check it in Gmail Sent. If the page ever says "Send result unknown", look in Gmail Sent before choosing "It was sent" or "It was not sent".
 - [ ] Licence review, then decide about going live.
 
 Never paste a key or token into the chat.
