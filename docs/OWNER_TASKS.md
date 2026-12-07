@@ -32,5 +32,9 @@ Agents add exact file names and setting names here as they build.
 
 Never paste a key or token into the chat.
 
+## Running it
+- Before you shut down or restart the Mac, or run `colima stop`, run `./local/knitting.sh stop`. A plain `docker stop`, a reboot or `colima stop` can still kill the CRM database if a CRM tab is open; it has recovered each time, but `stop` avoids the risk. Your CRM container does not need to be recreated.
+- [ ] Optional cleanup of a stopped test copy (removing it was not permitted to the agent): `docker rm -v knitting-t-t9 && docker volume rm knitting-t-t9-db knitting-t-t9-files`. It holds none of your CRM data, but its Docker settings carry the same app keys as `local/.env`, so it is better removed.
+
 ## Decisions waiting for you
 - [ ] The sender's Gmail sign-in asks for `openid email` besides `gmail.send`, only to check that the connected account is your sending address. It does not read mail. Say if you want it removed.

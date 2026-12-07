@@ -4,7 +4,8 @@ set -eu
 HERE=$(cd "$(dirname "$0")" && pwd)
 IMAGE=knitting-local:2.70.0
 NAME=${KNITTING_NAME:-knitting}
-URL=http://localhost:2020
+PORT=${KNITTING_PORT:-2020} # with KNITTING_NAME, runs a throwaway copy beside the real one
+URL=http://localhost:$PORT
 [ -d "${TMPDIR:-/tmp}" ] || export TMPDIR=/tmp
 
 wait_healthy() {
@@ -17,6 +18,9 @@ wait_healthy() {
 }
 
 secret() { openssl rand -hex 32; }
+# Controls one service inside the container (the image uses s6).
+svc() { docker exec "$NAME" /command/s6-svc "$@"; }
+running() { [ "$(docker inspect -f '{{.State.Running}}' "$NAME" 2>/dev/null)" = true ]; }
 
 case "${1:-}" in
   start)
@@ -25,10 +29,16 @@ case "${1:-}" in
     if [ ! -f "$HERE/.env" ]; then
       (umask 077; printf 'APP_SECRET=%s\nENCRYPTION_KEY=%s\n' "$(secret)" "$(secret)" > "$HERE/.env")
     fi
-    if docker container inspect "$NAME" >/dev/null 2>&1; then
+    if running; then
+      # An interrupted stop leaves the container up with services off. During a normal boot
+      # a service not yet started reads "down" without "normally up", so it is left alone.
+      if docker exec "$NAME" /command/s6-svstat /run/service/postgres | grep -q '^down.*normally up'; then
+        for s in postgres twenty-server twenty-worker; do svc -u "/run/service/$s"; done
+      fi
+    elif docker container inspect "$NAME" >/dev/null 2>&1; then
       docker start "$NAME" >/dev/null
     else
-      docker run -d --name "$NAME" --restart unless-stopped -p 127.0.0.1:2020:2020 \
+      docker run -d --name "$NAME" --restart unless-stopped -p "127.0.0.1:$PORT:2020" \
         --env-file "$HERE/.env" -e NODE_PORT=2020 -e SERVER_URL="$URL" \
         -v "$NAME-db:/data/postgres" -v "$NAME-files:/app/packages/twenty-server/.local-storage" \
         "$IMAGE" >/dev/null
@@ -37,7 +47,26 @@ case "${1:-}" in
     wait_healthy
     echo "Knitting is running at $URL"
     ;;
-  stop) docker stop "$NAME" >/dev/null && echo "Stopped. Your data is kept." ;;
+  stop)
+    running || { echo "Knitting is not running."; exit 0; }
+    echo "Stopping..."
+    # A plain "docker stop" kills the database: the server waits up to 60s for open browser
+    # tabs, and everything behind it is killed first. So stop the app, then the database.
+    for s in twenty-worker twenty-server; do
+      svc -wD -T 10000 -d "/run/service/$s" 2>/dev/null ||
+        svc -wD -T 10000 -d -K "/run/service/$s" || true
+    done
+    # -i sends SIGINT: Postgres drops remaining connections and shuts down cleanly.
+    svc -wD -T 60000 -d -i /run/service/postgres || true
+    state=$(docker exec "$NAME" pg_controldata /data/postgres | sed -n 's/^Database cluster state: *//p') || state=
+    docker stop -t 30 "$NAME" >/dev/null
+    if [ "$state" != "shut down" ]; then
+      echo "Stopped, but the database did not shut down cleanly (state: ${state:-unknown})."
+      echo "It recovers at the next start. See: $0 logs"
+      exit 1
+    fi
+    echo "Stopped. The database shut down cleanly and your data is kept."
+    ;;
   status) docker ps -a --filter "name=^$NAME\$" --format '{{.Names}}: {{.Status}}' ;;
   logs) docker logs --tail 100 -f "$NAME" ;;
   install-app)
