@@ -42,7 +42,7 @@ export const manualCandidate = (input: ManualInput, now: Date): Candidate => {
   }
 
   if (input.person) {
-    const { firstName, lastName = '', title, relevance, email, emailOrigin = 'other' } = input.person;
+    const { firstName, lastName = '', title, relevance, email, emailOrigin = '' } = input.person;
 
     candidate.person = {
       firstName,
@@ -53,7 +53,8 @@ export const manualCandidate = (input: ManualInput, now: Date): Candidate => {
     };
 
     if (email?.trim()) {
-      candidate.email = { address: email, source: EMAIL_SOURCE[emailOrigin] ?? 'OTHER' };
+      // An origin the owner did not state is treated as a guess.
+      candidate.email = { address: email, source: EMAIL_SOURCE[emailOrigin] ?? 'PATTERN_GUESS' };
     }
   }
 

@@ -1,7 +1,15 @@
 // Funding news from RSS. Only the headline, link, date and a short snippet are kept.
 // Written from the RSS 2.0 format; never run against the live feeds.
 import { type Fetcher, SourceError } from 'src/discovery/http/fetcher';
-import { cleanLine, decodeEntities, htmlToText, toIsoDate, truncate } from 'src/discovery/text';
+import {
+  cleanLine,
+  decodeEntities,
+  htmlToText,
+  MAX_PAGE_CHARACTERS,
+  toIsoDate,
+  truncate,
+  xmlElements,
+} from 'src/discovery/text';
 import { type Candidate, type FeedKind } from 'src/discovery/types';
 import { webLink } from 'src/discovery/urls';
 
@@ -15,27 +23,48 @@ const SNIPPET_LENGTH = 200;
 
 export type FeedItem = { title: string; link: string; publishedAt?: string; snippet: string };
 
-const tag = (item: string, name: string) => {
-  const found = new RegExp(`<${name}(?:\\s[^>]*)?>([\\s\\S]*?)</${name}>`, 'i').exec(item)?.[1] ?? '';
-  const cdata = /^\s*<!\[CDATA\[([\s\S]*?)\]\]>\s*$/.exec(found);
+const MAX_ITEMS = 200;
 
-  return cdata ? cdata[1] : decodeEntities(found);
+const tag = (item: string, name: string) => {
+  const found = xmlElements(item, name).next().value ?? '';
+  const trimmed = found.trim();
+
+  return trimmed.startsWith('<![CDATA[') && trimmed.endsWith(']]>') ? trimmed.slice(9, -3) : decodeEntities(found);
+};
+
+// "The post <title> appeared first on <site>." is added by some publishing software.
+const withoutFooter = (text: string) => {
+  const start = text.indexOf('The post ');
+
+  return start >= 0 && text.indexOf(' appeared first on ', start + 9) >= 0 ? text.slice(0, start) : text;
 };
 
 export const parseRss = (body: string, source: string): FeedItem[] => {
+  if (body.length > MAX_PAGE_CHARACTERS) {
+    throw new SourceError('too large', `The ${source} feed is too large to read.`);
+  }
+
   if (!/<(rss|rdf:RDF)\b/i.test(body)) {
     throw new SourceError('unreadable', `${source} did not answer with a news feed.`);
   }
 
-  return [...body.matchAll(/<item\b[^>]*>([\s\S]*?)<\/item>/gi)].slice(0, 200).flatMap(([, item]) => {
+  const found: FeedItem[] = [];
+  let seen = 0;
+
+  for (const item of xmlElements(body, 'item')) {
+    if (++seen > MAX_ITEMS) break;
+
     const title = cleanLine(htmlToText(tag(item, 'title')));
     const link = webLink(tag(item, 'link').trim());
-    const snippet = htmlToText(tag(item, 'description')).replace(/The post [\s\S]* appeared first on [\s\S]*$/, '');
 
-    return title && link
-      ? [{ title, link, publishedAt: toIsoDate(tag(item, 'pubDate').trim()), snippet: cleanLine(snippet, SNIPPET_LENGTH) }]
-      : [];
-  });
+    if (!title || !link) continue;
+
+    const snippet = withoutFooter(htmlToText(tag(item, 'description')));
+
+    found.push({ title, link, publishedAt: toIsoDate(tag(item, 'pubDate').trim()), snippet: cleanLine(snippet, SNIPPET_LENGTH) });
+  }
+
+  return found;
 };
 
 const VERB = /\s(raises|raised|bags|bagged|secures|secured|closes|closed|lands|nets|netted|gets|snags)\b/i;

@@ -19,6 +19,7 @@ import {
   type ManualForm,
   mappingProblems,
   newRunForm,
+  readCsvFile,
   type RunForm,
   type RunFormErrors,
   type RunsPage,
@@ -195,14 +196,10 @@ const Discover = () => {
     if (!file) return;
 
     setStep({ ...current, reading: true, error: undefined });
-    file.text().then(
+    readCsvFile(file).then(
       (text) => setStep({ ...current, fileName: file.name, text, reading: false, error: undefined }),
-      () =>
-        setStep({
-          ...current,
-          reading: false,
-          error: 'Could not read the file here. Open it in a text editor and paste its text below instead.',
-        }),
+      // The file read before is dropped, so "Next" cannot import it by mistake.
+      (reason) => setStep({ ...current, fileName: undefined, text: undefined, reading: false, error: errorText(reason) }),
     );
   };
 

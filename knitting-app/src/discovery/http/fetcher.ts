@@ -5,7 +5,7 @@ import { isIP } from 'node:net';
 import { isPublicAddress } from 'src/discovery/http/addresses';
 import { parseRobots, type Robots } from 'src/discovery/http/robots';
 import { type FailureReason } from 'src/discovery/types';
-import { isNeverFetched, parseWebUrl } from 'src/discovery/urls';
+import { neverFetchedBecause, parseWebUrl } from 'src/discovery/urls';
 
 export type TransportResponse = { status: number; headers: Record<string, string>; body: string };
 
@@ -45,6 +45,8 @@ const TIMEOUT_MS = 20_000;
 const RETRY_DELAY_MS = 2000;
 const MAX_CRAWL_DELAY_SECONDS = 30;
 const DEFAULT_BACKOFF_SECONDS = 60 * 60;
+// RFC 9309 asks readers to handle at least 500 KiB. A larger file is not read in part.
+const MAX_ROBOTS_CHARACTERS = 500 * 1024;
 
 // A generic client name: no personal details go to any site.
 const HEADERS = { 'User-Agent': 'KnittingDiscovery/1.0', 'Accept-Encoding': 'gzip' };
@@ -54,12 +56,9 @@ export const checkUrl = (value: string): URL => {
 
   if (!url) throw new SourceError('unsafe address', 'That is not a web address.');
 
-  if (isNeverFetched(url.href)) {
-    throw new SourceError(
-      'never fetched',
-      `${url.hostname} does not allow automatic fetching. Add it by hand or import its own export.`,
-    );
-  }
+  const never = neverFetchedBecause(url.href);
+
+  if (never) throw new SourceError('never fetched', `${never} Add it by hand or import its own export.`);
 
   const host = url.hostname.replace(/^\[|\]$/g, '').replace(/\.+$/, '');
   const isLocalName = /(^|\.)(localhost|local|internal|home\.arpa)$/i.test(host);
@@ -97,17 +96,23 @@ export const createFetcher = ({
   now = () => new Date(),
   sleep = (milliseconds: number) => new Promise<void>((done) => setTimeout(done, milliseconds)),
   minIntervalMs = 1000,
+  deadline = Infinity,
 }: {
   transport: Transport;
   now?: () => Date;
   sleep?: (milliseconds: number) => Promise<void>;
   minIntervalMs?: number;
+  // When all requests must be over, in epoch milliseconds, so the caller still has time to finish.
+  deadline?: number;
 }): Fetcher => {
   const lastRequestAt = new Map<string, number>();
   const intervals = new Map<string, number>();
   const robotsByOrigin = new Map<string, Promise<Robots>>();
   // A host that refused once is left alone for the rest of the run.
   const refused = new Map<string, SourceError>();
+
+  const timeLeft = () => deadline - now().getTime();
+  const outOfTime = (host: string) => new SourceError('out of time', `Not enough time was left to ask ${host}.`);
 
   const send = async (url: URL, accept: string): Promise<TransportResponse> => {
     const known = refused.get(url.hostname);
@@ -117,18 +122,19 @@ export const createFetcher = ({
     for (let attempt = 1; ; attempt++) {
       const wait = (lastRequestAt.get(url.hostname) ?? 0) + (intervals.get(url.hostname) ?? minIntervalMs) - now().getTime();
 
+      if (timeLeft() <= Math.max(wait, 0)) throw outOfTime(url.hostname);
       if (wait > 0) await sleep(wait);
       lastRequestAt.set(url.hostname, now().getTime());
 
       try {
         const response = await transport(url, {
           headers: { ...HEADERS, Accept: accept },
-          timeoutMs: TIMEOUT_MS,
+          timeoutMs: Math.min(TIMEOUT_MS, timeLeft()),
           maxBytes: MAX_BYTES,
         });
 
         // One more try for a server fault. A refusal (4xx) is final.
-        if (response.status >= 500 && attempt === 1) {
+        if (response.status >= 500 && attempt === 1 && timeLeft() > RETRY_DELAY_MS) {
           await sleep(RETRY_DELAY_MS);
           continue;
         }
@@ -137,10 +143,13 @@ export const createFetcher = ({
       } catch (error) {
         const reason = error instanceof TransportError ? error.reason : 'unreachable';
 
-        if (reason === 'unreachable' && attempt === 1) {
+        if (reason === 'unreachable' && attempt === 1 && timeLeft() > RETRY_DELAY_MS) {
           await sleep(RETRY_DELAY_MS);
           continue;
         }
+
+        // Cut short by our own limit: the source did nothing wrong.
+        if (timeLeft() <= 0) throw outOfTime(url.hostname);
 
         const detail = error instanceof TransportError ? error.message : 'it could not be reached';
 
@@ -184,7 +193,13 @@ export const createFetcher = ({
   const readRobots = async (url: URL): Promise<Robots> => {
     const { response } = await follow(`${url.origin}/robots.txt`, 'text/plain', async () => {});
 
-    if (response.status === 200) return parseRobots(response.body);
+    if (response.status === 200) {
+      if (response.body.length > MAX_ROBOTS_CHARACTERS) {
+        throw new SourceError('too large', `The robots.txt of ${url.hostname} is too large to read, so nothing is read there.`);
+      }
+
+      return parseRobots(response.body);
+    }
     // No robots.txt means no restrictions. A refusal or a fault means stay away.
     if (response.status === 404 || response.status === 410) return parseRobots('');
 

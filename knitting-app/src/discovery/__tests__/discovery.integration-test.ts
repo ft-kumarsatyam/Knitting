@@ -105,6 +105,7 @@ describe('discovery on a running server', () => {
             verificationState: true,
             verificationProvider: true,
             verifiedAt: true,
+            verifiedAddress: true,
           },
         })
       ).contactMethod;
@@ -124,12 +125,15 @@ describe('discovery on a running server', () => {
             verificationState: 'VALID',
             verificationProvider: 'me',
             verifiedAt: new Date().toISOString(),
+            verifiedAddress: `before.${stamp}@example.com`,
           },
         },
         id: true,
       },
     });
     const id = created.createContactMethod.id;
+
+    expect((await read(id)).verificationState).toBe('VALID');
 
     await client.mutation({
       updateContactMethod: { __args: { id, data: { name: `after.${stamp}@example.com` } }, id: true },
@@ -140,5 +144,49 @@ describe('discovery on a running server', () => {
     expect(record.verificationState).toBe('UNVERIFIED');
     expect(record.verificationProvider || null).toBeNull();
     expect(record.verifiedAt).toBeNull();
+    expect(record.verifiedAddress || null).toBeNull();
+  });
+
+  it('fills the checked address for a check recorded by hand, through the real trigger', async () => {
+    const address = `byhand.${stamp}@example.com`;
+    const created = await client.mutation({
+      createContactMethod: { __args: { data: { name: address, source: 'PUBLIC_PAGE' } }, id: true },
+    });
+    const id = created.createContactMethod.id;
+    const update = (data: object) => client.mutation({ updateContactMethod: { __args: { id, data }, id: true } });
+    const read = async () =>
+      (
+        await client.query({
+          contactMethod: { __args: { filter: { id: { eq: id } } }, verificationState: true, verifiedAddress: true },
+        })
+      ).contactMethod;
+
+    await update({ verificationProvider: 'me' });
+    await update({ verifiedAt: new Date().toISOString() });
+
+    for (let attempt = 0; attempt < 60 && !(await read()).verifiedAddress; attempt++) {
+      await new Promise((resolve) => setTimeout(resolve, 1000));
+    }
+
+    await update({ verificationState: 'VALID' });
+
+    expect(await read()).toMatchObject({ verificationState: 'VALID', verifiedAddress: address });
+  });
+
+  it('closes a run that was cut off', async () => {
+    const created = await client.mutation({
+      createDiscoveryRun: {
+        __args: { data: { name: `Cut off ${stamp}`, state: 'RUNNING', startedAt: '2020-01-01T00:00:00.000Z' } },
+        id: true,
+      },
+    });
+
+    await listSources(client);
+
+    const { discoveryRun } = await client.query({
+      discoveryRun: { __args: { filter: { id: { eq: created.createDiscoveryRun.id } } }, state: true },
+    });
+
+    expect(discoveryRun.state).toBe('FAILED');
   });
 });

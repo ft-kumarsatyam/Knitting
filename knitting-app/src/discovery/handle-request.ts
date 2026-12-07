@@ -23,7 +23,7 @@ const handle = async (request: DiscoveryRequest, dependencies: RequestDependenci
 
   switch (request?.action) {
     case 'listSources':
-      return listSources(client);
+      return listSources(client, now());
     case 'previewManual':
       return previewCandidates(client, [manualCandidate(request.input, now())]);
     case 'previewCsv':
@@ -58,6 +58,8 @@ const handle = async (request: DiscoveryRequest, dependencies: RequestDependenci
 
 // An API key has no signed-in person behind it. Refusing it here keeps a limited key, such as
 // the sender's, from writing records through this route with the app's wider permissions.
+// Single-user limit: the signed-in person's own role is not checked, so any workspace member
+// gets the app's permissions here. Settle that before a second person is invited.
 export const handleDiscoveryRequest = async (
   event: { userWorkspaceId: string | null; body: unknown },
   dependencies: RequestDependencies,

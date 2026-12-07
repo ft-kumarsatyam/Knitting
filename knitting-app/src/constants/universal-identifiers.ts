@@ -135,6 +135,7 @@ export const FIELD_IDS = {
     person: 'b641c345-2fb5-4224-b717-0ea892f1e747',
     outreachMessages: 'eb90baaa-5c1d-480d-8eb3-a3300636cc05',
     evidenceSnippet: 'a9b65bbd-11d8-4aac-a257-5f5578afd078',
+    verifiedAddress: '23844b6d-d8c0-472d-9fa5-eff0a655a5c8',
   },
   outreachCampaign: {
     name: '1eaf7607-0e2e-417a-b6fa-ad0134cbb1cd',

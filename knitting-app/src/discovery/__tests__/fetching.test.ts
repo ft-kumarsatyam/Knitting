@@ -51,6 +51,67 @@ describe('sites that are never fetched', () => {
   });
 });
 
+describe('copies and relays of other sites', () => {
+  it.each([
+    'https://web.archive.org/web/2026/https://acme.example/careers',
+    'https://archive.org/wayback/available?url=acme.example',
+    'https://archive.ph/AbCd',
+    'https://archive.today/newest/acme.example',
+    'https://webcache.googleusercontent.com/search?q=cache:acme.example',
+    'https://cc.bingj.com/cache.aspx?d=1',
+    'https://acme-example.cdn.ampproject.org/c/s/acme.example',
+    'https://acme-example.translate.goog/careers',
+    'https://translate.google.com/translate?u=acme.example',
+    'https://translate.google.co.in/translate?u=acme.example',
+    'https://translate.yandex.com/translate?url=acme.example',
+    'https://r.jina.ai/https://acme.example/careers',
+    'https://12ft.io/proxy?q=acme.example',
+    'https://WEB.ARCHIVE.ORG./web/x',
+  ])('refuses %s without any request', async (url) => {
+    const web = fakeWeb({});
+
+    await expect(web.fetcher.get(url)).rejects.toMatchObject({ reason: 'never fetched' });
+    expect(web.requested).toEqual([]);
+  });
+
+  it.each([
+    'https://relay.example/https://www.linkedin.com/company/acme',
+    'https://relay.example/get?url=https%3A%2F%2Fwww.linkedin.com%2Fin%2Fsomeone',
+    'https://relay.example/get?url=https%253A%252F%252Fcrunchbase%252Ecom%252Forg',
+    'https://relay.example/p/LinkedIn.com/in/someone',
+    'https://relay.example/?site=news.ycombinator.com',
+    'https://relay.example/r?u=lnkd.in/abc',
+  ])('refuses %s, which names a never-fetched site', async (url) => {
+    const web = fakeWeb({});
+
+    await expect(web.fetcher.get(url)).rejects.toMatchObject({ reason: 'never fetched' });
+    expect(web.requested).toEqual([]);
+  });
+
+  it.each([
+    'https://web.archive.org/web/1/https://acme.example',
+    'https://relay.example/?to=https%3A%2F%2Flinkedin.com%2Fjobs',
+  ])('refuses a redirect to %s, from a page and from robots.txt', async (target) => {
+    for (const from of ['https://acme.example/careers', 'https://acme.example/robots.txt']) {
+      const web = fakeWeb({ [from]: redirect(target) });
+
+      await expect(web.fetcher.get('https://acme.example/careers')).rejects.toMatchObject({ reason: 'never fetched' });
+      expect(web.requested).not.toContain(target);
+    }
+  });
+
+  it.each([
+    'https://acme.example/careers?from=notlinkedin.com',
+    'https://acme.example/blog/our-linkedin-community',
+    'https://acme.example/archive/2026',
+    'https://translate.acme.example/jobs',
+  ])('still reads %s', async (url) => {
+    const web = fakeWeb({ [url]: 'ok' });
+
+    expect((await web.fetcher.get(url)).body).toBe('ok');
+  });
+});
+
 describe('private addresses', () => {
   it.each(['127.0.0.1', '10.1.2.3', '172.20.0.1', '192.168.1.1', '169.254.169.254', '100.100.0.1', '0.0.0.0', '::1', 'fe80::1', 'fd00::1', '::ffff:127.0.0.1', '2002:7f00:1::', 'not-an-ip'])(
     'treats %s as not public',
@@ -184,6 +245,50 @@ describe('robots.txt', () => {
     const named = parseRobots('User-agent: *\nDisallow:\nUser-agent: KnittingDiscovery\nDisallow: /');
 
     expect(named.isAllowed('/anything')).toBe(false);
+  });
+
+  it('keeps every rule of a long file', () => {
+    const long = parseRobots(['User-agent: *', ...Array.from({ length: 5000 }, (_, at) => `Disallow: /p${at}/`)].join('\n'));
+
+    expect(long.isAllowed('/p4999/x')).toBe(false);
+  });
+
+  it('keeps a long pattern whole, so an Allow is not widened', () => {
+    const long = `/${'a'.repeat(600)}`;
+    const widened = parseRobots(`User-agent: *\nDisallow: /\nAllow: ${long}`);
+
+    expect(widened.isAllowed(long)).toBe(true);
+    expect(widened.isAllowed(`/${'a'.repeat(550)}`)).toBe(false);
+  });
+
+  it.each([
+    ['/caf\u00e9', '/caf%C3%A9'],
+    ['/caf%c3%a9', '/caf%C3%A9'],
+    ['/%70rivate', '/private'],
+    ['/private', '/%70rivate'],
+    ['/a%7eb', '/a~b'],
+    ['/my page', '/my%20page'],
+    ['/literal%2Astar', '/literal*star'],
+  ])('reads the rule %s as covering %s', (rule, path) => {
+    expect(parseRobots(`User-agent: *\nDisallow: ${rule}`).isAllowed(path)).toBe(false);
+  });
+
+  it('does not treat an encoded slash as a slash', () => {
+    expect(parseRobots('User-agent: *\nDisallow: /a/b').isAllowed('/a%2Fb')).toBe(true);
+  });
+
+  it('reads lines that end with a carriage return only', () => {
+    expect(parseRobots('User-agent: *\rDisallow: /x').isAllowed('/x')).toBe(false);
+  });
+
+  it('stays away when robots.txt is too large to read whole', async () => {
+    const web = fakeWeb({
+      'https://acme.example/robots.txt': `User-agent: *\n${'# padding\n'.repeat(60_000)}`,
+      'https://acme.example/careers': 'x',
+    });
+
+    await expect(web.fetcher.get('https://acme.example/careers')).rejects.toMatchObject({ reason: 'too large' });
+    expect(web.requested).toEqual(['https://acme.example/robots.txt']);
   });
 
   it('is obeyed before the page is asked for', async () => {

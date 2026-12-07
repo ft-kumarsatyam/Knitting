@@ -118,7 +118,7 @@ export type ManualInput = {
     title?: string;
     relevance?: string;
     email?: string;
-    // published: printed on a public page. guess: made up from a pattern.
+    // published: printed on a public page. guess: made up from a pattern. Left out: treated as a guess.
     emailOrigin?: 'published' | 'guess' | 'other';
   };
   job?: {
@@ -183,6 +183,7 @@ export type FailureReason =
   | 'never fetched'
   | 'unsafe address'
   | 'too large'
+  | 'out of time'
   | 'unreadable'
   | 'unreachable'
   | 'not set up'

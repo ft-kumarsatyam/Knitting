@@ -105,15 +105,12 @@ export type VerifyResult = {
   errors: string[];
 };
 
-export const verifyContactMethod = async (
-  client: CrmClient,
-  contactMethodId: string,
-  verifiers: EmailVerifier[],
-  now: Date,
-): Promise<VerifyResult> => {
+const CHANGED_MEANWHILE = 'The address changed while it was being checked, so nothing was saved. Check it again.';
+
+const readContactMethod = async (client: CrmClient, id: string) => {
   const { contactMethod } = await client.query({
     contactMethod: {
-      __args: { filter: { id: { eq: contactMethodId } } },
+      __args: { filter: { id: { eq: id } } },
       name: true,
       methodType: true,
       source: true,
@@ -127,12 +124,25 @@ export const verifyContactMethod = async (
   if (!contactMethod) throw new Error('That contact method no longer exists.');
   if (contactMethod.methodType === 'PROFILE_LINK') throw new Error('Only email addresses can be checked.');
 
-  const current: VerificationState = contactMethod.verificationState ?? 'UNVERIFIED';
-  const address = normalizeEmail(contactMethod.name ?? '');
-  const unchanged = { state: current, reason: contactMethod.verificationReason ?? '' };
+  return contactMethod;
+};
+
+const asItStands = (contactMethod: any): { state: VerificationState; reason: string } => ({
+  state: contactMethod.verificationState ?? 'UNVERIFIED',
+  reason: contactMethod.verificationReason ?? '',
+});
+
+export const verifyContactMethod = async (
+  client: CrmClient,
+  contactMethodId: string,
+  verifiers: EmailVerifier[],
+  now: Date,
+): Promise<VerifyResult> => {
+  const asked = await readContactMethod(client, contactMethodId);
+  const address = normalizeEmail(asked.name ?? '');
 
   if (verifiers.length === 0) {
-    return { ...unchanged, errors: ['No address checker is set up.'] };
+    return { ...asItStands(asked), errors: ['No address checker is set up.'] };
   }
 
   const outcomes: VerificationOutcome[] = [];
@@ -146,8 +156,17 @@ export const verifyContactMethod = async (
     }
   }
 
-  if (outcomes.length === 0) return { ...unchanged, errors };
+  if (outcomes.length === 0) return { ...asItStands(asked), errors };
 
+  // A check can take a while. The answers are about the address that was asked about, so
+  // they say nothing about the record if it holds another one by now.
+  const contactMethod = await readContactMethod(client, contactMethodId);
+
+  if (normalizeEmail(contactMethod.name ?? '') !== address) {
+    return { ...asItStands(contactMethod), errors: [...errors, CHANGED_MEANWHILE] };
+  }
+
+  const current: VerificationState = contactMethod.verificationState ?? 'UNVERIFIED';
   // An earlier answer from someone else, including the owner, can still conflict with this one.
   const earlier = contactMethod.verificationProvider?.trim();
 
@@ -167,6 +186,7 @@ export const verifyContactMethod = async (
     verificationProvider: decision.provider,
     verificationReason: decision.reason,
     verifiedAt: decision.verifiedAt,
+    verifiedAddress: address,
     lastCheckedAt: now.toISOString(),
     ...(decision.confidence === undefined ? {} : { confidence: decision.confidence }),
   });
