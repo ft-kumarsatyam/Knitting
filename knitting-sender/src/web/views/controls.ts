@@ -1,5 +1,5 @@
 import { SUPPRESSION_WORDS } from '../format.ts';
-import { html } from '../html.ts';
+import { html, marked } from '../html.ts';
 import { hiddenCsrf, page, type Shell } from './layout.ts';
 
 export type ControlsModel = {
@@ -87,7 +87,7 @@ export const suppressionPage = (m: SuppressionModel): string =>
       ? html`<p class="empty">No suppressed addresses.</p>`
       : html`<table class="suppression"><thead><tr><th class="col-address">Address</th><th class="col-reason">Reason</th><th class="wide-only col-added">Added</th><th class="wide-only col-source">Source</th><th class="col-action"><span class="visually-hidden">Actions</span></th></tr></thead><tbody>
         ${m.rows.map(
-          (row) => html`<tr><td class="col-address" title="${row.email}">${row.email}</td><td>${SUPPRESSION_WORDS[row.reason] ?? row.reason}</td>
+          (row) => html`<tr><td class="col-address" title="${row.email}">${marked(row.email)}</td><td>${SUPPRESSION_WORDS[row.reason] ?? row.reason}</td>
             <td class="wide-only">${row.added}</td><td class="wide-only">${row.source}</td>
             <td><a href="/suppression/remove?email=${encodeURIComponent(row.email)}">Remove</a></td></tr>`,
         )}</tbody></table>`}

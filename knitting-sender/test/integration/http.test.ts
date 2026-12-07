@@ -4,6 +4,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { hashPassword } from '../../src/auth/password.ts';
 import { silentLogger } from '../../src/core/logger.ts';
 import { buildApp } from '../../src/http/app.ts';
+import { countHidden } from '../../src/web/format.ts';
 import { createHarness, OWNER, type Harness } from '../helpers/harness.ts';
 
 const HOST = '127.0.0.1:3100';
@@ -303,6 +304,46 @@ describe('approval page security (CONTRACT section 8)', () => {
     expect(page.body).not.toContain('<img src=x');
     expect(page.body).toContain('&lt;script&gt;alert(1)&lt;/script&gt;');
     expect(page.body).toContain('&lt;img src=x onerror=alert(2)&gt;');
+  });
+
+  it('marks hidden characters on every page that shows draft or contact text (T12)', async () => {
+    await h.enableSending();
+    const { cookie } = await signedIn();
+    const hostile = (label: string) => `${label}\u{202E}\u{061C}\u{2062}\u{3164}\u{200B}\u{E0041}end`;
+    const draft = h.crm.add({
+      subject: hostile('subject'),
+      body: hostile('body'),
+      factsUsed: hostile('facts'),
+      evidence: hostile('evidence'),
+      verificationReason: hostile('reason'),
+      verificationProvider: hostile('provider'),
+    });
+    draft.personName = hostile('name');
+    // A second draft, never opened: the queue lists it straight from the CRM.
+    h.crm.add({ subject: hostile('unopened') }).personName = hostile('unopened-name');
+    const message = await h.service.openForReview(draft.id, OWNER);
+    await h.service.approve(message.id, message.contentHash, OWNER);
+
+    const pages = {
+      queue: await get('/', cookie),
+      review: await get(`/messages/${message.id}`, cookie),
+      confirm: await get(`/messages/${message.id}/send`, cookie),
+      cancel: await get(`/messages/${message.id}/cancel`, cookie),
+    };
+
+    for (const [name, page] of Object.entries(pages)) {
+      expect(page.statusCode, name).toBe(200);
+      expect(countHidden(page.body), `${name} shows a raw hidden character`).toBe(0);
+    }
+
+    expect(pages.queue.body).toContain('subject<span class="marker">⟨U+202E⟩</span>');
+    expect(pages.queue.body).toContain('unopened<span class="marker">⟨U+202E⟩</span>');
+    expect(pages.review.body).toContain('<span class="marker">⟨U+061C⟩</span><span class="marker">⟨U+2062⟩</span><span class="marker">⟨U+3164⟩</span>');
+    expect(pages.review.body).toContain('name<span class="marker">⟨U+202E⟩</span>');
+    expect(pages.review.body).toContain('facts<span class="marker">⟨U+202E⟩</span>');
+    expect(pages.review.body).toContain('evidence<span class="marker">⟨U+202E⟩</span>');
+    expect(pages.review.body).toContain('12 hidden characters');
+    expect(pages.confirm.body).toContain('body<span class="marker">⟨U+202E⟩</span>');
   });
 
   it('signs out: the old cookie no longer works', async () => {

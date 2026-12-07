@@ -1,6 +1,6 @@
 import type { MessageStatus } from '../../core/states.ts';
-import { STATUS_WORDS, splitHidden, verificationWord } from '../format.ts';
-import { html, type SafeHtml } from '../html.ts';
+import { STATUS_WORDS, verificationWord } from '../format.ts';
+import { html, marked, type SafeHtml } from '../html.ts';
 import { hiddenCsrf, page, statusTag, type Banner, type Shell } from './layout.ts';
 
 export type CheckResult = 'ok' | 'warning' | 'blocked' | 'not_checked';
@@ -82,8 +82,7 @@ const linkDomain = (link: string): string => {
 };
 
 // Hidden characters shown as visible markers so bidi controls cannot reorder the text on screen (DESIGN_SPEC 1.3).
-export const bodyWithMarkers = (text: string): SafeHtml =>
-  html`${splitHidden(text).map((part) => (part.hidden ? html`<span class="marker">${part.text}</span>` : part.text))}`;
+export const bodyWithMarkers = marked;
 
 const checksBlock = (checks: Check[], checkedAt: string): SafeHtml => {
   const sorted = [...checks].sort((a, b) => ORDER[a.result] - ORDER[b.result]);
@@ -131,7 +130,7 @@ const unknownBanner = (u: UnknownInfo, m: ReviewModel): Banner => ({
         ${u.gmailLink
           ? html`<a href="${u.gmailLink}" target="_blank" rel="noopener noreferrer">Open Gmail Sent ↗</a>`
           : html`In test mode, look in the fake Gmail log: <code>${u.fakeLogPath ?? ''}</code>`}</li>
-      <li>Look for an email to ${u.to} with the subject “${u.subject}”, sent ${u.windowText}.</li>
+      <li>Look for an email to ${marked(u.to)} with the subject “${marked(u.subject)}”, sent ${u.windowText}.</li>
       <li>Found it? Choose It was sent. Not there? Choose It was not sent.</li>
       <li>Not sure? Leave it. Nothing happens until you decide.</li>
     </ol>
@@ -188,15 +187,15 @@ export const reviewPage = (m: ReviewModel): string => {
 
   const body = html`
   <div class="title-row">
-    <div><h1>${m.title}</h1><p class="small tertiary">${m.subtitle.join(' · ')}</p></div>
+    <div><h1>${marked(m.title)}</h1><p class="small tertiary">${marked(m.subtitle.join(' · '))}</p></div>
     ${statusTag(status.word, status.glyph, status.color)}
   </div>
   <div class="columns">
     <section class="card" id="email" aria-label="Email">
       <dl class="kv message-head">
-        <dt>From</dt><dd>${m.from}</dd>
-        <dt>To</dt><dd>${m.to} <span class="tag ${verification.color}"><span aria-hidden="true">${verification.glyph}</span> ${verification.word}</span>
-          <div class="small tertiary">${m.verificationNote}</div></dd>
+        <dt>From</dt><dd>${marked(m.from)}</dd>
+        <dt>To</dt><dd>${marked(m.to)} <span class="tag ${verification.color}"><span aria-hidden="true">${verification.glyph}</span> ${verification.word}</span>
+          <div class="small tertiary">${marked(m.verificationNote)}</div></dd>
         <dt>Subject</dt><dd>${m.subject === '' ? html`<span class="tertiary">No subject</span>` : bodyWithMarkers(m.subject)}</dd>
       </dl>
       <pre class="body">${bodyWithMarkers(m.body)}</pre>
@@ -240,9 +239,9 @@ export const reviewPage = (m: ReviewModel): string => {
   </div>
   <section><h2>Evidence and facts used</h2>
     <h3 class="label-heading">Facts from your profile</h3>
-    <p>${m.factsUsed ? html`<span class="prewrap">${m.factsUsed}</span>` : html`<span class="tertiary">No profile facts recorded. This draft was written by hand.</span>`}</p>
+    <p>${m.factsUsed ? html`<span class="prewrap">${marked(m.factsUsed)}</span>` : html`<span class="tertiary">No profile facts recorded. This draft was written by hand.</span>`}</p>
     <h3 class="label-heading">Evidence</h3>
-    <p>${m.evidence ? html`<span class="prewrap">${m.evidence}</span>` : html`<span class="tertiary">No evidence attached. Check the email makes no claim you cannot back up.</span>`}</p>
+    <p>${m.evidence ? html`<span class="prewrap">${marked(m.evidence)}</span>` : html`<span class="tertiary">No evidence attached. Check the email makes no claim you cannot back up.</span>`}</p>
   </section>
   <section><h2>History</h2>
     <ol class="timeline">${m.history.map((e) => html`<li><time>${e.at}</time>${e.actor} · ${e.text}</li>`)}</ol>

@@ -87,7 +87,8 @@ export type BlockReason =
   | 'crm_unreachable'
   | 'draft_missing'
   | 'gmail_not_ready'
-  | 'key_reused';
+  | 'key_reused'
+  | 'stopping';
 
 export type SendOutcome =
   | { result: 'sent'; gmailMessageId: string; gmailThreadId: string }
@@ -223,6 +224,12 @@ const snapshotParams = (s: Snapshot) => [
  */
 export class SenderService {
   readonly #deps: SenderDeps;
+  /** Set when the process is stopping: no new reservation is made after this. */
+  #stopping = false;
+  /** Every send() still running, with its message id. */
+  readonly #inFlight = new Map<Promise<SendOutcome>, string>();
+  /** One entry per Gmail call still waiting for an answer; calling it gives up waiting (the send becomes unknown). */
+  readonly #gmailWaits = new Map<string, () => void>();
 
   constructor(deps: SenderDeps) {
     this.#deps = deps;
@@ -620,6 +627,64 @@ export class SenderService {
     owner: string,
     expected?: { approvalId: string; contentHash: string },
   ): Promise<SendOutcome> {
+    const running = this.#send(messageId, idempotencyKey, owner, expected);
+    this.#inFlight.set(running, messageId);
+
+    try {
+      return await running;
+    } finally {
+      this.#inFlight.delete(running);
+    }
+  }
+
+  // ------------------------------------------------------------------ stopping (T10)
+
+  /** From now on send() refuses before reserving anything. Sends already past their reservation carry on. */
+  beginStop(): void {
+    this.#stopping = true;
+  }
+
+  /** Message ids of sends still running. */
+  inFlightSends(): string[] {
+    return [...new Set(this.#inFlight.values())];
+  }
+
+  /** True when every running send finished within `ms`. */
+  async waitForSends(ms: number): Promise<boolean> {
+    if (this.#inFlight.size === 0) return true;
+
+    let timer: NodeJS.Timeout | undefined;
+    const settled = Promise.allSettled([...this.#inFlight.keys()]).then(() => true);
+    const late = new Promise<boolean>((resolve) => {
+      timer = setTimeout(() => resolve(false), ms);
+    });
+
+    try {
+      return (await Promise.race([settled, late])) && this.#inFlight.size === 0;
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  /**
+   * Stops waiting for Gmail on every send still waiting. Gmail may already have the
+   * message, so each becomes `unknown` (code `stopped`), keeps its reservation and is
+   * never retried. Returns their message ids.
+   */
+  interruptGmailWaits(): string[] {
+    const ids = [...this.#gmailWaits.keys()];
+
+    for (const giveUp of this.#gmailWaits.values()) giveUp();
+
+    return ids;
+  }
+
+  async #send(
+    messageId: string,
+    idempotencyKey: string,
+    owner: string,
+    expected?: { approvalId: string; contentHash: string },
+  ): Promise<SendOutcome> {
     if (!IDEMPOTENCY_KEY.test(idempotencyKey)) throw new SenderError('invalid_input', 'Malformed send key.');
 
     const replay = await this.#replay(messageId, idempotencyKey);
@@ -630,6 +695,7 @@ export class SenderService {
     const block = (reason: BlockReason) => this.#blocked(message.id, reason, owner);
 
     if (message.status !== 'approved') return block('not_approved');
+    if (this.#stopping) return block('stopping');
 
     if (expected) {
       const approval = await this.activeApproval(message.id);
@@ -695,7 +761,7 @@ export class SenderService {
 
     await this.#deps.hooks?.afterReserve?.(message.id);
 
-    const result = await this.#callGmailOnce(reserved.email);
+    const result = await this.#callGmailOnce(message.id, reserved.email);
 
     return this.#finish(message.id, result);
   }
@@ -754,6 +820,8 @@ export class SenderService {
     const message = await this.#lock(tx, messageId);
 
     if (message.status !== 'approved') return blocked('not_approved');
+    // The process is stopping: reserving now would only turn into an avoidable `unknown`.
+    if (this.#stopping) return blocked('stopping');
 
     // 1. kill switch (shared lock: turning it off waits for in-flight reservations, then wins)
     const settings = (await tx.query('SELECT sending_enabled, daily_limit FROM settings WHERE id = 1 FOR SHARE')).rows[0];
@@ -826,30 +894,36 @@ export class SenderService {
     };
   }
 
-  /** Exactly one call. A timeout or exception is ambiguous: it may have been sent. */
-  async #callGmailOnce(email: OutgoingEmail): Promise<GmailResult> {
+  /** Exactly one call. A timeout, an exception or a stop while waiting is ambiguous: it may have been sent. */
+  async #callGmailOnce(messageId: string, email: OutgoingEmail): Promise<GmailResult> {
     const controller = new AbortController();
     const seconds = this.#deps.gmailTimeoutMs / 1000;
+    const timedOut: GmailResult = { kind: 'ambiguous', code: 'timeout', detail: `the request timed out after ${seconds} seconds` };
+    const stopped: GmailResult = { kind: 'ambiguous', code: 'stopped', detail: 'the sender was stopped before Gmail answered' };
+    let gaveUp: GmailResult | null = null;
     let timer: NodeJS.Timeout | undefined;
-    const timeout = new Promise<GmailResult>((resolve) => {
-      timer = setTimeout(() => {
+    const giveUp = new Promise<GmailResult>((resolve) => {
+      const stop = (result: GmailResult) => {
+        if (gaveUp) return;
+        gaveUp = result;
         controller.abort();
-        resolve({ kind: 'ambiguous', code: 'timeout', detail: `the request timed out after ${seconds} seconds` });
-      }, this.#deps.gmailTimeoutMs);
+        resolve(result);
+      };
+      timer = setTimeout(() => stop(timedOut), this.#deps.gmailTimeoutMs);
+      this.#gmailWaits.set(messageId, () => stop(stopped));
     });
 
     try {
-      return await Promise.race([this.#deps.gmail.send(email, controller.signal), timeout]);
+      return await Promise.race([this.#deps.gmail.send(email, controller.signal), giveUp]);
     } catch (error) {
-      if (controller.signal.aborted) {
-        return { kind: 'ambiguous', code: 'timeout', detail: `the request timed out after ${seconds} seconds` };
-      }
+      if (gaveUp) return gaveUp;
 
       this.#deps.logger.warn('gmail call failed', { error: (error as Error).message });
 
       return { kind: 'ambiguous', code: 'connection_dropped', detail: 'the connection dropped' };
     } finally {
       clearTimeout(timer);
+      this.#gmailWaits.delete(messageId);
     }
   }
 

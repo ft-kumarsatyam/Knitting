@@ -94,6 +94,8 @@ export const blockerText = (reason: BlockReason, extra: { verification?: string;
       return 'This send form was already used for another email.';
     case 'not_approved':
       return 'This email is not approved.';
+    case 'stopping':
+      return 'The sender is stopping. Nothing was sent. Start it again to send.';
   }
 };
 

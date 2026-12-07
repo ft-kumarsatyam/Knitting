@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { buildMime } from '../../src/gmail/mime.ts';
-import { escapeHtml, html, raw } from '../../src/web/html.ts';
+import { escapeHtml, html, raw, verbatim } from '../../src/web/html.ts';
 
 describe('HTML escaping', () => {
   it('escapes every interpolated value', () => {
@@ -16,6 +16,19 @@ describe('HTML escaping', () => {
 
     expect(html`<p>${inner}${raw('<br>')}</p>`.toString()).toBe('<p><b>&lt;i&gt;</b><br></p>');
     expect(html`<ul>${['<a>', html`<li>ok</li>`]}</ul>`.toString()).toBe('<ul>&lt;a&gt;<li>ok</li></ul>');
+  });
+});
+
+describe('hidden characters in every interpolated value (T12)', () => {
+  it('shows them as visible markers in text and in attributes, so no page can forget', () => {
+    const name = 'Asha\u{202E}moc.liame\u{3164}';
+    const out = html`<td title="${name}">${name}</td><title>${name}</title>`.toString();
+
+    expect(out).toBe('<td title="Asha⟨U+202E⟩moc.liame⟨U+3164⟩">Asha⟨U+202E⟩moc.liame⟨U+3164⟩</td><title>Asha⟨U+202E⟩moc.liame⟨U+3164⟩</title>');
+  });
+
+  it('keeps a form value exact when wrapped in verbatim, still escaped', () => {
+    expect(html`<input value="${verbatim('a\u{200B}"b')}">`.toString()).toBe('<input value="a\u{200B}&quot;b">');
   });
 });
 

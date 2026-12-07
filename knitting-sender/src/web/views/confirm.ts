@@ -1,5 +1,5 @@
 import { verificationWord } from '../format.ts';
-import { html, type SafeHtml } from '../html.ts';
+import { html, verbatim, type SafeHtml } from '../html.ts';
 import { hiddenCsrf, page, type Shell } from './layout.ts';
 import { bodyWithMarkers } from './review.ts';
 
@@ -31,8 +31,8 @@ export const sendConfirmPage = (m: SendConfirmModel): string => {
     html`<h1 tabindex="-1" id="confirm-h">Send this email?</h1>
     <section class="card">
       <dl class="kv message-head">
-        <dt>To</dt><dd>${m.to} <span class="tag ${verification.color}"><span aria-hidden="true">${verification.glyph}</span> ${verification.word}</span></dd>
-        <dt>From</dt><dd>${m.from}</dd>
+        <dt>To</dt><dd>${bodyWithMarkers(m.to)} <span class="tag ${verification.color}"><span aria-hidden="true">${verification.glyph}</span> ${verification.word}</span></dd>
+        <dt>From</dt><dd>${bodyWithMarkers(m.from)}</dd>
         <dt>Subject</dt><dd>${bodyWithMarkers(m.subject)}</dd>
       </dl>
       <pre class="body">${bodyWithMarkers(m.body)}</pre>
@@ -79,7 +79,7 @@ export const confirmPage = (m: ConfirmModel): string => {
     m.shell,
     html`<h1>${m.title}</h1><p>${m.text}</p>
     <form method="post" action="${m.action}">${hiddenCsrf(m.shell.csrf)}
-      ${Object.entries(m.hidden).map(([name, value]) => html`<input type="hidden" name="${name}" value="${value}">`)}
+      ${Object.entries(m.hidden).map(([name, value]) => html`<input type="hidden" name="${name}" value="${verbatim(value)}">`)}
       ${m.fields ?? ''}
       <div class="actions">${m.backFirst ? html`${back}${submit}` : html`${submit}${back}`}</div>
     </form>`,

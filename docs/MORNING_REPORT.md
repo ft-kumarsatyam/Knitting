@@ -13,7 +13,7 @@ Updated 2026-12-08 03:20 IST. **Milestone 1 passes** with a fake Gmail on your M
 - Fresh install, and upgrade from 0.3.1 with no record changed.
 
 ## Not right yet
-- The sender may not stop on Ctrl+C while the browser is open (T10; use `Ctrl+\`).
+- Ctrl+C hanging (T10) is fixed in code and tests, but not yet retried with a real `npm start`.
 - Stopping the CRM does not shut its database down cleanly; it recovered each time (T9).
 - Smaller: the sender's CRM key can change a draft's "created by" (T11); a few invisible characters are not marked (T12); "Risky" is green in the CRM (T13).
 

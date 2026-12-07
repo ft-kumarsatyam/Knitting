@@ -71,49 +71,8 @@ export const SUPPRESSION_WORDS: Record<string, string> = {
   manual: 'Manual',
 };
 
-/**
- * Characters that can hide meaning: zero-width characters, left/right marks,
- * bidi controls, BOM, soft hyphen, line and paragraph separators, Unicode tag
- * characters (U+E0000 to U+E007F, which can carry invisible text) and a
- * non-breaking space at a line end. Escaped here so the source shows them.
- */
-const HIDDEN =
-  /[\u{200B}-\u{200F}\u{2060}\u{FEFF}\u{202A}-\u{202E}\u{2066}-\u{2069}\u{00AD}\u{2028}\u{2029}\u{E0000}-\u{E007F}]|\u{00A0}(?=\n|$)/gu;
-
-const HIDDEN_NAMES: Record<string, string> = {
-  '\u{200B}': 'ZWSP',
-  '\u{200C}': 'ZWNJ',
-  '\u{200D}': 'ZWJ',
-  '\u{200E}': 'LRM',
-  '\u{200F}': 'RLM',
-  '\u{2060}': 'WJ',
-  '\u{FEFF}': 'BOM',
-  '\u{00A0}': 'NBSP',
-  '\u{00AD}': 'SHY',
-  '\u{2028}': 'LS',
-  '\u{2029}': 'PS',
-};
-
-export const hiddenName = (char: string): string =>
-  HIDDEN_NAMES[char] ?? `U+${char.codePointAt(0)!.toString(16).toUpperCase().padStart(4, '0')}`;
-
-export const countHidden = (text: string): number => (text.match(HIDDEN) ?? []).length;
-
-/** Splits text into plain parts and hidden-character markers, for escaped rendering. */
-export const splitHidden = (text: string): { text: string; hidden: boolean }[] => {
-  const parts: { text: string; hidden: boolean }[] = [];
-  let last = 0;
-
-  for (const match of text.matchAll(HIDDEN)) {
-    if (match.index! > last) parts.push({ text: text.slice(last, match.index), hidden: false });
-    parts.push({ text: `⟨${hiddenName(match[0])}⟩`, hidden: true });
-    last = match.index! + match[0].length;
-  }
-
-  if (last < text.length) parts.push({ text: text.slice(last), hidden: false });
-
-  return parts;
-};
+// Hidden-character marking lives in hidden.ts (by Unicode category, T12); re-exported for existing callers.
+export { countHidden, hiddenName, markHiddenText, splitHidden } from './hidden.ts';
 
 export const extractLinks = (text: string): string[] => [...new Set(text.match(/https?:\/\/[^\s<>"')\]]+/g) ?? [])];
 

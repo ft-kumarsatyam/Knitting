@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 
-import { verificationWord } from '../../src/web/format.ts';
+import { countHidden, verificationWord } from '../../src/web/format.ts';
 import { sendConfirmPage } from '../../src/web/views/confirm.ts';
 import type { Shell } from '../../src/web/views/layout.ts';
 import { queuePage } from '../../src/web/views/queue.ts';
@@ -144,6 +144,42 @@ describe('status is never shown by colour alone', () => {
     expect(verificationWord('INVALID').color).toBe('red');
     expect(verificationWord('SOMETHING_NEW')).toEqual({ word: 'SOMETHING_NEW', glyph: '?', color: 'gray' });
     expect(queue).toContain('Invalid');
+  });
+});
+
+describe('the queue marks hidden characters in contact and draft text (T12)', () => {
+  const hostile = queuePage({
+    shell,
+    banners: [],
+    crmDraftsUrl: 'http://localhost:2020',
+    sections: [
+      {
+        id: 'waiting',
+        title: 'Waiting for review',
+        rows: [
+          {
+            href: '/messages/2',
+            status: 'pending_approval',
+            recipient: 'Ravi\u{061C} Kumar',
+            address: 'ravi\u{200B}@example.test',
+            subject: 'Invoice \u{202E}fdp.exe',
+            verification: 'VALID',
+            updated: '8 Dec 2026',
+          },
+        ],
+      },
+    ],
+  });
+
+  it('shows a styled marker in the subject cell instead of letting U+202E reverse it', () => {
+    expect(hostile).toContain('Invoice <span class="marker">⟨U+202E⟩</span>fdp.exe');
+    expect(hostile).toContain('Ravi<span class="marker">⟨U+061C⟩</span> Kumar');
+    expect(hostile).toContain('ravi<span class="marker">⟨ZWSP⟩</span>@example.test');
+  });
+
+  it('leaves no raw hidden character anywhere on the page, tooltips included', () => {
+    expect(countHidden(hostile)).toBe(0);
+    expect(hostile).toContain('title="Invoice ⟨U+202E⟩fdp.exe"');
   });
 });
 

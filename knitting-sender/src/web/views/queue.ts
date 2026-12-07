@@ -1,6 +1,6 @@
 import type { MessageStatus } from '../../core/states.ts';
 import { STATUS_WORDS, verificationWord } from '../format.ts';
-import { html } from '../html.ts';
+import { html, marked } from '../html.ts';
 import { page, statusTag, type Banner, type Shell } from './layout.ts';
 
 export type QueueRow = {
@@ -40,8 +40,8 @@ export const queuePage = (m: QueueModel): string => {
 
                 return html`<tr>
                   <td class="col-status">${statusTag(status.word, status.glyph, status.color)}</td>
-                  <td class="col-recipient" title="${row.recipient === row.address ? row.address : `${row.recipient} · ${row.address}`}"><a href="${row.href}">${row.recipient}</a> <span class="tertiary">${row.recipient === row.address ? '' : row.address}</span></td>
-                  <td class="col-subject" title="${row.subject}">${row.subject || html`<span class="tertiary">No subject</span>`}</td>
+                  <td class="col-recipient" title="${row.recipient === row.address ? row.address : `${row.recipient} · ${row.address}`}"><a href="${row.href}">${marked(row.recipient)}</a> <span class="tertiary">${row.recipient === row.address ? '' : marked(row.address)}</span></td>
+                  <td class="col-subject" title="${row.subject}">${row.subject ? marked(row.subject) : html`<span class="tertiary">No subject</span>`}</td>
                   <td class="wide-only col-verification"><span aria-hidden="true">${verification.glyph}</span> ${verification.word}</td>
                   <td class="wide-only col-updated">${row.updated}</td>
                 </tr>`;

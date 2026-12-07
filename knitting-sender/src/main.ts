@@ -14,6 +14,7 @@ import { FakeGmail } from './gmail/fake-gmail.ts';
 import { GoogleGmail } from './gmail/google-gmail.ts';
 import type { GmailSender } from './gmail/types.ts';
 import { buildApp, type AppSettings } from './http/app.ts';
+import { handleStopSignals, shutdown } from './http/shutdown.ts';
 
 const config = loadConfig();
 const logger = consoleLogger;
@@ -92,13 +93,13 @@ logger.info('knitting-sender listening', {
   gmail: gmail.kind === 'fake' ? 'fake (test mode)' : 'google',
 });
 
-const stop = async () => {
-  clearInterval(sync);
-  await app.close();
-  await started.lock.release();
-  await db.end();
-  process.exit(0);
-};
-
-process.on('SIGINT', stop);
-process.on('SIGTERM', stop);
+// Ctrl+C stops within a few seconds even with a browser connected (T10). A send already
+// waiting on Gmail gets a short grace period, then is recorded as unknown, never dropped.
+handleStopSignals({
+  service,
+  logger,
+  stop: async () => {
+    clearInterval(sync);
+    await shutdown({ app, service, lock: started.lock, db, logger });
+  },
+});
