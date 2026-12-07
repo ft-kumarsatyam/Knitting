@@ -1,8 +1,9 @@
 // Words, validation and data shaping for the Discover page (DESIGN_SPEC 4.2). Pure, so tests and the
 // browser harness can use it without the CRM.
 import { type StatusDisplay } from 'src/components/ui';
-import type { readCsv } from 'src/discovery/api';
 import {
+  MAX_CSV_CHARACTERS,
+  type readCsv,
   type CsvField,
   type CsvMapping,
   type EmploymentType,
@@ -30,6 +31,7 @@ export const DISCOVER_TEXT = {
   csvNote: 'Email addresses from files are saved as Unverified. Guessed addresses are never marked Valid.',
   manualNote: 'The link is saved as the source. Knitting does not open it.',
   guessNote: 'A guessed address is saved as Guessed and is never marked Valid.',
+  unstatedNote: 'Until you choose, the address is saved as a guess and is never marked Valid.',
   noRuns: 'No runs yet. Pick a source and preview what it finds.',
 };
 
@@ -433,7 +435,7 @@ export type ManualForm = {
   title: string;
   relevance: string;
   email: string;
-  emailOrigin: 'published' | 'guess' | 'other';
+  emailOrigin: 'unstated' | 'published' | 'guess' | 'other';
   jobTitle: string;
   location: string;
   remotePolicy: RemotePolicy;
@@ -454,7 +456,7 @@ export const EMPTY_MANUAL_FORM: ManualForm = {
   title: '',
   relevance: '',
   email: '',
-  emailOrigin: 'published',
+  emailOrigin: 'unstated',
   jobTitle: '',
   location: '',
   remotePolicy: 'UNKNOWN',
@@ -463,6 +465,7 @@ export const EMPTY_MANUAL_FORM: ManualForm = {
 };
 
 export const EMAIL_ORIGIN_OPTIONS = [
+  { value: 'unstated', label: 'Not stated' },
   { value: 'published', label: 'Printed on a public page' },
   { value: 'guess', label: 'Guessed from a pattern' },
   { value: 'other', label: 'Somewhere else' },
@@ -539,7 +542,7 @@ export const buildManualInput = (form: ManualForm): { ok: true; input: ManualInp
       title: optional(form.title),
       relevance: optional(form.relevance),
       email: optional(form.email),
-      emailOrigin: value('email') ? form.emailOrigin : undefined,
+      emailOrigin: value('email') && form.emailOrigin !== 'unstated' ? form.emailOrigin : undefined,
     };
   }
 
@@ -557,6 +560,17 @@ export const buildManualInput = (form: ManualForm): { ok: true; input: ManualInp
 };
 
 // ---- CSV
+
+const CSV_TOO_LARGE = 'The file is larger than 2 MB. Split it and import the parts.';
+const CSV_UNREADABLE = 'Could not read the file here. Open it in a text editor and paste its text below instead.';
+
+// The size is checked first, so a very large file is never read into the page.
+export const readCsvFile = (file: { size: number; text: () => Promise<string> }): Promise<string> =>
+  file.size > MAX_CSV_CHARACTERS
+    ? Promise.reject(new Error(CSV_TOO_LARGE))
+    : file.text().catch(() => {
+        throw new Error(CSV_UNREADABLE);
+      });
 
 export const CSV_FIELD_LABELS: Record<CsvField, string> = {
   skip: 'Skip this column',

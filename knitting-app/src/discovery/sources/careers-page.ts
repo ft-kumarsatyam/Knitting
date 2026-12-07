@@ -3,7 +3,7 @@
 // Headings and link texts are never turned into vacancies by guesswork.
 import { type Fetcher, SourceError } from 'src/discovery/http/fetcher';
 import { type BoardContext, description, formatPay } from 'src/discovery/sources/job-board';
-import { cleanLine, decodeEntities, toIsoDate } from 'src/discovery/text';
+import { cleanLine, decodeEntities, hiddenBlocks, MAX_PAGE_CHARACTERS, toIsoDate } from 'src/discovery/text';
 import { type Candidate, type EmploymentType, type SourceOutcome } from 'src/discovery/types';
 import { boardFromLink, webLink } from 'src/discovery/urls';
 
@@ -15,6 +15,7 @@ const EMPLOYMENT: Record<string, EmploymentType> = {
 };
 
 const MAX_POSTINGS = 200;
+const MAX_LINKS = 500;
 
 const asList = (value: unknown): any[] => (Array.isArray(value) ? value : value === undefined || value === null ? [] : [value]);
 
@@ -32,9 +33,11 @@ const findPostings = (value: unknown, found: any[], depth = 0) => {
 const structuredPostings = (html: string): any[] => {
   const found: any[] = [];
 
-  for (const [, text] of html.matchAll(/<script\b[^>]*type\s*=\s*["']application\/ld\+json["'][^>]*>([\s\S]*?)<\/script>/gi)) {
+  for (const { name, attributes, content } of hiddenBlocks(html)) {
+    if (name !== 'script' || !/(?:^|\s)type\s*=\s*["']application\/ld\+json["']/i.test(attributes)) continue;
+
     try {
-      findPostings(JSON.parse(text), found);
+      findPostings(JSON.parse(content), found);
     } catch {
       // A broken block is skipped; the others may still be readable.
     }
@@ -45,7 +48,7 @@ const structuredPostings = (html: string): any[] => {
 
 export const linkedBoards = (html: string): NonNullable<SourceOutcome['suggestions']> => {
   const links = html.match(/https?:\/\/(?:boards|job-boards)\.greenhouse\.io\/[^\s"'<>\\)]+|https?:\/\/jobs\.(?:lever\.co|ashbyhq\.com)\/[^\s"'<>\\)]+/g) ?? [];
-  const boards = links.flatMap((link) => boardFromLink(decodeEntities(link)) ?? []);
+  const boards = links.slice(0, MAX_LINKS).flatMap((link) => boardFromLink(decodeEntities(link)) ?? []);
 
   return [...new Map(boards.map((board) => [`${board.kind}:${board.handle}`, board])).values()].slice(0, 5);
 };
@@ -81,6 +84,10 @@ export const parseCareersPage = (
 ): Candidate[] => {
   const { companyName, companyId, now } = context;
   const { host } = new URL(pageUrl);
+
+  if (html.length > MAX_PAGE_CHARACTERS) {
+    throw new SourceError('too large', 'This page is too large to read. Add jobs by hand.');
+  }
 
   return structuredPostings(html).flatMap((posting): Candidate[] => {
     const title = cleanLine(decodeEntities(String(posting.title ?? '')));

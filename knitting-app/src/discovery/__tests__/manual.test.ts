@@ -116,6 +116,24 @@ describe('manual add', () => {
     expect(tables.contactMethods[0]).toMatchObject({ source: 'PATTERN_GUESS', verificationState: 'UNVERIFIED' });
   });
 
+  it('treats an address whose origin was not stated as a guess', async () => {
+    const { client, tables } = fakeCrm();
+
+    await importCandidates(client, [
+      manualCandidate({ link: 'https://acme.example', person: { firstName: 'Asha', email: 'asha@acme.example' } }, NOW),
+    ]);
+
+    expect(tables.contactMethods[0].source).toBe('PATTERN_GUESS');
+  });
+
+  it.each([undefined, 'SOMETHING_ELSE'])('saves a row whose address origin is %j as a guess', async (source) => {
+    const { client, tables } = fakeCrm();
+
+    await importCandidates(client, [{ ...lead, email: { address: 'asha@acme.example', source: source as any } }]);
+
+    expect(tables.contactMethods[0].source).toBe('PATTERN_GUESS');
+  });
+
   it.each(['', 'not a link', 'javascript:alert(1)', 'file:///etc/passwd', 'mailto:a@b.example'])(
     'asks for a web link instead of %j',
     (link) => {

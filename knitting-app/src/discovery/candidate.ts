@@ -80,7 +80,8 @@ export const sanitizeCandidate = (input: Candidate): { candidate: Candidate; pro
     } else if (!candidate.person) {
       problems.push('An email address needs the name of the person it belongs to.');
     } else {
-      candidate.email = { address, source: oneOf(EMAIL_SOURCES, raw.email.source, 'OTHER') };
+      // A row that does not say where the address came from is treated as a guess.
+      candidate.email = { address, source: oneOf(EMAIL_SOURCES, raw.email.source, 'PATTERN_GUESS') };
     }
   }
 

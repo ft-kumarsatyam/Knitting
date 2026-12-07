@@ -473,7 +473,13 @@ export const ManualAddView = ({ form, errors, busy, error, onChange, onPreview, 
           <SelectField
             id="manual-emailOrigin"
             label="Where the address came from"
-            description={form.emailOrigin === 'guess' ? DISCOVER_TEXT.guessNote : 'Saved as Unverified until it is checked.'}
+            description={
+              form.emailOrigin === 'guess'
+                ? DISCOVER_TEXT.guessNote
+                : form.emailOrigin === 'unstated'
+                  ? DISCOVER_TEXT.unstatedNote
+                  : 'Saved as Unverified until it is checked.'
+            }
             value={form.emailOrigin}
             options={EMAIL_ORIGIN_OPTIONS}
             onChange={(value) => set('emailOrigin', value)}

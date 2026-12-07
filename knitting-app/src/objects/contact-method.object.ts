@@ -87,6 +87,13 @@ export default defineObject({
       type: FieldType.DATE_TIME,
       label: 'Verified at',
     },
+    // The address the check was about. Valid counts only while it matches (CONTRACT 3a).
+    {
+      universalIdentifier: ID.verifiedAddress,
+      name: 'verifiedAddress',
+      type: FieldType.TEXT,
+      label: 'Verified address',
+    },
     {
       universalIdentifier: ID.verificationReason,
       name: 'verificationReason',

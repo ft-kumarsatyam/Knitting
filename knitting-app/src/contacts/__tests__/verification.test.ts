@@ -95,6 +95,7 @@ describe('deciding a state', () => {
           verificationState: decision.state,
           verificationProvider: decision.provider,
           verifiedAt: decision.verifiedAt,
+          verifiedAddress: ADDRESS,
         }),
       ).toEqual({});
     }
@@ -116,7 +117,51 @@ describe('checking a saved address', () => {
       verificationReason: 'reacher: valid',
       verifiedAt: NOW.toISOString(),
       lastCheckedAt: NOW.toISOString(),
+      verifiedAddress: ADDRESS,
     });
+  });
+
+  // Changes the saved address while the checker is still answering.
+  const editsDuringCheck = (record: { name: string }, name: string): EmailVerifier => ({
+    name: 'reacher',
+    verify: async () => {
+      record.name = name;
+
+      return says('reacher', 'VALID');
+    },
+  });
+
+  it('writes nothing when the address changed while it was being checked', async () => {
+    const { client, tables, calls } = crm({});
+
+    const result = await verifyContactMethod(client, 'm1', [editsDuringCheck(tables.contactMethods[0], 'other@acme.example')], NOW);
+
+    expect(result.state).toBe('UNVERIFIED');
+    expect(result.errors.join(' ')).toContain('changed while it was being checked');
+    expect(calls.filter((call) => call.startsWith('update'))).toEqual([]);
+    expect(tables.contactMethods[0]).not.toHaveProperty('verifiedAddress');
+  });
+
+  it('records the address it asked about when only the capitals changed meanwhile', async () => {
+    const { client, tables } = crm({});
+
+    await verifyContactMethod(client, 'm1', [editsDuringCheck(tables.contactMethods[0], 'Asha@Acme.example')], NOW);
+
+    expect(tables.contactMethods[0]).toMatchObject({ verificationState: 'VALID', verifiedAddress: ADDRESS });
+  });
+
+  it('judges by the record as it is when the answer arrives', async () => {
+    const { client, tables } = crm({});
+    const guessedMeanwhile: EmailVerifier = {
+      name: 'reacher',
+      verify: async () => {
+        tables.contactMethods[0].source = 'PATTERN_GUESS';
+
+        return says('reacher', 'VALID');
+      },
+    };
+
+    expect((await verifyContactMethod(client, 'm1', [guessedMeanwhile], NOW)).state).toBe('RISKY');
   });
 
   it('downgrades when the answer disagrees with an earlier check', async () => {

@@ -3,7 +3,7 @@ import { fileURLToPath } from 'node:url';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { STANDARD_OBJECT_UNIVERSAL_IDENTIFIERS } from 'twenty-sdk/define';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import {
   buildManualInput,
@@ -19,10 +19,11 @@ import {
   matchStatus,
   newRunForm,
   outcomeLine,
+  readCsvFile,
   type RunRecord,
   summaryLine,
 } from 'src/components/discover-model';
-import { CsvMappingView, DiscoverHome, type DiscoverHomeProps, ImportedView, PreviewView, RunFormView } from 'src/components/discover-view';
+import { CsvMappingView, DiscoverHome, type DiscoverHomeProps, ImportedView, ManualAddView, PreviewView, RunFormView } from 'src/components/discover-view';
 import { extraAttention, OverviewError, OverviewView } from 'src/components/overview-view';
 import { DISCOVER_COMPONENT_ID, DISCOVER_PAGE_ID } from 'src/components/screen-ids';
 import { FIELD_IDS, OBJECT_IDS } from 'src/constants/universal-identifiers';
@@ -227,6 +228,46 @@ describe('manual add', () => {
         person: { firstName: 'Asha', email: 'asha@northwind.example', emailOrigin: 'guess' },
       },
     });
+  });
+});
+
+describe('where a typed address came from', () => {
+  const filled = {
+    ...EMPTY_MANUAL_FORM,
+    link: 'https://example.com/team',
+    firstName: 'Asha',
+    email: 'asha@northwind.example',
+  };
+
+  it('starts as not stated, and sends no origin unless one is chosen', () => {
+    expect(EMPTY_MANUAL_FORM.emailOrigin).toBe('unstated');
+
+    const result = buildManualInput(filled);
+
+    expect(result.ok && result.input.person?.emailOrigin).toBeUndefined();
+  });
+
+  it('says on the form that it will be treated as a guess', () => {
+    const html = render(
+      createElement(ManualAddView, { form: filled, errors: {}, busy: false, onChange: noop, onPreview: noop, onBack: noop }),
+    );
+
+    expect(html).toContain('Not stated');
+    expect(html).toContain('saved as a guess');
+  });
+});
+
+describe('choosing a CSV file', () => {
+  it('refuses a file over the limit without reading it', async () => {
+    const text = vi.fn(async () => 'Company\nAcme');
+
+    await expect(readCsvFile({ size: 2_000_001, text })).rejects.toThrow('larger than 2 MB');
+    expect(text).not.toHaveBeenCalled();
+  });
+
+  it('reads a file within it, and explains a file it cannot read', async () => {
+    await expect(readCsvFile({ size: 12, text: async () => 'Company' })).resolves.toBe('Company');
+    await expect(readCsvFile({ size: 12, text: async () => Promise.reject(new Error('x')) })).rejects.toThrow('paste its text');
   });
 });
 

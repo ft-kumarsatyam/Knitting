@@ -56,12 +56,102 @@ export const decodeEntities = (value: string) =>
     return code > 0 && code <= 0x10ffff ? String.fromCodePoint(code) : match;
   });
 
+// Pages and feeds are untrusted and can be large. Patterns such as "<tag[^>]*>[\s\S]*?</tag>"
+// take quadratic time on input full of openings that never close, so the two walks below pass
+// over the text once: each search starts where the last one ended.
+export const MAX_PAGE_CHARACTERS = 3_000_000;
+const MAX_HTML_CHARACTERS = 200_000;
+
+export type Block = {
+  name: 'script' | 'style' | 'comment';
+  attributes: string;
+  // Empty for a block that never closes.
+  content: string;
+  start: number;
+  end: number;
+};
+
+// The scripts, styles and comments of a page, in order. One that never closes runs to the
+// end, as in a browser.
+export function* hiddenBlocks(html: string): Generator<Block> {
+  const opening = /<(?:(script|style)(?=[\s/>])|!--)/gi;
+  const closing = { script: /<\/script\s*>/gi, style: /<\/style\s*>/gi };
+
+  for (let found = opening.exec(html); found; found = opening.exec(html)) {
+    const name = (found[1]?.toLowerCase() ?? 'comment') as Block['name'];
+    const block: Block = { name, attributes: '', content: '', start: found.index, end: html.length };
+
+    if (name === 'comment') {
+      const close = html.indexOf('-->', opening.lastIndex);
+
+      if (close >= 0) {
+        block.content = html.slice(opening.lastIndex, close);
+        block.end = close + 3;
+      }
+    } else {
+      const tagEnd = html.indexOf('>', opening.lastIndex);
+
+      if (tagEnd >= 0) {
+        block.attributes = html.slice(opening.lastIndex, tagEnd);
+        closing[name].lastIndex = tagEnd + 1;
+
+        const close = closing[name].exec(html);
+
+        if (close) {
+          block.content = html.slice(tagEnd + 1, close.index);
+          block.end = closing[name].lastIndex;
+        }
+      }
+    }
+
+    yield block;
+    opening.lastIndex = block.end;
+  }
+}
+
+// What is inside each <name ...>...</name> of a feed. <name/> has nothing inside. The walk
+// stops at the first one that never closes.
+export function* xmlElements(xml: string, name: string): Generator<string> {
+  const opening = new RegExp(`<${name}(?=[\\s/>])`, 'gi');
+  const closing = new RegExp(`</${name}\\s*>`, 'gi');
+
+  while (opening.exec(xml)) {
+    const tagEnd = xml.indexOf('>', opening.lastIndex);
+
+    if (tagEnd < 0) return;
+
+    if (xml[tagEnd - 1] === '/') {
+      opening.lastIndex = tagEnd + 1;
+      continue;
+    }
+
+    closing.lastIndex = tagEnd + 1;
+
+    const close = closing.exec(xml);
+
+    if (!close) return;
+
+    yield xml.slice(tagEnd + 1, close.index);
+    opening.lastIndex = closing.lastIndex;
+  }
+}
+
+const withoutHidden = (html: string) => {
+  let visible = '';
+  let kept = 0;
+
+  for (const { start, end } of hiddenBlocks(html)) {
+    visible += `${html.slice(kept, start)} `;
+    kept = end;
+  }
+
+  return visible + html.slice(kept);
+};
+
 // For storing as plain text only. The result is never rendered as HTML.
 export const htmlToText = (html: string) =>
   decodeEntities(
-    html
-      .replace(/<(script|style)\b[^>]*>[\s\S]*?<\/\1\s*>/gi, ' ')
-      .replace(/<!--[\s\S]*?-->/g, ' ')
+    withoutHidden(html.slice(0, MAX_HTML_CHARACTERS))
       .replace(/<\/(p|div|li|h[1-6]|ul|ol|tr)\s*>|<br\s*\/?>/gi, '\n')
       .replace(/<[^<>]*>/g, ' '),
   );

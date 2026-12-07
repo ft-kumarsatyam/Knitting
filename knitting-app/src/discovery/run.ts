@@ -21,6 +21,7 @@ import {
   BOARD_KINDS,
   type BoardKind,
   type Candidate,
+  type FailureReason,
   FEED_KINDS,
   type FeedKind,
   type PreviewResult,
@@ -38,6 +39,18 @@ const DEFAULT_LIMIT = 50;
 const MAX_LIMIT = 500;
 // A source that just answered is not asked again straight away.
 export const MINUTES_BETWEEN_RUNS = 5;
+// A refusal is remembered between runs: the source is left alone for this long.
+const WAIT_MINUTES_AFTER: Partial<Record<FailureReason, number>> = {
+  blocked: 24 * 60,
+  'needs a login': 24 * 60,
+  unreachable: 60,
+};
+// The platform stops the function at the first. Requests and new sources stop at the second,
+// which leaves time to compare with the CRM and record the run.
+export const FUNCTION_TIMEOUT_SECONDS = 300;
+export const FETCH_BUDGET_MS = 200_000;
+// A run still "Running" after this was cut off and will never finish.
+const ABANDONED_AFTER_MS = 2 * FUNCTION_TIMEOUT_SECONDS * 1000;
 
 export type RunDependencies = { client: CrmClient; fetcher: Fetcher; now: () => Date };
 
@@ -226,7 +239,16 @@ const waitReason = (saved: any, now: Date): SourceError | undefined => {
   if (saved.isEnabled === false) return new SourceError('off', 'This source is switched off.');
 
   if (saved.retryAfterAt && Date.parse(saved.retryAfterAt) > now.getTime()) {
-    return new SourceError('rate limited', 'The source asked for fewer requests. Try again later.', saved.retryAfterAt);
+    // lastMessage is "<reason>: <message>", as written below.
+    const [reason, ...last] = String(saved.lastMessage ?? '').split(': ');
+
+    return reason in WAIT_MINUTES_AFTER
+      ? new SourceError(
+          reason as FailureReason,
+          `Not asked again yet. Last time: ${last.join(': ')}`,
+          saved.retryAfterAt,
+        )
+      : new SourceError('rate limited', 'The source asked for fewer requests. Try again later.', saved.retryAfterAt);
   }
 
   const next = saved.lastRunAt ? Date.parse(saved.lastRunAt) + MINUTES_BETWEEN_RUNS * 60_000 : 0;
@@ -238,6 +260,26 @@ const waitReason = (saved: any, now: Date): SourceError | undefined => {
   return undefined;
 };
 
+const waitUntil = (reason: FailureReason, now: Date) => {
+  const minutes = WAIT_MINUTES_AFTER[reason];
+
+  return minutes === undefined ? undefined : new Date(now.getTime() + minutes * 60_000).toISOString();
+};
+
+// The platform can stop a function without letting it record anything.
+const closeAbandonedRuns = async (client: CrmClient, now: Date) => {
+  const running = await listRecords(client, 'discoveryRuns', { startedAt: true, state: true }, { state: { in: ['RUNNING'] } });
+  const abandoned = running.filter(
+    (run) => run.state === 'RUNNING' && !(now.getTime() - Date.parse(run.startedAt) < ABANDONED_AFTER_MS),
+  );
+
+  await updateRecords(client, 'discoveryRuns', abandoned.map(({ id }) => id), {
+    state: 'FAILED',
+    finishedAt: now.toISOString(),
+    message: 'Stopped before it finished. Run it again.',
+  });
+};
+
 export const runSources = async (
   dependencies: RunDependencies,
   { sources, criteria = {} }: { sources: SourceRequest[]; criteria?: RunCriteria },
@@ -247,6 +289,9 @@ export const runSources = async (
   if (!Array.isArray(sources) || sources.length === 0) throw new Error('Choose at least one source.');
   if (sources.length > MAX_SOURCES_PER_RUN) throw new Error(`Run at most ${MAX_SOURCES_PER_RUN} sources at a time.`);
 
+  // Housekeeping only: it must not stop this run.
+  await closeAbandonedRuns(client, now()).catch(() => {});
+
   const startedAt = now();
   const runId = await createRecord(client, 'discoveryRun', {
     name: cleanLine([...new Set(sources.map(({ kind }) => sourceName(kind)))].join(', '), 200),
@@ -254,6 +299,25 @@ export const runSources = async (
     state: 'RUNNING',
     criteria: describeCriteria(criteria),
   });
+
+  try {
+    return await collect(dependencies, { sources, criteria, runId, startedAt });
+  } catch (error) {
+    // Whatever went wrong, the run must not stay "Running".
+    await updateRecord(client, 'discoveryRun', runId, {
+      state: 'FAILED',
+      finishedAt: now().toISOString(),
+      message: 'The run stopped with an error. Run it again.',
+    }).catch(() => {});
+    throw error;
+  }
+};
+
+const collect = async (
+  dependencies: RunDependencies,
+  { sources, criteria, runId, startedAt }: { sources: SourceRequest[]; criteria: RunCriteria; runId: string; startedAt: Date },
+): Promise<RunResult> => {
+  const { client, now } = dependencies;
   const savedSources = await readSources(client);
   const outcomes: SourceOutcome[] = [];
   const candidates: Candidate[] = [];
@@ -267,6 +331,7 @@ export const runSources = async (
     let fetched: Awaited<ReturnType<typeof fetchSource>> | undefined;
     let failure: SourceError | undefined;
     let skipped = false;
+    let ownFault = false;
 
     try {
       handle = normalizeHandle(request);
@@ -284,14 +349,23 @@ export const runSources = async (
         throw wait;
       }
 
+      if (now().getTime() - startedAt.getTime() >= FETCH_BUDGET_MS) {
+        skipped = true;
+        throw new SourceError('out of time', 'Not run: this run had used its time. Run it again on its own.');
+      }
+
       fetched = await fetchSource(dependencies, request, handle, saved);
     } catch (error) {
       // One source failing, for any reason, must not stop the others.
+      ownFault = !(error instanceof SourceError);
       failure =
         error instanceof SourceError
           ? error
           : new SourceError('unreachable', 'This source failed unexpectedly. Try again later.');
     }
+
+    const retryAfterAt =
+      failure?.retryAfterAt ?? (failure && !skipped && !ownFault ? waitUntil(failure.reason, now()) : undefined);
 
     if (fetched && isBoardKind(request.kind)) {
       const prefix = `${request.kind.toLowerCase()}:${handle}:`;
@@ -311,7 +385,7 @@ export const runSources = async (
       reason: failure?.reason,
       message: failure?.message ?? fetched!.message,
       found: fetched?.candidates.length ?? 0,
-      retryAfterAt: failure?.retryAfterAt,
+      retryAfterAt,
       suggestions: fetched?.suggestions,
     });
 
@@ -323,7 +397,7 @@ export const runSources = async (
       lastState: failure ? 'FAILED' : 'DONE',
       lastMessage: failure ? `${failure.reason}: ${failure.message}` : fetched!.message,
       lastFoundCount: fetched?.candidates.length ?? 0,
-      retryAfterAt: failure?.retryAfterAt ?? null,
+      retryAfterAt: retryAfterAt ?? null,
       ...(fetched?.companyId ? { companyId: fetched.companyId } : {}),
     };
 
@@ -348,14 +422,7 @@ export const runSources = async (
   const state = failed === 0 ? 'DONE' : failed === outcomes.length ? 'FAILED' : 'PARTLY_DONE';
   const matching = candidates.filter((candidate) => matchesCriteria(candidate, criteria, now()));
   const limit = Math.min(Math.max(Math.trunc(criteria.limit ?? DEFAULT_LIMIT) || DEFAULT_LIMIT, 1), MAX_LIMIT);
-  const preview = limitRows(
-    await previewCandidates(client, matching).catch(async (error) => {
-      // The run must not stay "Running" when the saved records cannot be read.
-      await updateRecord(client, 'discoveryRun', runId, { state: 'FAILED', finishedAt: now().toISOString() });
-      throw error;
-    }),
-    limit,
-  );
+  const preview = limitRows(await previewCandidates(client, matching), limit);
 
   if (matching.length < candidates.length) {
     preview.notices.push(`${candidates.length - matching.length} did not match your filters.`);
@@ -374,7 +441,9 @@ export const runSources = async (
   return { runId, state, sources: outcomes, preview, refreshed, closed };
 };
 
-export const listSources = async (client: CrmClient): Promise<SourceStatus[]> => {
+export const listSources = async (client: CrmClient, now = new Date()): Promise<SourceStatus[]> => {
+  await closeAbandonedRuns(client, now).catch(() => {});
+
   const saved = await readSources(client);
 
   return SOURCE_CATALOG.flatMap((definition): SourceStatus[] => {

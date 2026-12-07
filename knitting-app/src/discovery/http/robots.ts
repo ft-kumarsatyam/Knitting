@@ -28,11 +28,26 @@ const matches = (pattern: string, path: string) => {
   return !anchored || at === path.length;
 };
 
+const UNRESERVED = /^[A-Za-z0-9._~-]$/;
+
+const percent = (byte: number) => `%${byte.toString(16).padStart(2, '0').toUpperCase()}`;
+
+// RFC 9309 section 2.2.2: rule and path are compared in one spelling. Plain letters, digits
+// and "-._~" are never encoded; characters a link cannot carry as they are always are.
+const normalizeEncoding = (value: string) =>
+  value
+    .replace(/[^\x21-\x7e]+|["'<>\\^`{|}]+/g, (run) => Array.from(new TextEncoder().encode(run), percent).join(''))
+    .replace(/%([0-9a-f]{2})/gi, (_match, hex: string) => {
+      const character = String.fromCharCode(parseInt(hex, 16));
+
+      return UNRESERVED.test(character) ? character : `%${hex.toUpperCase()}`;
+    });
+
 export const parseRobots = (text: string): Robots => {
   const groups: { agents: string[]; rules: { allow: boolean; pattern: string }[]; delay?: number }[] = [];
   let collectingAgents = false;
 
-  for (const line of text.split(/\r?\n/).slice(0, 2000)) {
+  for (const line of text.split(/\r\n|\r|\n/)) {
     const [name, ...rest] = line.split('#')[0].split(':');
     const key = name.trim().toLowerCase();
     const value = rest.join(':').trim();
@@ -53,7 +68,7 @@ export const parseRobots = (text: string): Robots => {
     if (key === 'crawl-delay') {
       if (Number(value) > 0) group.delay = Number(value);
     } else if (value) {
-      group.rules.push({ allow: key === 'allow', pattern: value.slice(0, 500) });
+      group.rules.push({ allow: key === 'allow', pattern: normalizeEncoding(value) });
     }
   }
 
@@ -63,7 +78,9 @@ export const parseRobots = (text: string): Robots => {
 
   return {
     crawlDelaySeconds: chosen.find(({ delay }) => delay !== undefined)?.delay,
-    isAllowed: (path) => {
+    isAllowed: (requested) => {
+      // "*" and "$" in a link are ordinary characters; a rule writes them encoded.
+      const path = normalizeEncoding(requested).replaceAll('*', '%2A').replaceAll('$', '%24');
       const best = rules
         .filter(({ pattern }) => matches(pattern, path))
         .sort((a, b) => b.pattern.length - a.pattern.length || Number(b.allow) - Number(a.allow))[0];
