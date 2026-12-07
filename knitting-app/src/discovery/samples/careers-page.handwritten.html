@@ -1,0 +1,33 @@
+<!doctype html>
+<!-- Hand-written sample of a careers page with schema.org JobPosting data. Invented company. -->
+<html>
+  <head>
+    <title>Careers at Example Co</title>
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@graph": [
+          {
+            "@type": "JobPosting",
+            "title": "Site Reliability Engineer",
+            "url": "/careers/sre",
+            "identifier": { "@type": "PropertyValue", "value": "SRE-1" },
+            "datePosted": "2026-11-25",
+            "employmentType": "FULL_TIME",
+            "jobLocationType": "TELECOMMUTE",
+            "jobLocation": { "@type": "Place", "address": { "addressLocality": "Chennai", "addressCountry": "IN" } },
+            "baseSalary": { "currency": "INR", "value": { "minValue": 3000000, "maxValue": 4000000, "unitText": "YEAR" } },
+            "description": "&lt;p&gt;Keep it running.&lt;/p&gt;"
+          },
+          { "@type": "JobPosting", "title": "QA Engineer" },
+          { "@type": "JobPosting", "title": "Closed role", "validThrough": "2026-01-01" }
+        ]
+      }
+    </script>
+    <script type="application/ld+json">{ not json</script>
+  </head>
+  <body>
+    <h2>Chief Happiness Officer</h2>
+    <a href="https://jobs.lever.co/exampleco">All openings</a>
+  </body>
+</html>

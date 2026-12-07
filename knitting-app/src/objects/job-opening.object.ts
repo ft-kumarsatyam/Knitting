@@ -140,5 +140,20 @@ export default defineObject({
       type: FieldType.TEXT,
       label: 'Evidence snippet',
     },
+    {
+      universalIdentifier: ID.postedAt,
+      name: 'postedAt',
+      type: FieldType.DATE_TIME,
+      label: 'Date posted',
+      description: 'Empty unless the source states it',
+    },
+    {
+      universalIdentifier: ID.externalKey,
+      name: 'externalKey',
+      type: FieldType.TEXT,
+      label: 'Source key',
+      description: 'The job board identifier, used to avoid saving a job twice',
+      isUnique: true,
+    },
   ],
 });

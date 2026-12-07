@@ -48,7 +48,7 @@ export default defineApplicationRole({
       {
         objectUniversalIdentifier: OBJECT_IDS.jobOpening,
         canReadAllRecords: true,
-        canUpdateAllRecords: false,
+        canUpdateAllRecords: true,
         canSoftDeleteAllRecords: false,
         canDestroyAllRecords: false,
       },
@@ -67,10 +67,32 @@ export default defineApplicationRole({
         canSoftDeleteAllRecords: false,
         canDestroyAllRecords: false,
       },
+      // Discovery and import create records; nothing here can delete one.
       {
         objectUniversalIdentifier: STANDARD_OBJECT_UNIVERSAL_IDENTIFIERS.company.universalIdentifier,
         canReadAllRecords: true,
-        canUpdateAllRecords: false,
+        canUpdateAllRecords: true,
+        canSoftDeleteAllRecords: false,
+        canDestroyAllRecords: false,
+      },
+      {
+        objectUniversalIdentifier: STANDARD_OBJECT_UNIVERSAL_IDENTIFIERS.person.universalIdentifier,
+        canReadAllRecords: true,
+        canUpdateAllRecords: true,
+        canSoftDeleteAllRecords: false,
+        canDestroyAllRecords: false,
+      },
+      {
+        objectUniversalIdentifier: OBJECT_IDS.discoverySource,
+        canReadAllRecords: true,
+        canUpdateAllRecords: true,
+        canSoftDeleteAllRecords: false,
+        canDestroyAllRecords: false,
+      },
+      {
+        objectUniversalIdentifier: OBJECT_IDS.discoveryRun,
+        canReadAllRecords: true,
+        canUpdateAllRecords: true,
         canSoftDeleteAllRecords: false,
         canDestroyAllRecords: false,
       },

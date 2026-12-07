@@ -1,0 +1,229 @@
+// Shared by the server side and by front components: types only, no imports from Node.
+
+export const FEED_KINDS = ['ENTRACKR', 'INC42', 'TECHCRUNCH'] as const;
+export const BOARD_KINDS = ['GREENHOUSE', 'LEVER', 'ASHBY'] as const;
+
+export type FeedKind = (typeof FEED_KINDS)[number];
+export type BoardKind = (typeof BOARD_KINDS)[number];
+export type SourceKind = BoardKind | FeedKind | 'CAREERS_PAGE';
+export type Origin = SourceKind | 'MANUAL' | 'CSV';
+
+export const REMOTE_POLICIES = ['UNKNOWN', 'REMOTE', 'HYBRID', 'ONSITE'] as const;
+export const EMPLOYMENT_TYPES = ['UNKNOWN', 'FULL_TIME', 'PART_TIME', 'CONTRACT', 'INTERNSHIP'] as const;
+export const EMAIL_SOURCES = ['PUBLIC_PAGE', 'USER_IMPORT', 'HUNTER', 'PROSPEO', 'PATTERN_GUESS', 'OTHER'] as const;
+
+export type RemotePolicy = (typeof REMOTE_POLICIES)[number];
+export type EmploymentType = (typeof EMPLOYMENT_TYPES)[number];
+export type EmailSource = (typeof EMAIL_SOURCES)[number];
+
+export type Provenance = {
+  // Null only for a file row that has no link: the evidence then names the file and row.
+  sourceUrl: string | null;
+  retrievedAt: string;
+  evidence: string;
+};
+
+export type CompanyDraft = {
+  // Set when the owner picked an existing company.
+  id?: string;
+  name: string;
+  website?: string;
+  linkedinUrl?: string;
+  careersUrl?: string;
+};
+
+export type PersonDraft = {
+  firstName: string;
+  lastName: string;
+  title?: string;
+  profileUrl?: string;
+  relevance?: string;
+};
+
+export type EmailDraft = { address: string; source: EmailSource };
+
+export type JobDraft = {
+  title: string;
+  url?: string;
+  location?: string;
+  remotePolicy: RemotePolicy;
+  employmentType: EmploymentType;
+  // Only what the posting states.
+  salaryRange?: string;
+  description?: string;
+  atsProvider?: string;
+  externalKey?: string;
+  postedAt?: string;
+};
+
+export type FundingDraft = {
+  headline: string;
+  amount?: string;
+  round?: string;
+  announcedOn?: string;
+};
+
+// One thing found or typed in, before anything is saved.
+export type Candidate = {
+  key: string;
+  origin: Origin;
+  provenance: Provenance;
+  company?: CompanyDraft;
+  person?: PersonDraft;
+  email?: EmailDraft;
+  job?: JobDraft;
+  funding?: FundingDraft;
+};
+
+export type Part = 'company' | 'person' | 'email' | 'job' | 'signal';
+
+export type MatchKind = 'NEW' | 'EXISTS' | 'POSSIBLE_DUPLICATE' | 'NOT_IMPORTABLE';
+
+export type RecordRef = { objectNameSingular: string; id: string; label: string };
+
+export type PreviewRow = {
+  key: string;
+  kind: 'job' | 'person' | 'company' | 'funding';
+  label: string;
+  // About the main record of the row (job, else person, else company).
+  match: MatchKind;
+  matched?: RecordRef;
+  // What importing this row would add. An existing record can still gain an address or a signal.
+  adds: Part[];
+  selectedByDefault: boolean;
+  notes: string[];
+  candidate: Candidate;
+};
+
+export type PreviewSummary = { found: number; new: number; existing: number; possible: number; notImportable: number };
+
+export type PreviewResult = { rows: PreviewRow[]; summary: PreviewSummary; notices: string[] };
+
+export type ImportResult = {
+  runId?: string;
+  created: { companies: number; people: number; contactMethods: number; jobs: number };
+  signalsAdded: number;
+  skipped: { key: string; reason: string }[];
+  failed: { key: string; message: string }[];
+};
+
+export type ManualInput = {
+  // Stored as the source. It is never opened.
+  link: string;
+  note?: string;
+  company?: { id?: string; name: string; website?: string; careersUrl?: string };
+  person?: {
+    firstName: string;
+    lastName?: string;
+    title?: string;
+    relevance?: string;
+    email?: string;
+    // published: printed on a public page. guess: made up from a pattern.
+    emailOrigin?: 'published' | 'guess' | 'other';
+  };
+  job?: {
+    title: string;
+    location?: string;
+    remotePolicy?: RemotePolicy;
+    employmentType?: EmploymentType;
+    salaryRange?: string;
+  };
+};
+
+export const CSV_FIELDS = [
+  'skip',
+  'companyName',
+  'companyWebsite',
+  'fullName',
+  'firstName',
+  'lastName',
+  'position',
+  'email',
+  'profileLink',
+  'sourceLink',
+  'note',
+  'connectedOn',
+  'jobTitle',
+  'jobLink',
+  'location',
+] as const;
+
+export type CsvField = (typeof CSV_FIELDS)[number];
+
+// Keyed by the column header as it appears in the file.
+export type CsvMapping = Record<string, CsvField>;
+
+export type CsvInput = { fileName: string; text: string; mapping?: CsvMapping };
+
+export type SourceRequest = {
+  kind: SourceKind;
+  // Board name for a job board, or the page link for a careers page. Feeds need none.
+  handle?: string;
+  // Required for job boards and careers pages unless companyId is given.
+  companyName?: string;
+  companyId?: string;
+};
+
+export type RunCriteria = {
+  // A job matches when its title contains any of these.
+  roles?: string[];
+  // A job matches when its location contains any of these. "Worldwide remote" means stated as remote.
+  places?: string[];
+  workArrangements?: Exclude<RemotePolicy, 'UNKNOWN'>[];
+  postedWithinDays?: number | null;
+  limit?: number;
+};
+
+export type FailureReason =
+  | 'blocked'
+  | 'rate limited'
+  | 'needs a login'
+  | 'not found'
+  | 'not allowed by robots.txt'
+  | 'never fetched'
+  | 'unsafe address'
+  | 'too large'
+  | 'unreadable'
+  | 'unreachable'
+  | 'not set up'
+  | 'off';
+
+export type RunState = 'RUNNING' | 'DONE' | 'PARTLY_DONE' | 'FAILED';
+
+export type SourceOutcome = {
+  kind: SourceKind;
+  handle: string;
+  label: string;
+  status: 'DONE' | 'FAILED';
+  reason?: FailureReason;
+  message: string;
+  found: number;
+  retryAfterAt?: string;
+  // Job boards linked from a careers page, to add as sources.
+  suggestions?: { kind: BoardKind; handle: string }[];
+};
+
+export type RunResult = {
+  runId: string;
+  state: Exclude<RunState, 'RUNNING'>;
+  sources: SourceOutcome[];
+  preview: PreviewResult;
+  // Jobs already saved whose "last checked" and listing state were updated by this run.
+  refreshed: number;
+  closed: number;
+};
+
+export type SourceStatus = {
+  kind: SourceKind;
+  name: string;
+  finds: 'Jobs' | 'Companies';
+  limits: string;
+  status: 'Ready' | 'Off' | 'Error';
+  // Absent for a job board or careers page that has not been added yet.
+  handle?: string;
+  recordId?: string;
+  companyId?: string;
+  lastRunAt?: string;
+  lastMessage?: string;
+  retryAfterAt?: string;
+};

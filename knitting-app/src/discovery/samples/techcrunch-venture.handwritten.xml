@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Hand-written from the RSS 2.0 format. Not a recording; invented companies. -->
+<rss version="2.0">
+  <channel>
+    <title>Venture | TechCrunch</title>
+    <item>
+      <title>Specimen, which tests AI agents, lands new funding</title>
+      <link>https://techcrunch.com/2026/12/04/specimen/</link>
+      <pubDate>Fri, 04 Dec 2026 16:00:00 +0000</pubDate>
+      <description><![CDATA[The startup says demand is growing.]]></description>
+    </item>
+    <item>
+      <title>This new tool raises big questions about funding</title>
+      <link>https://techcrunch.com/2026/12/03/questions/</link>
+    </item>
+  </channel>
+</rss>

@@ -28,6 +28,8 @@ const messageFields = [
   fieldNode('updatedAt', 'DATE_TIME', true),
   fieldNode('deletedAt', 'DATE_TIME', true),
   fieldNode('position', 'POSITION', true),
+  fieldNode('createdAt', 'DATE_TIME', true),
+  fieldNode('createdBy', 'ACTOR', true),
   fieldNode('attachments', 'RELATION'),
 ];
 
@@ -124,7 +126,9 @@ describe('sender role', () => {
     const { gql, calls } = fakeServer();
     const { lockedFields } = await applySenderRole(gql);
 
-    expect(lockedFields.sort()).toEqual([...SENDER_LOCKED_FIELDS, 'deletedAt', 'position', 'addedByOwner'].sort());
+    expect(lockedFields.sort()).toEqual(
+      [...SENDER_LOCKED_FIELDS, 'deletedAt', 'position', 'createdAt', 'createdBy', 'addedByOwner'].sort(),
+    );
     expect(
       inputOf(calls, 'upsertFieldPermissions').fieldPermissions.every(
         (entry: any) => entry.canUpdateFieldValue === false && !('canReadFieldValue' in entry),
@@ -132,12 +136,12 @@ describe('sender role', () => {
     ).toBe(true);
   });
 
-  it('stops the key from hiding, restoring or reordering a draft', async () => {
+  it('stops the key from hiding, restoring, reordering or re-authoring a draft', async () => {
     const { gql, calls } = fakeServer();
 
     await applySenderRole(gql);
 
-    expect(SENDER_LOCKED_SYSTEM_FIELDS).toEqual(['deletedAt', 'position']);
+    expect(SENDER_LOCKED_SYSTEM_FIELDS).toEqual(['deletedAt', 'position', 'createdAt', 'createdBy']);
 
     for (const name of SENDER_LOCKED_SYSTEM_FIELDS) {
       expect(inputOf(calls, 'upsertFieldPermissions').fieldPermissions).toContainEqual({

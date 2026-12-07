@@ -1,0 +1,7 @@
+{
+  "id": 4100001,
+  "title": "Backend Engineer",
+  "pay_input_ranges": [
+    { "min_cents": 5000000, "max_cents": 7500000, "currency_type": "USD", "title": "Base salary", "blurb": "" }
+  ]
+}

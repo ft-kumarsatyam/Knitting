@@ -34,9 +34,10 @@ export const SENDER_LOCKED_FIELDS = [
   'model',
 ];
 
-// System fields that would let the key hide, restore or reorder a draft. The
-// server does not write them on an ordinary update, unlike updatedBy.
-export const SENDER_LOCKED_SYSTEM_FIELDS = ['deletedAt', 'position'];
+// System fields that would let the key hide, restore or reorder a draft, or make
+// it look written by someone else. The server does not write them on an ordinary
+// update, unlike updatedBy.
+export const SENDER_LOCKED_SYSTEM_FIELDS = ['deletedAt', 'position', 'createdAt', 'createdBy'];
 
 const ROLE_SETTINGS = {
   description: 'Reads drafts, contact methods and people. Writes only the sender copy fields.',

@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Hand-written from the RSS 2.0 format. Not a recording; invented companies. -->
+<rss version="2.0" xmlns:content="http://purl.org/rss/1.0/modules/content/">
+  <channel>
+    <title>Inc42 Media</title>
+    <item>
+      <title>AI Startup Trialmind Raises $2.5 Mn Seed Funding To Build Developer Tools</title>
+      <link>https://inc42.com/buzz/trialmind-seed/</link>
+      <pubDate>Sat, 05 Dec 2026 06:00:00 +0000</pubDate>
+      <description><![CDATA[<p>Trialmind announced the round on Saturday.</p><p>The post Trialmind appeared first on Inc42 Media.</p>]]></description>
+      <content:encoded><![CDATA[<p>The whole article, which Knitting must not keep.</p>]]></content:encoded>
+    </item>
+    <item>
+      <title>From Alpha To Omega: Indian Startups Raised $200 Mn This Week</title>
+      <link>https://inc42.com/buzz/weekly/</link>
+    </item>
+  </channel>
+</rss>

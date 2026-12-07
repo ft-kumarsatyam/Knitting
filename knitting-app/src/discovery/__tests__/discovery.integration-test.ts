@@ -1,0 +1,98 @@
+// Needs a throwaway CRM with the current app installed (never the owner's data).
+// The CRM is real; job boards are faked with the hand-written samples, so nothing outside is called.
+import { CoreApiClient } from 'twenty-client-sdk/core';
+import { describe, expect, it } from 'vitest';
+
+import { verifyContactMethod } from 'src/contacts/verification';
+import { type CrmClient, listRecords } from 'src/discovery/crm';
+import { csvCandidates } from 'src/discovery/csv';
+import { importCandidates, previewCandidates, recordImportRun } from 'src/discovery/import';
+import { manualCandidate } from 'src/discovery/manual';
+import { listSources, runSources } from 'src/discovery/run';
+import { fakeWeb, sample } from 'src/discovery/__tests__/helpers';
+
+const client = new CoreApiClient() as unknown as CrmClient;
+const stamp = Date.now();
+const company = `Discovery test ${stamp}`;
+
+describe('discovery on a running server', () => {
+  it('adds by hand with a source, and adds nothing the second time', async () => {
+    const candidate = manualCandidate(
+      {
+        link: `https://acme-${stamp}.example/team`,
+        company: { name: company, website: `acme-${stamp}.example` },
+        person: { firstName: 'Test', lastName: `Person${stamp}`, email: `test.${stamp}@acme-${stamp}.example` },
+        job: { title: 'Backend Engineer' },
+      },
+      new Date(),
+    );
+    const first = await importCandidates(client, [candidate]);
+
+    expect(first.failed).toEqual([]);
+    expect(first.created).toEqual({ companies: 1, people: 1, contactMethods: 1, jobs: 1 });
+    expect((await importCandidates(client, [candidate])).created).toEqual({
+      companies: 0,
+      people: 0,
+      contactMethods: 0,
+      jobs: 0,
+    });
+
+    const [saved] = (await listRecords(client, 'companies', { name: true, evidenceSnippet: true, retrievedAt: true })).filter(
+      (record) => record.name === company,
+    );
+
+    expect(saved.evidenceSnippet).toContain('Added by hand');
+    expect(saved.retrievedAt).toBeTruthy();
+  });
+
+  it('imports a CSV twice without duplicates and lists the run', async () => {
+    const text = [
+      'First Name,Last Name,URL,Email Address,Company,Position,Connected On',
+      `Asha,Csv${stamp},https://www.linkedin.com/in/asha-${stamp},,${company},CTO,01 Jan 2026`,
+    ].join('\n');
+    const rows = csvCandidates({ fileName: 'Connections.csv', text }, new Date());
+    const first = await importCandidates(client, rows);
+
+    expect(first.created.people).toBe(1);
+    expect((await importCandidates(client, rows)).created.people).toBe(0);
+    expect(await recordImportRun(client, { name: `CSV ${stamp}`, now: new Date(), result: first, rows: 1 })).toBeTruthy();
+  });
+
+  it('runs a source, imports its jobs once and closes a job that disappears', async () => {
+    const board = `board${stamp}`;
+    const url = `https://boards-api.greenhouse.io/v1/boards/${board}/jobs?content=true`;
+    const jobs = JSON.parse(sample('greenhouse-jobs.handwritten.json'));
+    const request = { sources: [{ kind: 'GREENHOUSE' as const, handle: board, companyName: company }] };
+    const first = await runSources({ client, fetcher: fakeWeb({ [url]: JSON.stringify(jobs) }).fetcher, now: () => new Date() }, request);
+
+    expect(first.state).toBe('DONE');
+    await importCandidates(client, first.preview.rows.map((row) => row.candidate));
+    expect((await previewCandidates(client, first.preview.rows.map((row) => row.candidate))).summary.new).toBe(0);
+
+    const later = () => new Date(Date.now() + 3_600_000);
+    const second = await runSources(
+      { client, fetcher: fakeWeb({ [url]: JSON.stringify({ jobs: jobs.jobs.slice(0, 1) }) }).fetcher, now: later },
+      request,
+    );
+
+    expect(second).toMatchObject({ refreshed: 1, closed: 2 });
+    expect((await listSources(client)).some((source) => source.handle === board)).toBe(true);
+  });
+
+  it('records a check without ever making a guessed address Valid', async () => {
+    const [contact] = (await listRecords(client, 'contactMethods', { name: true })).filter((record) =>
+      record.name?.includes(`test.${stamp}`),
+    );
+
+    await client.mutation({ updateContactMethod: { __args: { id: contact.id, data: { source: 'PATTERN_GUESS' } }, id: true } });
+
+    const result = await verifyContactMethod(
+      client,
+      contact.id,
+      [{ name: 'fake', verify: async () => ({ provider: 'fake', state: 'VALID', reason: 'ok', checkedAt: new Date().toISOString() }) }],
+      new Date(),
+    );
+
+    expect(result.state).toBe('RISKY');
+  });
+});

@@ -8,6 +8,8 @@ export const REVIEW_AND_SEND_COMPONENT_ID = 'd96dba4a-56b8-4145-b69c-2b0fa04521d
 export const DRAFT_RECORD_PAGE_ID = '7c51b8e9-1536-41c2-96ed-77b2e0ca6669';
 export const SENDER_URL_VARIABLE_ID = '4e09f1bd-7ce3-4f93-9397-d32138a91ce8';
 
+export const DISCOVERY_ROUTE_FUNCTION_ID = '7193cff7-69ae-4c7d-be4b-79697a8ad895';
+
 export const OBJECT_IDS = {
   candidateProfile: 'c2772ad6-92f8-4fc6-a7da-c1dee63c672b',
   candidateSkill: 'e663611c-f06c-47c2-8cb8-6aacab9abf28',
@@ -19,6 +21,8 @@ export const OBJECT_IDS = {
   outreachCampaign: '47b2234b-4c16-45b9-b4e3-14647312fdb2',
   campaignContact: '5a894b12-fda2-4a35-b835-93fa9e37cf71',
   outreachMessage: 'a555d6d9-6de4-4622-9fbe-bb7d40a63786',
+  discoverySource: '63f7ef39-39a9-442b-b86c-686c4a6c71f9',
+  discoveryRun: '70e0b4d1-1653-45b9-92bb-2d35fae30c21',
 };
 
 export const VIEW_IDS = {
@@ -108,6 +112,8 @@ export const FIELD_IDS = {
     evidenceSnippet: '053b3680-1497-49d7-b0a2-aafad5a131bc',
     company: '552786e8-d1b5-4fa1-9cc9-90e11a9e994c',
     campaignEntries: 'd576d6da-ce3c-41ca-aaf2-0514b8bdcacf',
+    postedAt: 'd938a0eb-a4b9-40cf-bc8f-e9fd0d85110e',
+    externalKey: '3e0d0e08-ddde-411e-9c8b-8e92c9cb8526',
   },
   contactMethod: {
     name: 'da919b4e-9473-43bd-9821-edd4585293ff',
@@ -123,6 +129,7 @@ export const FIELD_IDS = {
     lastCheckedAt: 'd026cc41-5f81-402c-b930-daeb91225ce4',
     person: 'b641c345-2fb5-4224-b717-0ea892f1e747',
     outreachMessages: 'eb90baaa-5c1d-480d-8eb3-a3300636cc05',
+    evidenceSnippet: 'a9b65bbd-11d8-4aac-a257-5f5578afd078',
   },
   outreachCampaign: {
     name: '1eaf7607-0e2e-417a-b6fa-ad0134cbb1cd',
@@ -170,6 +177,7 @@ export const FIELD_IDS = {
     evidenceSnippet: '490878c5-be2a-456e-a317-d47bb1d99de4',
     jobOpenings: '60968d28-bf66-405f-a6c9-6d74e307621f',
     campaignEntries: '81b1a1e3-c1e6-40fe-922b-0ebe037bb8db',
+    discoverySources: 'a44fdb74-61ac-46f5-9d21-3a86860d7796',
   },
   person: {
     relevanceRationale: '13241eea-c780-4d5d-b6bb-ca2787a2f188',
@@ -178,5 +186,32 @@ export const FIELD_IDS = {
     contactStatus: '7d1b8cc6-5615-45f5-bb97-fc09526d5d00',
     contactMethods: 'dee937a2-2ba5-4e44-ade2-f0b7ae0504a1',
     campaignEntries: '37f21d79-a966-4d94-baf3-20a4f3c6264f',
+    evidenceSnippet: 'a901cf32-3a12-48af-9af7-472c41bdc4c3',
+    sourceConfidence: '9a6d0f22-6946-4ea2-8601-a1197391bdb4',
+  },
+  discoverySource: {
+    name: 'a58d711a-5799-408d-9fe6-a5ae870a622d',
+    sourceKey: 'af549391-3436-4e26-8a37-86427d8c6565',
+    kind: '6c69069f-e106-464f-82f0-96a9ca548999',
+    handle: '1add1782-623d-4817-badb-523ac49313d6',
+    isEnabled: '5bc0edd2-b77d-4814-b9d3-9a3ed0aa5258',
+    lastRunAt: 'f840693f-e302-4a5d-a757-bcdfcbad0a70',
+    lastState: 'd337fa4d-a58b-4cc1-9098-fcbd3bbc11d8',
+    lastMessage: 'a0e5a5fa-9b55-4f86-a3b7-582289960bc5',
+    lastFoundCount: '52a6f56c-829b-45a4-b240-db7a2deebfc0',
+    retryAfterAt: '74bc38f8-bdca-4931-a6d6-b06b87a0cb47',
+    company: '2b93a235-c45e-4b6b-987a-de698fe22be2',
+  },
+  discoveryRun: {
+    name: 'ecbdf207-a060-4d56-a73d-2d25b7f61e81',
+    startedAt: '9200eefe-740d-4e26-bef6-e076a7773b58',
+    finishedAt: '10eaa22b-563f-4bea-8683-f9b20c2e4ded',
+    state: 'df350d7c-22ab-4cec-af38-bc6f6ed56133',
+    criteria: '438876f3-dccb-442a-8448-c756cf52853c',
+    foundCount: '9117238a-502f-4492-a652-dd20636ec4b8',
+    newCount: '8f793b0f-ab16-466a-861e-8e46c199c2b7',
+    duplicateCount: '110c6c3d-6b67-4206-b27b-8da4fae9576f',
+    errorCount: 'a0d1461d-def1-4360-9739-7e68304d499f',
+    message: '360f84a8-e294-4407-88e0-ebb778e3f67c',
   },
 };
