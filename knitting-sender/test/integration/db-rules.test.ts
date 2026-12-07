@@ -201,13 +201,76 @@ describe('CONTRACT section 5 in the database', () => {
 });
 
 describe('quota and reservation rules in the database', () => {
-  it('enforces accepted + reserved <= 400 with a check constraint', async () => {
-    await db.query("INSERT INTO monthly_quota (month_key, accepted, reserved) VALUES ('2026-03', 399, 1)");
-    const error = await db
+  it('enforces accepted + reserved <= 400 with a check constraint, also for a new reservation', async () => {
+    await admin.query("INSERT INTO monthly_quota (month_key, accepted, reserved) VALUES ('2026-03', 399, 1)");
+    const blocked = await admin
       .query("UPDATE monthly_quota SET reserved = reserved + 1 WHERE month_key = '2026-03'")
       .catch((caught) => caught);
 
-    expect(pgCode(error)).toBe('23514');
+    expect(pgCode(blocked)).toBe('23514');
+
+    const id = await messageIn('approved');
+    const overCap = await db
+      .query(
+        `INSERT INTO send_reservation (idempotency_key, message_id, month_key, day_key, created_at)
+         VALUES ('key-00000400', $1, '2026-03', '2026-03-15', now())`,
+        [id],
+      )
+      .catch((caught) => caught);
+
+    expect(pgCode(overCap)).toBe('23514');
+  });
+
+  it('the service cannot write the quota counters directly (G2 L1)', async () => {
+    await db.query("INSERT INTO monthly_quota (month_key) VALUES ('2026-03')");
+
+    for (const sql of [
+      "UPDATE monthly_quota SET reserved = reserved + 1 WHERE month_key = '2026-03'",
+      "UPDATE monthly_quota SET accepted = 0 WHERE month_key = '2026-03'",
+      "INSERT INTO monthly_quota (month_key, accepted, reserved) VALUES ('2026-04', 0, 0)",
+      "DELETE FROM monthly_quota WHERE month_key = '2026-03'",
+    ]) {
+      expect(pgCode(await db.query(sql).catch((caught) => caught)), sql).toBe('42501');
+    }
+
+    // It can still create the month row and lock it.
+    await withTx(db, 'system', (tx) => tx.query("SELECT accepted FROM monthly_quota WHERE month_key = '2026-03' FOR UPDATE"));
+  });
+
+  it('a trigger on send_reservation keeps the counters (G2 L1)', async () => {
+    await db.query("INSERT INTO monthly_quota (month_key) VALUES ('2026-03')");
+    const counters = async () =>
+      (await admin.query("SELECT accepted, reserved FROM monthly_quota WHERE month_key = '2026-03'")).rows[0];
+    const reserve = (messageId: string, idempotencyKey: string) =>
+      db.query(
+        `INSERT INTO send_reservation (idempotency_key, message_id, month_key, day_key, created_at)
+         VALUES ($1, $2, '2026-03', '2026-03-15', now())`,
+        [idempotencyKey, messageId],
+      );
+    const move = (idempotencyKey: string, state: string) =>
+      db.query('UPDATE send_reservation SET state = $2 WHERE idempotency_key = $1', [idempotencyKey, state]);
+    const [a, b, c] = [await messageIn('approved'), await messageIn('approved'), await messageIn('approved')];
+
+    await reserve(a, 'key-0000000a');
+    await reserve(b, 'key-0000000b');
+    await reserve(c, 'key-0000000c');
+    expect(await counters()).toEqual({ accepted: 0, reserved: 3 });
+
+    await move('key-0000000a', 'accepted');
+    expect(await counters()).toEqual({ accepted: 1, reserved: 2 });
+
+    await move('key-0000000b', 'released');
+    expect(await counters()).toEqual({ accepted: 1, reserved: 1 });
+
+    await move('key-0000000c', 'unknown');
+    expect(await counters()).toEqual({ accepted: 1, reserved: 1 });
+
+    await move('key-0000000c', 'accepted');
+    expect(await counters()).toEqual({ accepted: 2, reserved: 0 });
+
+    // provider_result changes alone do not touch the counters
+    await db.query("UPDATE send_reservation SET provider_result = 'x' WHERE idempotency_key = 'key-0000000c'");
+    expect(await counters()).toEqual({ accepted: 2, reserved: 0 });
   });
 
   it('allows one live reservation per message and one use of each idempotency key', async () => {

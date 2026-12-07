@@ -1,7 +1,11 @@
 // One command to set up the sender database: `npm run db:setup`.
 // - creates the knitting_sender and knitting_sender_test databases
 // - generates .env.local (database app password, encryption key) if missing, mode 600
-// - creates the limited login role the service uses
+// - creates the limited login roles (knitting_sender_app; knitting_sender_app_test, whose
+//   password the test run replaces each time)
+// - lets only knitting_sender_app connect to knitting_sender and only
+//   knitting_sender_app_test connect to knitting_sender_test; repairs older setups
+//   where every member of the service group could connect to both
 // - applies migrations to knitting_sender
 // Secrets are never printed.
 import { randomBytes } from 'node:crypto';
@@ -17,7 +21,7 @@ import {
 } from '../src/db/admin.ts';
 import { parseEnvFile } from '../src/db/env-file.ts';
 import { migrate } from '../src/db/migrate.ts';
-import { APP_DATABASE, APP_DB_ROLE, LOCAL_ENV_FILE, TEST_DATABASE } from '../src/db/paths.ts';
+import { APP_DATABASE, APP_DB_ROLE, LOCAL_ENV_FILE, TEST_DATABASE, TEST_DB_ROLE } from '../src/db/paths.ts';
 
 const ensureLocalSecrets = (): Record<string, string> => {
   const existing = existsSync(LOCAL_ENV_FILE) ? readFileSync(LOCAL_ENV_FILE, 'utf8') : '';
@@ -46,6 +50,10 @@ const ensureLocalSecrets = (): Record<string, string> => {
   return values;
 };
 
+const reportAccess = (database: string, role: string, revoked: string[]): void => {
+  console.log(`${database}: only ${role} may connect${revoked.length ? ` (removed access for ${revoked.join(', ')})` : ''}`);
+};
+
 const main = async (): Promise<void> => {
   const settings = loadAdminSettings();
   const secrets = ensureLocalSecrets();
@@ -59,6 +67,9 @@ const main = async (): Promise<void> => {
     await ensureServiceGroup(admin);
     await ensureLoginRole(admin, APP_DB_ROLE, secrets.SENDER_DB_PASSWORD!);
     console.log(`role ${APP_DB_ROLE}: ready (no superuser, cannot change audit_event)`);
+    // The test run sets its own random password for this role before every run.
+    await ensureLoginRole(admin, TEST_DB_ROLE, randomBytes(24).toString('base64url'));
+    console.log(`role ${TEST_DB_ROLE}: ready (test database only)`);
   } finally {
     await admin.end();
   }
@@ -66,7 +77,7 @@ const main = async (): Promise<void> => {
   const appDb = await connectAdmin(settings, APP_DATABASE);
 
   try {
-    await restrictDatabase(appDb, APP_DATABASE);
+    reportAccess(APP_DATABASE, APP_DB_ROLE, await restrictDatabase(appDb, APP_DATABASE, APP_DB_ROLE));
     const applied = await migrate(appDb);
     console.log(applied.length ? `migrations applied: ${applied.join(', ')}` : 'migrations: up to date');
   } finally {
@@ -76,7 +87,7 @@ const main = async (): Promise<void> => {
   const testDb = await connectAdmin(settings, TEST_DATABASE);
 
   try {
-    await restrictDatabase(testDb, TEST_DATABASE);
+    reportAccess(TEST_DATABASE, TEST_DB_ROLE, await restrictDatabase(testDb, TEST_DATABASE, TEST_DB_ROLE));
   } finally {
     await testDb.end();
   }

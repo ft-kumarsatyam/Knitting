@@ -171,6 +171,15 @@ describe('approval page security (CONTRACT section 8)', () => {
     expect(blocked.res.body).toMatch(/Too many attempts. Try again in \d+ minutes?\./);
   });
 
+  it('rate-limits parallel sign-in attempts: at most 5 reach the password check (G2 L4)', async () => {
+    const results = await Promise.all(Array.from({ length: 12 }, () => login('wrong password here')));
+    const codes = results.map(({ res }) => res.statusCode);
+
+    expect(codes.filter((code) => code === 401)).toHaveLength(5);
+    expect(codes.filter((code) => code === 429)).toHaveLength(7);
+    expect((await login()).res.statusCode).toBe(429);
+  });
+
   it('sign-in needs the login form token and a same-origin Origin', async () => {
     const page = await get('/login');
     const loginCookie = cookieFrom(page, 'knitting_sender_login');

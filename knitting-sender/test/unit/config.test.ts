@@ -32,6 +32,16 @@ describe('configuration', () => {
     );
   });
 
+  it('validates GMAIL_TIMEOUT_SECONDS: a number from 1 to 120 (G2 L6)', () => {
+    expect(loadConfig(secrets, files).gmailTimeoutMs).toBe(20_000);
+    expect(loadConfig({ ...secrets, GMAIL_TIMEOUT_SECONDS: '30' }, files).gmailTimeoutMs).toBe(30_000);
+    expect(loadConfig({ ...secrets, GMAIL_TIMEOUT_SECONDS: '2.5' }, files).gmailTimeoutMs).toBe(2_500);
+
+    for (const bad of ['', 'abc', '0', '-5', '0.5', '121', '1e9', 'Infinity', 'NaN', '20s']) {
+      expect(() => loadConfig({ ...secrets, GMAIL_TIMEOUT_SECONDS: bad }, files), bad).toThrow(/GMAIL_TIMEOUT_SECONDS/);
+    }
+  });
+
   it('refuses unknown modes and missing generated secrets', () => {
     expect(() => loadConfig({ ...secrets, GMAIL_MODE: 'smtp' }, files)).toThrow();
     expect(() => loadConfig({}, files)).toThrow(/SENDER_DB_PASSWORD/);

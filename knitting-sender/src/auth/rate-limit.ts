@@ -1,20 +1,26 @@
 import type { Clock } from '../core/clock.ts';
 
+export type LoginAttempt = { ok: true } | { ok: false; lockedMinutes: number };
+
 /**
- * Sign-in rate limit. One owner, local only, so one shared bucket: 5 failures in
- * 15 minutes locks sign-in for 15 minutes. In memory; a restart clears it, and
- * each attempt also costs a slow scrypt hash.
+ * Sign-in rate limit. One owner, local only, so one shared bucket: 5 attempts
+ * in 15 minutes that did not succeed lock sign-in for 15 minutes. In memory; a
+ * restart clears it.
+ *
+ * Every attempt is counted when it starts, before the slow password hash, so
+ * parallel requests cannot all reach the hash before the first one fails. A
+ * successful sign-in clears the count.
  */
 export class LoginLimiter {
   readonly #clock: Clock;
-  readonly #maxFailures: number;
+  readonly #maxAttempts: number;
   readonly #windowMs: number;
-  #failures: number[] = [];
+  #attempts: number[] = [];
   #lockedUntil = 0;
 
-  constructor(clock: Clock, maxFailures = 5, windowMs = 15 * 60 * 1000) {
+  constructor(clock: Clock, maxAttempts = 5, windowMs = 15 * 60 * 1000) {
     this.#clock = clock;
-    this.#maxFailures = maxFailures;
+    this.#maxAttempts = maxAttempts;
     this.#windowMs = windowMs;
   }
 
@@ -25,22 +31,32 @@ export class LoginLimiter {
     return remaining > 0 ? Math.ceil(remaining / 60_000) : 0;
   }
 
-  recordFailure(): void {
-    const now = this.#clock().getTime();
-    this.#failures = [...this.#failures.filter((at) => at > now - this.#windowMs), now];
+  /** Call before checking the password. Counts the attempt as failed until `succeeded()`. */
+  begin(): LoginAttempt {
+    const locked = this.lockedMinutes();
 
-    if (this.#failures.length >= this.#maxFailures) {
+    if (locked > 0) return { ok: false, lockedMinutes: locked };
+
+    const now = this.#clock().getTime();
+    this.#attempts = [...this.#attempts.filter((at) => at > now - this.#windowMs), now];
+
+    // This attempt is the last one allowed; later ones wait out the lock.
+    if (this.#attempts.length >= this.#maxAttempts) {
       this.#lockedUntil = now + this.#windowMs;
-      this.#failures = [];
+      this.#attempts = [];
     }
+
+    return { ok: true };
   }
 
-  recordSuccess(): void {
-    this.#failures = [];
+  /** The right password: the earlier attempts no longer count. */
+  succeeded(): void {
+    this.#attempts = [];
+    this.#lockedUntil = 0;
   }
 
   reset(): void {
-    this.#failures = [];
+    this.#attempts = [];
     this.#lockedUntil = 0;
   }
 }

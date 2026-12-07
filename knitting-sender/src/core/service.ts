@@ -3,7 +3,7 @@ import { pgCode, withTx, type Actor, type Db, type Tx } from '../db/pool.ts';
 import { isSingleAddress, type OutgoingEmail } from '../gmail/mime.ts';
 import type { GmailResult, GmailSender } from '../gmail/types.ts';
 import { kolkataDayKey, kolkataMonthKey, type Clock } from './clock.ts';
-import { normalizeAddress } from './content-hash.ts';
+import { contentHash, normalizeAddress } from './content-hash.ts';
 import { SenderError } from './errors.ts';
 import type { Logger } from './logger.ts';
 import { buildSnapshot, type Snapshot } from './snapshot.ts';
@@ -257,11 +257,11 @@ export class SenderService {
     return rows.map(toMessage);
   }
 
-  /** Earlier emails to the same address (for the "Earlier contact" warning). */
+  /** Earlier emails to the same person (for the "Earlier contact" warning), matched on sender.address_key. */
   async earlierMessagesTo(address: string, excludeId: string): Promise<MessageRecord[]> {
     const { rows } = await this.#deps.db.query(
       `SELECT ${MESSAGE_COLUMNS} FROM message
-        WHERE to_address = $1 AND id <> $2 AND status IN ('sent', 'unknown', 'bounced', 'replied', 'sending')
+        WHERE address_key(to_address) = address_key($1) AND id <> $2 AND status IN ('sent', 'unknown', 'bounced', 'replied', 'sending')
         ORDER BY created_at DESC`,
       [normalizeAddress(address), excludeId],
     );
@@ -384,12 +384,14 @@ export class SenderService {
     return (await this.suppressionFor(email)) !== null;
   }
 
-  async suppressionFor(email: string): Promise<{ reason: SuppressionReason; createdAt: Date } | null> {
-    const { rows } = await this.#deps.db.query('SELECT reason, created_at FROM suppression WHERE email = $1', [
-      normalizeAddress(email),
-    ]);
+  /** The list entry covering this address or any variant of it (sender.address_key). `email` is the address as listed. */
+  async suppressionFor(email: string): Promise<{ email: string; reason: SuppressionReason; createdAt: Date } | null> {
+    const { rows } = await this.#deps.db.query(
+      'SELECT email, reason, created_at FROM suppression WHERE address_key(email) = address_key($1)',
+      [normalizeAddress(email)],
+    );
 
-    return rows[0] ? { reason: rows[0].reason, createdAt: rows[0].created_at } : null;
+    return rows[0] ? { email: rows[0].email, reason: rows[0].reason, createdAt: rows[0].created_at } : null;
   }
 
   async listSuppression(): Promise<{ email: string; reason: SuppressionReason; source: string; note: string | null; createdAt: Date }[]> {
@@ -737,12 +739,29 @@ export class SenderService {
     const approval = (await tx.query('SELECT id, content_hash FROM approval WHERE message_id = $1 AND voided_at IS NULL', [messageId])).rows[0];
 
     if (!approval || approval.content_hash !== message.contentHash) return blocked('not_approved');
+
+    // The stored hash must still describe the stored content (the row could only differ if the database rules were bypassed).
+    const recomputed = contentHash({
+      from: message.fromAddress,
+      to: message.toAddress,
+      subject: message.subject,
+      body: message.body,
+      contactMethodId: message.contactMethodId,
+      draftVersion: message.draftVersion,
+    });
+
+    if (recomputed !== message.contentHash || recomputed !== approval.content_hash) {
+      this.#deps.logger.error('stored content does not match its hash; refusing to send', { messageId });
+
+      return blocked('content_changed');
+    }
     if (expected && (approval.id !== expected.approvalId || approval.content_hash !== expected.contentHash)) {
       return blocked('approval_changed');
     }
 
     // 3. recipient not suppressed
-    if ((await tx.query('SELECT 1 FROM suppression WHERE email = $1', [message.toAddress])).rowCount) {
+    // Matched on sender.address_key: +tags and Gmail dots do not get around the list.
+    if ((await tx.query('SELECT 1 FROM suppression WHERE address_key(email) = address_key($1)', [message.toAddress])).rowCount) {
       return blocked('suppressed');
     }
 
@@ -762,13 +781,12 @@ export class SenderService {
 
     if (today >= settings.daily_limit) return blocked('daily_limit');
 
-    // 6. reservation (unique per message and per key), reserved + 1
+    // 6. reservation (unique per message and per key); the reservation_keep_quota trigger adds reserved + 1
     await tx.query(
       `INSERT INTO send_reservation (idempotency_key, message_id, month_key, day_key, created_at)
        VALUES ($1, $2, $3, $4, $5)`,
       [idempotencyKey, messageId, monthKey, dayKey, now],
     );
-    await tx.query('UPDATE monthly_quota SET reserved = reserved + 1, updated_at = now() WHERE month_key = $1', [monthKey]);
     await tx.query("UPDATE message SET status = 'sending' WHERE id = $1", [messageId]);
     await audit(tx, 'owner', 'send.reserved', messageId, { by: owner, monthKey, dayKey, idempotencyKey });
 
@@ -815,9 +833,13 @@ export class SenderService {
       return await withTx(this.#deps.db, 'system', async (tx) => {
         await this.#lock(tx, messageId);
         const reservation = (
-          await tx.query("SELECT id, month_key FROM send_reservation WHERE message_id = $1 AND state = 'open' FOR UPDATE", [messageId])
+          await tx.query("SELECT id FROM send_reservation WHERE message_id = $1 AND state = 'open' FOR UPDATE", [messageId])
         ).rows[0];
         const now = this.#deps.clock();
+
+        // Start-up recovery already made it `unknown` (another process restarted while Gmail was being called).
+        // Keep what Gmail said; the owner still decides, with the Gmail id to check against Sent.
+        if (!reservation) return this.#recordLateResult(tx, messageId, result);
 
         if (result.kind === 'accepted') {
           await tx.query("UPDATE send_reservation SET state = 'accepted', closed_at = $2, provider_result = $3 WHERE id = $1", [
@@ -825,10 +847,6 @@ export class SenderService {
             now,
             result.messageId,
           ]);
-          await tx.query(
-            'UPDATE monthly_quota SET reserved = reserved - 1, accepted = accepted + 1, updated_at = now() WHERE month_key = $1',
-            [reservation.month_key],
-          );
           await tx.query(
             "UPDATE message SET status = 'sent', gmail_message_id = $2, gmail_thread_id = $3, sent_at = $4, result_code = NULL, result_detail = NULL WHERE id = $1",
             [messageId, result.messageId, result.threadId, now],
@@ -843,9 +861,6 @@ export class SenderService {
             reservation.id,
             now,
             result.code,
-          ]);
-          await tx.query('UPDATE monthly_quota SET reserved = reserved - 1, updated_at = now() WHERE month_key = $1', [
-            reservation.month_key,
           ]);
           await tx.query("UPDATE message SET status = 'failed', result_code = $2, result_detail = $3 WHERE id = $1", [
             messageId,
@@ -870,10 +885,50 @@ export class SenderService {
       });
     } catch (error) {
       // The message stays `sending`; start-up recovery turns it into `unknown`.
-      this.#deps.logger.error('could not record the Gmail result', { messageId, error: (error as Error).message });
+      // Log what Gmail said so an accepted message id is not lost even when it cannot be saved.
+      this.#deps.logger.error('could not record the Gmail result', {
+        messageId,
+        gmailResult: result.kind,
+        ...(result.kind === 'accepted' ? { gmailMessageId: result.messageId, gmailThreadId: result.threadId } : { reason: result.code }),
+        error: (error as Error).message,
+      });
 
       return { result: 'unknown', code: 'not_recorded', detail: 'the result could not be saved; restart the sender' };
     }
+  }
+
+  async #recordLateResult(tx: Tx, messageId: string, result: GmailResult): Promise<SendOutcome> {
+    const message = await this.#lock(tx, messageId);
+    let detail: string;
+
+    if (result.kind === 'accepted') {
+      detail = `Gmail accepted it (message id ${result.messageId}) after a restart had already marked it unknown`;
+
+      if (message.status === 'unknown') {
+        await tx.query(
+          "UPDATE message SET gmail_message_id = $2, gmail_thread_id = $3, result_code = 'late_result', result_detail = $4 WHERE id = $1",
+          [messageId, result.messageId, result.threadId, detail],
+        );
+      }
+    } else {
+      detail =
+        result.kind === 'refused'
+          ? `Gmail refused it (${result.code}: ${result.detail}) after a restart had already marked it unknown`
+          : `Gmail gave no clear answer (${result.code}) after a restart had already marked it unknown`;
+
+      if (message.status === 'unknown') {
+        await tx.query("UPDATE message SET result_code = 'late_result', result_detail = $2 WHERE id = $1", [messageId, detail]);
+      }
+    }
+
+    await audit(tx, 'system', 'send.late_result', messageId, {
+      kind: result.kind,
+      ...(result.kind === 'accepted' ? { gmailMessageId: result.messageId, gmailThreadId: result.threadId } : { code: result.code }),
+      status: message.status,
+    });
+    this.#deps.logger.warn('Gmail answered after the send was marked unknown', { messageId, kind: result.kind });
+
+    return { result: 'unknown', code: 'late_result', detail };
   }
 
   /** On start-up every `sending` message becomes `unknown`. Its reservation is kept. */
@@ -913,19 +968,15 @@ export class SenderService {
       if (message.status !== 'unknown') throw new SenderError('invalid_state', 'Only an email with an unknown result can be resolved.');
 
       const reservation = (
-        await tx.query("SELECT id, month_key, created_at FROM send_reservation WHERE message_id = $1 AND state = 'unknown' FOR UPDATE", [messageId])
+        await tx.query("SELECT id, created_at FROM send_reservation WHERE message_id = $1 AND state = 'unknown' FOR UPDATE", [messageId])
       ).rows[0];
       const now = this.#deps.clock();
 
       if (outcome === 'sent') {
         await tx.query("UPDATE send_reservation SET state = 'accepted', closed_at = $2, provider_result = 'owner' WHERE id = $1", [reservation.id, now]);
-        await tx.query('UPDATE monthly_quota SET reserved = reserved - 1, accepted = accepted + 1, updated_at = now() WHERE month_key = $1', [
-          reservation.month_key,
-        ]);
         await tx.query("UPDATE message SET status = 'sent', sent_at = $2 WHERE id = $1", [messageId, reservation.created_at]);
       } else {
         await tx.query("UPDATE send_reservation SET state = 'released', closed_at = $2, provider_result = 'owner' WHERE id = $1", [reservation.id, now]);
-        await tx.query('UPDATE monthly_quota SET reserved = reserved - 1, updated_at = now() WHERE month_key = $1', [reservation.month_key]);
         await tx.query(
           "UPDATE message SET status = 'failed', result_code = 'owner_marked_not_sent', result_detail = NULL WHERE id = $1",
           [messageId],
@@ -963,7 +1014,8 @@ export class SenderService {
 
       if (outcome === 'bounced' && options.suppress !== false) {
         const added = await tx.query(
-          "INSERT INTO suppression (email, reason, source) VALUES ($1, 'bounce', $2) ON CONFLICT (email) DO NOTHING",
+          // ON CONFLICT without a target: an entry for any variant of the address already covers it.
+          "INSERT INTO suppression (email, reason, source) VALUES ($1, 'bounce', $2) ON CONFLICT DO NOTHING",
           [message.toAddress, `message:${messageId}`],
         );
 
@@ -1006,7 +1058,7 @@ export class SenderService {
 
     await withTx(this.#deps.db, 'owner', async (tx) => {
       const added = await tx.query(
-        "INSERT INTO suppression (email, reason, source, note) VALUES ($1, $2, 'owner', $3) ON CONFLICT (email) DO NOTHING",
+        "INSERT INTO suppression (email, reason, source, note) VALUES ($1, $2, 'owner', $3) ON CONFLICT DO NOTHING",
         [address, reason, note?.trim().slice(0, 500) || null],
       );
 
@@ -1020,7 +1072,7 @@ export class SenderService {
     if (!reason) throw new SenderError('invalid_input', 'Give a reason for removing the address.');
 
     await withTx(this.#deps.db, 'owner', async (tx) => {
-      const removed = await tx.query('DELETE FROM suppression WHERE email = $1', [normalizeAddress(email)]);
+      const removed = await tx.query('DELETE FROM suppression WHERE address_key(email) = address_key($1)', [normalizeAddress(email)]);
 
       if (removed.rowCount) await audit(tx, 'owner', 'suppression.removed', null, { by: owner, reason: reason.slice(0, 500) });
     });
