@@ -10,6 +10,7 @@ const color = {
   line: 'var(--t-border-color-light, #f1f1f1)',
   outline: 'var(--t-border-color-medium, #ebebeb)',
   surface: 'var(--t-background-secondary, #fcfcfc)',
+  accent: 'var(--t-color-blue, #1961ed)',
 };
 
 const radius = 'var(--t-border-radius-md, 8px)';
@@ -81,7 +82,15 @@ const Rows = ({ items, onOpen }: { items: OverviewItem[]; onOpen: OpenList }) =>
   </ul>
 );
 
-export const OverviewView = ({ data, onOpen }: { data: OverviewData; onOpen: OpenList }) => (
+export const OverviewView = ({
+  data,
+  onOpen,
+  senderUrl,
+}: {
+  data: OverviewData;
+  onOpen: OpenList;
+  senderUrl?: string;
+}) => (
   <div style={page}>
     <header>
       <h1 style={{ margin: 0, fontSize: 28, fontWeight: 600, lineHeight: '36px' }}>Today</h1>
@@ -98,8 +107,22 @@ export const OverviewView = ({ data, onOpen }: { data: OverviewData; onOpen: Ope
         color: color.secondary,
       }}
     >
-      <strong style={{ fontWeight: 600, color: color.text }}>Sending is not built yet.</strong> Nothing in Knitting
-      can send email.
+      <strong style={{ fontWeight: 600, color: color.text }}>Sending happens only in the Knitting sender.</strong>{' '}
+      Nothing on this page can send email.
+      {senderUrl && (
+        <>
+          {' '}
+          <a
+            href={senderUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            aria-label="Open approvals (opens in a new tab)"
+            style={{ color: color.accent, fontWeight: 500 }}
+          >
+            Open approvals <span aria-hidden="true">↗</span>
+          </a>
+        </>
+      )}
     </p>
 
     <div style={{ display: 'flex', flexWrap: 'wrap', gap: 32 }}>

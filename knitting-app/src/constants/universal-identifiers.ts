@@ -4,6 +4,9 @@ export const FUNCTION_ROLE_ID = '12c7d0f6-f7a9-4f9d-9e8f-f994e14019bd';
 export const NAVIGATION_FOLDER_ID = 'f50016d1-7ca1-482a-96c8-e8af567fbd08';
 export const OVERVIEW_PAGE_ID = 'a5fe1440-f788-4f5e-83cd-1ce05d70a4f7';
 export const OVERVIEW_COMPONENT_ID = 'd2201274-baff-4691-a9b2-7561c9f0d18d';
+export const REVIEW_AND_SEND_COMPONENT_ID = 'd96dba4a-56b8-4145-b69c-2b0fa04521d1';
+export const DRAFT_RECORD_PAGE_ID = '7c51b8e9-1536-41c2-96ed-77b2e0ca6669';
+export const SENDER_URL_VARIABLE_ID = '4e09f1bd-7ce3-4f93-9397-d32138a91ce8';
 
 export const OBJECT_IDS = {
   candidateProfile: 'c2772ad6-92f8-4fc6-a7da-c1dee63c672b',
@@ -22,6 +25,11 @@ export const VIEW_IDS = {
   'jobs-by-status': 'ef078087-329f-4083-9ec0-7b682d1b3ba8',
   'pipeline-board': '7728387d-d8a4-481b-bc28-16f405c897f7',
   'outreach-messages': '8c9152e8-fc45-4bb6-8b65-a671ef1116f7',
+  'drafts-waiting': 'b6e6fbcf-f80e-46a7-9722-c7ad7f210120',
+  'drafts-sent': '92bf16df-61a3-48ba-853e-9d1fea4eea53',
+  'drafts-replied': '4f98e02f-4f16-43e6-9b4a-0d73e3e50dc2',
+  'drafts-needs-check': '645f3461-ce4f-4c65-818f-c9e2c9283424',
+  'draft-record-fields': 'fc47e309-e61f-4fe8-bc2b-e74e9d1c1f6d',
 };
 
 export const FIELD_IDS = {

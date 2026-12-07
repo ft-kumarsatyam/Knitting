@@ -11,6 +11,8 @@ The lead updates this after every agent finishes, so a new session can continue 
 | M1 | backend | running | | G2 | |
 | M1 | integrations (`outreachMessage`) | built; typecheck and 28 unit tests pass (lead re-ran) | see git log | | App 0.4.0. Not installed on any CRM. Tester: install, upgrade from 0.3.1, run `node knitting-app/src/roles/sender-role.ts` and prove its limits. |
 | M1 | open notes | | | | `draftVersion` never increments (hash covers text edits). Sender key setting name still missing in OWNER_TASKS. Overview 'awaiting approval' counts pipeline entries, not messages. `factsUsed`/`evidence` are plain text: decide before M3. |
+| M1 | frontend (CRM side) | built; typecheck and 56 unit tests pass (lead re-ran) | see git log | G5 pending | App 0.5.0. Not seen in a real CRM. Tester: throwaway install; widget, views, record tabs. Left out: Approvals sidebar link, overview 'results to check' row, command items; `senderUpdatedAt` field (integrations). |
+| M2 | note | | | | `M2_DISCOVERY_PLAN.md` and its link in the run plan were added during the run, not by this lead or its agents (probably another chat). Read it before M2. Lead left both uncommitted. |
 
 ## Resuming
 Read this file, `git log` and `ACCEPTANCE.md`. Re-run the last gate before continuing; do not trust a half-finished step.

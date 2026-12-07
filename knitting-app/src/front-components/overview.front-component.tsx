@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useState } from 'react';
 import { CoreApiClient } from 'twenty-client-sdk/core';
 import { defineFrontComponent } from 'twenty-sdk/define';
-import { AppPath, navigate } from 'twenty-sdk/front-component';
+import { AppPath, getApplicationVariable, navigate } from 'twenty-sdk/front-component';
 
 import { OverviewView } from 'src/components/overview-view';
+import { parseSenderUrl, SENDER_URL_VARIABLE } from 'src/components/sender-url';
 import { OVERVIEW_COMPONENT_ID } from 'src/constants/universal-identifiers';
 import { fetchOverview, type OverviewData } from 'src/utils/fetch-overview';
 
@@ -35,9 +36,12 @@ const Overview = () => {
     return <p style={message}>Loading…</p>;
   }
 
+  const senderUrl = parseSenderUrl(getApplicationVariable(SENDER_URL_VARIABLE));
+
   return (
     <OverviewView
       data={data}
+      senderUrl={senderUrl.kind === 'ok' ? senderUrl.url : undefined}
       onOpen={(objectNamePlural) => navigate(AppPath.RecordIndexPage, { objectNamePlural })}
     />
   );
