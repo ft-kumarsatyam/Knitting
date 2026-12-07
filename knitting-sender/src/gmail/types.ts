@@ -9,6 +9,9 @@ import type { OutgoingEmail } from './mime.ts';
 export type RefusedCode = 'gmail_refused' | 'not_connected' | 'token_refresh_failed';
 export type AmbiguousCode = 'timeout' | 'server_error' | 'connection_dropped' | 'unreadable_reply' | 'stopped';
 
+/** Detail of a `stopped` result when the stop came after the reservation but before Gmail was called. The review page keys on it. */
+export const STOPPED_BEFORE_GMAIL_DETAIL = 'the sender was stopped before Gmail was asked to send it, so it was not sent';
+
 export type GmailResult =
   | { kind: 'accepted'; messageId: string; threadId: string }
   | { kind: 'refused'; code: RefusedCode; detail: string }

@@ -11,7 +11,7 @@ import type {
   SenderService,
   SenderSettings,
 } from '../core/service.ts';
-import type { GmailReadiness } from '../gmail/types.ts';
+import { STOPPED_BEFORE_GMAIL_DETAIL, type GmailReadiness } from '../gmail/types.ts';
 import {
   countHidden,
   extractLinks,
@@ -418,6 +418,7 @@ export const reviewModel = (ctx: PageContext, shell: Shell, d: ReviewData, notic
     unknown = {
       attemptAt: `${istDate(attempt)} at ${istTime(attempt)} IST`,
       reason: unknownReason(m),
+      gmailNotAsked: m.resultCode === 'stopped' && m.resultDetail === STOPPED_BEFORE_GMAIL_DETAIL,
       from: m.fromAddress,
       to: m.toAddress,
       subject: m.subject,

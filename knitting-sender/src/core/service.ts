@@ -1,7 +1,7 @@
 import type { CrmClient, CrmSenderStatus } from '../crm/types.ts';
 import { pgCode, withTx, type Actor, type Db, type Tx } from '../db/pool.ts';
 import { isSingleAddress, type OutgoingEmail } from '../gmail/mime.ts';
-import type { GmailResult, GmailSender } from '../gmail/types.ts';
+import { STOPPED_BEFORE_GMAIL_DETAIL, type GmailResult, type GmailSender } from '../gmail/types.ts';
 import { addressProblemText, evidenceOf, recordAddressProblem } from './address-proof.ts';
 import { kolkataDayKey, kolkataMonthKey, type Clock } from './clock.ts';
 import { contentHash, normalizeAddress } from './content-hash.ts';
@@ -958,7 +958,7 @@ export class SenderService {
   #notCalled(messageId: string): GmailResult {
     this.#deps.logger.warn('stopped before Gmail was called: marked unknown, not sent, never retried', { messageId });
 
-    return { kind: 'ambiguous', code: 'stopped', detail: 'the sender was stopped before Gmail was asked to send it, so it was not sent' };
+    return { kind: 'ambiguous', code: 'stopped', detail: STOPPED_BEFORE_GMAIL_DETAIL };
   }
 
   /** Exactly one call. A timeout, an exception or a stop while waiting is ambiguous: it may have been sent. */

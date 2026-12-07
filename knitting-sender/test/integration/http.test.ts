@@ -743,6 +743,47 @@ describe('unknown result with a Gmail message id stored', () => {
   });
 });
 
+describe('unknown result after a stop (code `stopped`)', () => {
+  it('stopped before Gmail was asked: the banner does not say Gmail was asked or that it may have been sent', async () => {
+    await h.enableSending();
+    const { cookie } = await signedIn();
+    const { message } = await h.approved();
+    // A service of its own: stopping it must not affect the harness service other tests use.
+    const stopping = h.makeService();
+    h.hooks.afterReserve = async () => {
+      stopping.interruptGmailWaits();
+    };
+    expect(await stopping.send(message.id, 'key-http-stopped-before', OWNER)).toMatchObject({ result: 'unknown', code: 'stopped' });
+    expect(h.gmail.calls).toBe(0);
+
+    const page = await get(`/messages/${message.id}`, cookie);
+    expect(page.body).toContain('Send result unknown.');
+    expect(page.body).not.toContain('Knitting asked Gmail to send this email');
+    expect(page.body).not.toContain('It may have been sent.');
+    expect(page.body).toContain('Gmail was never asked to send it');
+    expect(page.body).toContain(`/messages/${message.id}/resolve?outcome=failed`);
+  });
+
+  it('stopped while waiting for Gmail: the banner still says Gmail was asked and it may have been sent', async () => {
+    await h.enableSending();
+    const { cookie } = await signedIn();
+    const { message } = await h.approved();
+    h.gmail.mode = 'timeout';
+    const stopping = h.makeService();
+    h.hooks.afterReserve = async () => {
+      // Stop once the Gmail call is under way (well inside the 300 ms Gmail timeout).
+      setTimeout(() => stopping.interruptGmailWaits(), 50);
+    };
+    expect(await stopping.send(message.id, 'key-http-stopped-waiting', OWNER)).toMatchObject({ result: 'unknown', code: 'stopped' });
+    expect(h.gmail.calls).toBe(1);
+
+    const page = await get(`/messages/${message.id}`, cookie);
+    expect(page.body).toContain('Knitting asked Gmail to send this email');
+    expect(page.body).toContain('the sender was stopped before Gmail answered');
+    expect(page.body).toContain('It may have been sent.');
+  });
+});
+
 describe('connecting Gmail (OAuth return trip, mocked Google)', () => {
   const idToken = (claims: object) => ['e30', Buffer.from(JSON.stringify(claims)).toString('base64url'), 'sig'].join('.');
 

@@ -6,9 +6,11 @@ import type { SenderService } from '../../src/core/service.ts';
 import { handleStopSignals } from '../../src/http/shutdown.ts';
 
 // T10: one Ctrl+C stops cleanly; a second one exits at once and names any send still running.
+// T16: the same signal repeated within milliseconds (npm start) is still one press.
 
 const setup = (inFlight: string[]) => {
   const signals = new EventEmitter();
+  let nowMs = 1_000_000;
   const exits: number[] = [];
   const logged: { level: string; fields: Record<string, unknown> }[] = [];
   const logger: Logger = {
@@ -25,6 +27,7 @@ const setup = (inFlight: string[]) => {
     logger,
     signals,
     exit: (code) => exits.push(code),
+    now: () => nowMs,
     stop: () => {
       stops += 1;
       return new Promise<void>((resolve) => {
@@ -33,7 +36,16 @@ const setup = (inFlight: string[]) => {
     },
   });
 
-  return { signals, exits, logged, stops: () => stops, finishStop: () => finishStop() };
+  return {
+    signals,
+    exits,
+    logged,
+    stops: () => stops,
+    finishStop: () => finishStop(),
+    advance: (ms: number) => {
+      nowMs += ms;
+    },
+  };
 };
 
 describe('stop signals (T10)', () => {
@@ -54,6 +66,37 @@ describe('stop signals (T10)', () => {
 
     t.signals.emit('SIGINT', 'SIGINT');
     t.signals.emit('SIGTERM', 'SIGTERM');
+
+    expect(t.stops()).toBe(1);
+    expect(t.exits).toEqual([1]);
+    expect(t.logged.some((line) => line.level === 'error' && JSON.stringify(line.fields).includes('m-1'))).toBe(true);
+  });
+
+  // T16: under `npm start` one Ctrl+C arrives twice (the terminal signals the process group and npm forwards it).
+  it('treats the same signal repeated at once as one press: keeps waiting for the in-flight send, then exits 0', async () => {
+    const t = setup(['m-1']);
+
+    t.signals.emit('SIGINT', 'SIGINT');
+    t.advance(5);
+    t.signals.emit('SIGINT', 'SIGINT');
+
+    expect(t.stops()).toBe(1);
+    expect(t.exits).toEqual([]);
+    expect(t.logged.some((line) => line.level === 'error')).toBe(false);
+
+    t.finishStop();
+    await new Promise((r) => setImmediate(r));
+    expect(t.exits).toEqual([0]);
+  });
+
+  it('a real second Ctrl+C, pressed after the repeat window, still exits 1 at once', () => {
+    const t = setup(['m-1']);
+
+    t.signals.emit('SIGINT', 'SIGINT');
+    t.advance(5);
+    t.signals.emit('SIGINT', 'SIGINT');
+    t.advance(1_000);
+    t.signals.emit('SIGINT', 'SIGINT');
 
     expect(t.stops()).toBe(1);
     expect(t.exits).toEqual([1]);

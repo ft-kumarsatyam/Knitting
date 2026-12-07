@@ -83,8 +83,17 @@ export const shutdown = async (deps: ShutdownDeps): Promise<ShutdownResult> => {
 };
 
 /**
+ * The same signal again within this long of the first is the same press, not a second one (T16).
+ * Under `npm start` one Ctrl+C arrives twice a few milliseconds apart: the terminal signals the
+ * whole process group and npm forwards its own copy. A person pressing again takes far longer.
+ */
+export const REPEAT_WINDOW_MS = 500;
+
+/**
  * Ctrl+C (SIGINT) and SIGTERM run `stop` once, then exit. A second signal exits at once;
- * any send still running is logged, and the next start turns it into `unknown`.
+ * any send still running is logged, and the next start turns it into `unknown`. A copy of
+ * the first signal arriving within `REPEAT_WINDOW_MS` is ignored, so the stop still waits
+ * for a send already talking to Gmail.
  */
 export const handleStopSignals = (options: {
   service: SenderService;
@@ -92,13 +101,22 @@ export const handleStopSignals = (options: {
   stop: () => Promise<unknown>;
   exit?: (code: number) => void;
   signals?: NodeJS.EventEmitter;
+  now?: () => number;
 }): void => {
   const exit = options.exit ?? ((code: number) => process.exit(code));
   const signals = options.signals ?? process;
-  let stopping = false;
+  const now = options.now ?? (() => performance.now());
+  let first: { signal: string; at: number } | null = null;
 
   const onSignal = (signal: string) => {
-    if (stopping) {
+    if (first) {
+      if (signal === first.signal && now() - first.at < REPEAT_WINDOW_MS) {
+        options.logger.info('same stop signal again at once: one press, still stopping', { signal });
+
+        return;
+      }
+
+
       const running = options.service.inFlightSends();
       options.logger.error('second stop signal: exiting now', {
         signal,
@@ -109,7 +127,7 @@ export const handleStopSignals = (options: {
       return;
     }
 
-    stopping = true;
+    first = { signal, at: now() };
     options.logger.info('stopping knitting-sender', { signal });
     options.stop().then(
       () => exit(0),

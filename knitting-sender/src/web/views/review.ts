@@ -20,6 +20,8 @@ export type Limits = {
 export type UnknownInfo = {
   attemptAt: string;
   reason: string;
+  /** The sender stopped after the reservation and before calling Gmail: Gmail was never asked. */
+  gmailNotAsked: boolean;
   from: string;
   to: string;
   subject: string;
@@ -124,8 +126,11 @@ const unknownBanner = (u: UnknownInfo, m: ReviewModel): Banner => ({
   tone: 'warning',
   role: 'alert',
   title: 'Send result unknown. Check Gmail before doing anything else.',
-  extra: html`<p>Knitting asked Gmail to send this email on ${u.attemptAt} and did not get a clear answer: ${u.reason}.</p>
-    <p>It may have been sent. It still counts against this month's limit, and it cannot be sent again from here.</p>
+  extra: html`${u.gmailNotAsked
+      ? html`<p>Knitting started sending this email on ${u.attemptAt}, then stopped before asking Gmail. Gmail was never asked to send it, so it should not be in Sent.</p>
+    <p>It still counts against this month's limit until you choose It was not sent, and it cannot be sent again from here.</p>`
+      : html`<p>Knitting asked Gmail to send this email on ${u.attemptAt} and did not get a clear answer: ${u.reason}.</p>
+    <p>It may have been sent. It still counts against this month's limit, and it cannot be sent again from here.</p>`}
     <p><strong>What to check</strong></p>
     <ol>
       <li>Open the Sent folder of ${u.from} in Gmail.
@@ -142,7 +147,7 @@ const unknownBanner = (u: UnknownInfo, m: ReviewModel): Banner => ({
       <a class="button" href="/messages/${m.id}/resolve?outcome=sent">It was sent</a>
       ${u.gmailMessageId ? '' : html`<a class="button" href="/messages/${m.id}/resolve?outcome=failed">It was not sent</a>`}
     </div>
-    ${u.waitUntil && !u.gmailMessageId
+    ${u.waitUntil && !u.gmailMessageId && !u.gmailNotAsked
       ? html`<p class="small">It has been ${u.minutes} minutes. Gmail can take a few minutes to show a sent email. If you can, wait until ${u.waitUntil} IST before choosing It was not sent.</p>`
       : ''}`,
 });

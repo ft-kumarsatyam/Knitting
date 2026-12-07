@@ -294,30 +294,60 @@ describe('stopping the sender (T10)', () => {
 });
 
 describe('Ctrl+C on a running sender process (T10)', () => {
-  it('exits within a few seconds after SIGINT while a silent socket is connected', async () => {
+  const startChild = async () => {
     const child = spawn(process.execPath, [resolve(import.meta.dirname, '../helpers/stop-child.ts')], {
       env: { ...process.env, STOP_DB: JSON.stringify(inject('db').app) },
       stdio: ['ignore', 'pipe', 'inherit'],
     });
+    const state = { output: '' };
 
     try {
-      let output = '';
       const port = await within(
         15_000,
         new Promise<number>((resolvePort, reject) => {
           child.stdout!.on('data', (chunk: Buffer) => {
-            output += chunk.toString();
-            const match = /PORT (\d+)/.exec(output);
+            state.output += chunk.toString();
+            const match = /PORT (\d+)/.exec(state.output);
             if (match) resolvePort(Number(match[1]));
           });
           child.once('exit', (code) => reject(new Error(`child exited early with ${code}`)));
         }),
       );
+
+      return { child, port, state };
+    } catch (error) {
+      child.kill('SIGKILL');
+      throw error;
+    }
+  };
+
+  // T16: `npm start` delivers one Ctrl+C twice (process group + npm forwarding). That is one press, not a forced exit.
+  it('treats SIGINT delivered twice back to back as one press and stops cleanly with exit 0', async () => {
+    const { child } = await startChild();
+
+    try {
+      const exited = once(child, 'exit');
+
+      child.kill('SIGINT');
+      child.kill('SIGINT');
+      const [code] = await within(8_000, exited);
+
+      expect(code).toBe(0);
+      expect(await lockIsFree()).toBe(true);
+    } finally {
+      if (child.exitCode === null && child.signalCode === null) child.kill('SIGKILL');
+    }
+  });
+
+  it('exits within a few seconds after SIGINT while a silent socket is connected', async () => {
+    const { child, port, state } = await startChild();
+
+    try {
       const { closed } = await openSilentSocket(port);
       await within(
         5_000,
         new Promise<void>((accepted) => {
-          const check = () => (output.includes('ACCEPTED') ? accepted() : setTimeout(check, 10));
+          const check = () => (state.output.includes('ACCEPTED') ? accepted() : setTimeout(check, 10));
           check();
         }),
       );
