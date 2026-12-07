@@ -66,11 +66,11 @@ export const page = (
 <div class="frame">
   <nav class="sidebar" aria-label="Sender">
     <div class="brand"><span aria-hidden="true">✣</span> Knitting <span class="dot">· Sender</span></div>
-    <a href="/" ${shell.current === 'approvals' ? raw('aria-current="page"') : ''}>Approvals ${shell.needsOwnerCount > 0 ? html`<span class="badge">${shell.needsOwnerCount}</span>` : ''}</a>
-    <a href="/controls" ${shell.current === 'controls' ? raw('aria-current="page"') : ''}>Sending controls</a>
-    <a href="/suppression" ${shell.current === 'suppression' ? raw('aria-current="page"') : ''}>Suppression list</a>
+    <a href="/" ${shell.current === 'approvals' ? raw('aria-current="page"') : ''}><span>Approvals</span>${shell.needsOwnerCount > 0 ? html`<span class="badge">${shell.needsOwnerCount}</span>` : ''}</a>
+    <a href="/controls" ${shell.current === 'controls' ? raw('aria-current="page"') : ''}><span class="wide-label">Sending controls</span><span class="narrow-label">Controls</span></a>
+    <a href="/suppression" ${shell.current === 'suppression' ? raw('aria-current="page"') : ''}><span class="wide-label">Suppression list</span><span class="narrow-label">Suppression</span></a>
     <div class="bottom">
-      <a href="${shell.crmUrl}" target="_blank" rel="noopener noreferrer">Open Knitting ↗</a>
+      <a href="${shell.crmUrl}" target="_blank" rel="noopener noreferrer">Open Knitting <span aria-hidden="true">↗</span></a>
       <form method="post" action="/logout"><input type="hidden" name="csrf" value="${shell.csrf}"><button class="link" type="submit">Sign out</button></form>
     </div>
   </nav>

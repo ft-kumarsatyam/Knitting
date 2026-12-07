@@ -146,6 +146,17 @@ const historyText = (event: HistoryEvent, testMode: boolean): string => {
   }
 };
 
+/** "Checked by Hunter, 10 Mar 2026" from the CRM contact method, or "No verification record". */
+export const verificationNote = (m: MessageRecord): string => {
+  if (!m.contactVerificationProvider && !m.contactVerifiedAt) return 'No verification record';
+
+  const by = `Checked by ${m.contactVerificationProvider ?? 'an unnamed check'}`;
+  const when = m.contactVerifiedAt ? `, ${istDate(m.contactVerifiedAt)}` : '';
+  const why = m.contactVerificationReason ? ` (${m.contactVerificationReason})` : '';
+
+  return `${by}${when}${why}`;
+};
+
 export const unknownReason = (message: MessageRecord): string => {
   switch (message.resultCode) {
     case 'restart':
@@ -440,7 +451,7 @@ export const reviewModel = (ctx: PageContext, shell: Shell, d: ReviewData, notic
     from: ctx.service.testMode ? `${m.fromAddress} (test mode)` : m.fromAddress,
     to: m.toAddress,
     verification: m.contactVerification,
-    verificationNote: 'No verification record',
+    verificationNote: verificationNote(m),
     subject: m.subject,
     body: m.body,
     links: extractLinks(m.body),

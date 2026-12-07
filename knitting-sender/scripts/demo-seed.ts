@@ -16,7 +16,15 @@ const draft = (to: string, name: string, subject: string, body: string, verifica
   subject,
   body,
   draftVersion: 1,
-  contactMethod: { id: randomUUID(), value: to, methodType: 'EMAIL', verificationState },
+  contactMethod: {
+    id: randomUUID(),
+    value: to,
+    methodType: 'EMAIL',
+    verificationState,
+    // A demo verification record (shown on the review page); none for unverified addresses.
+    verificationProvider: verificationState === 'VALID' ? 'Demo check' : null,
+    verifiedAt: verificationState === 'VALID' ? new Date().toISOString() : null,
+  },
   pipelineEntryId: null,
   personName: name,
   factsUsed: 'Built a Postgres-backed job queue (profile fact, approved for emails).',

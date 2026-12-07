@@ -1,6 +1,7 @@
 import { verificationWord } from '../format.ts';
 import { html, type SafeHtml } from '../html.ts';
 import { hiddenCsrf, page, type Shell } from './layout.ts';
+import { bodyWithMarkers } from './review.ts';
 
 export type SendConfirmModel = {
   shell: Shell;
@@ -29,12 +30,12 @@ export const sendConfirmPage = (m: SendConfirmModel): string => {
     m.shell,
     html`<h1 tabindex="-1" id="confirm-h">Send this email?</h1>
     <section class="card">
-      <dl class="kv">
-        <dt>To</dt><dd>${m.to} <span class="small">(${verification.glyph} ${verification.word})</span></dd>
+      <dl class="kv message-head">
+        <dt>To</dt><dd>${m.to} <span class="tag ${verification.color}"><span aria-hidden="true">${verification.glyph}</span> ${verification.word}</span></dd>
         <dt>From</dt><dd>${m.from}</dd>
-        <dt>Subject</dt><dd>${m.subject}</dd>
+        <dt>Subject</dt><dd>${bodyWithMarkers(m.subject)}</dd>
       </dl>
-      <pre class="body">${m.body}</pre>
+      <pre class="body">${bodyWithMarkers(m.body)}</pre>
     </section>
     <section class="callout"><span class="title">Limits</span>
       This uses 1 of your 400 emails for ${m.monthLabel}.

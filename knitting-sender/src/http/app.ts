@@ -66,7 +66,12 @@ export type AppDeps = {
 const CSS = readFileSync(resolve(import.meta.dirname, '../web/static/knitting-sender.css'), 'utf8');
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const CRM_ID = /^[A-Za-z0-9-]{1,100}$/;
-const PUBLIC_PATHS = new Set(['/login', '/open', '/oauth/google/callback', '/static/knitting-sender.css', '/healthz']);
+// Browsers fetch icons and robots.txt on their own, with no session. Keeping them
+// public (and cookie-free) stops them redirecting to /login (T1).
+const BROWSER_PROBES = ['/favicon.ico', '/apple-touch-icon.png', '/apple-touch-icon-precomposed.png'];
+const PUBLIC_PATHS = new Set(['/login', '/open', '/oauth/google/callback', '/static/knitting-sender.css', '/healthz', '/robots.txt', ...BROWSER_PROBES]);
+/** A login form token as randomToken() makes it (32 random bytes, base64url). */
+const LOGIN_TOKEN = /^[A-Za-z0-9_-]{43}$/;
 
 type Params = { id: string };
 
@@ -176,6 +181,11 @@ export const buildApp = async (deps: AppDeps): Promise<FastifyInstance> => {
 
   app.get('/static/knitting-sender.css', async (_request, reply) => reply.type('text/css; charset=utf-8').send(CSS));
   app.get('/healthz', async (_request, reply) => reply.type('text/plain').send('ok'));
+  app.get('/robots.txt', async (_request, reply) => reply.type('text/plain; charset=utf-8').send('User-agent: *\nDisallow: /\n'));
+
+  for (const path of BROWSER_PROBES) {
+    app.get(path, async (_request, reply) => reply.code(204).header('cache-control', 'public, max-age=86400').send());
+  }
 
   app.get<{ Querystring: { crm?: string } }>('/open', async (request, reply) => {
     const crm = request.query.crm ?? '';
@@ -185,15 +195,24 @@ export const buildApp = async (deps: AppDeps): Promise<FastifyInstance> => {
     return sendHtml(reply, openingPage(`/review?crm=${encodeURIComponent(crm)}`));
   });
 
-  const renderLogin = async (reply: FastifyReply, next: string, extra: Partial<Parameters<typeof loginPage>[0]> = {}, status = 200) => {
-    const loginCsrf = randomToken();
+  // Reuses a well-formed login token the browser already has, so a second tab, an icon request
+  // or any redirect to /login cannot replace the token an open sign-in form depends on (T1).
+  const renderLogin = async (
+    request: FastifyRequest,
+    reply: FastifyReply,
+    next: string,
+    extra: Partial<Parameters<typeof loginPage>[0]> = {},
+    status = 200,
+  ) => {
+    const existing = parseCookies(request.headers.cookie)[LOGIN_COOKIE] ?? '';
+    const loginCsrf = LOGIN_TOKEN.test(existing) ? existing : randomToken();
     appendCookie(reply, serializeCookie(LOGIN_COOKIE, loginCsrf, { maxAgeSeconds: 3600, secure: settings.cookieSecure }));
 
     return sendHtml(reply, loginPage({ loginCsrf, next, ...extra }), status);
   };
 
   app.get<{ Querystring: { next?: string; ended?: string } }>('/login', async (request, reply) =>
-    renderLogin(reply, safeNext(request.query.next), { sessionEnded: request.query.ended === '1' }),
+    renderLogin(request, reply, safeNext(request.query.next), { sessionEnded: request.query.ended === '1' }),
   );
 
   app.post('/login', async (request, reply) => {
@@ -207,16 +226,16 @@ export const buildApp = async (deps: AppDeps): Promise<FastifyInstance> => {
     // Counted now, before any await and before the slow hash, so parallel attempts cannot slip past the limit.
     const attempt = app.loginLimiter.begin();
 
-    if (!attempt.ok) return renderLogin(reply, next, { error: 'locked', lockedMinutes: attempt.lockedMinutes }, 429);
+    if (!attempt.ok) return renderLogin(request, reply, next, { error: 'locked', lockedMinutes: attempt.lockedMinutes }, 429);
 
     const account = await getOwner(db);
 
-    if (!account) return renderLogin(reply, next, { error: 'no_owner' }, 503);
+    if (!account) return renderLogin(request, reply, next, { error: 'no_owner' }, 503);
 
     if (!(await verifyPassword(formValue(form, 'password'), account.passwordHash))) {
       await service.recordEvent('owner', 'session.sign_in_failed');
 
-      return renderLogin(reply, next, { error: 'wrong' }, 401);
+      return renderLogin(request, reply, next, { error: 'wrong' }, 401);
     }
 
     app.loginLimiter.succeeded();

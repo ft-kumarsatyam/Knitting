@@ -62,7 +62,15 @@ describe('Twenty CRM client (outreachMessage, CONTRACT section 3)', () => {
       subject: 'Backend role',
       body: 'Hello',
       draftVersion: 2,
-      contactMethod: { id: 'cm-1', value: 'Person@Example.test', methodType: 'EMAIL', verificationState: 'VALID' },
+      contactMethod: {
+        id: 'cm-1',
+        value: 'Person@Example.test',
+        methodType: 'EMAIL',
+        verificationState: 'VALID',
+        verificationProvider: null,
+        verifiedAt: null,
+        verificationReason: null,
+      },
       pipelineEntryId: 'pe-1',
       personName: 'Asha Rao',
       factsUsed: 'Fact',
@@ -70,6 +78,24 @@ describe('Twenty CRM client (outreachMessage, CONTRACT section 3)', () => {
       promptVersion: null,
       model: null,
       senderStatus: 'DRAFT',
+    });
+  });
+
+  it('reads who verified the address, when, and why (T7)', async () => {
+    const verified = {
+      ...node,
+      contactMethod: { ...node.contactMethod, verificationProvider: 'Hunter', verifiedAt: '2026-03-10T05:00:00.000Z', verificationReason: 'accept_all: false' },
+    };
+    const { calls, fetch } = mockFetch(() => json({ data: { outreachMessage: verified } }));
+
+    const draft = await crm(fetch).getDraft(ID);
+
+    expect(calls[0]!.body.query).toMatch(/contactMethod \{[^}]*verificationProvider verifiedAt verificationReason/);
+    expect(draft?.contactMethod).toMatchObject({
+      verificationState: 'VALID',
+      verificationProvider: 'Hunter',
+      verifiedAt: '2026-03-10T05:00:00.000Z',
+      verificationReason: 'accept_all: false',
     });
   });
 

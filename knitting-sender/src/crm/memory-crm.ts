@@ -9,6 +9,9 @@ export type MemoryDraftInput = {
   body?: string;
   draftVersion?: number;
   verificationState?: string;
+  verificationProvider?: string | null;
+  verifiedAt?: string | null;
+  verificationReason?: string | null;
   methodType?: string;
   contactMethodId?: string;
   factsUsed?: string | null;
@@ -39,6 +42,9 @@ export class MemoryCrm implements CrmClient {
         value: input.to ?? `person-${id.slice(0, 8)}@example.test`,
         methodType: input.methodType ?? 'EMAIL',
         verificationState: input.verificationState ?? 'VALID',
+        verificationProvider: input.verificationProvider ?? null,
+        verifiedAt: input.verifiedAt ?? null,
+        verificationReason: input.verificationReason ?? null,
       },
       pipelineEntryId: null,
       factsUsed: input.factsUsed ?? null,

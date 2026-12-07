@@ -31,19 +31,19 @@ export const queuePage = (m: QueueModel): string => {
       : sections.map(
           (section) => html`<section id="${section.id}" aria-labelledby="${section.id}-h">
             <h2 id="${section.id}-h">${section.title} <span class="tertiary">· ${section.rows.length}</span></h2>
-            <table>
-              <thead><tr><th>Status</th><th>Recipient</th><th>Subject</th><th class="wide-only">Verification</th><th class="wide-only">Updated</th></tr></thead>
+            <table class="queue">
+              <thead><tr><th class="col-status">Status</th><th class="col-recipient">Recipient</th><th class="col-subject">Subject</th><th class="wide-only col-verification">Verification</th><th class="wide-only col-updated">Updated</th></tr></thead>
               <tbody>
               ${section.rows.slice(0, 50).map((row) => {
                 const status = STATUS_WORDS[row.status];
                 const verification = verificationWord(row.verification);
 
                 return html`<tr>
-                  <td>${statusTag(status.word, status.glyph, status.color)}</td>
-                  <td><a href="${row.href}">${row.recipient}</a> <span class="tertiary">${row.recipient === row.address ? '' : row.address}</span></td>
-                  <td title="${row.subject}">${row.subject || html`<span class="tertiary">No subject</span>`}</td>
-                  <td class="wide-only">${verification.glyph} ${verification.word}</td>
-                  <td class="wide-only">${row.updated}</td>
+                  <td class="col-status">${statusTag(status.word, status.glyph, status.color)}</td>
+                  <td class="col-recipient" title="${row.recipient === row.address ? row.address : `${row.recipient} · ${row.address}`}"><a href="${row.href}">${row.recipient}</a> <span class="tertiary">${row.recipient === row.address ? '' : row.address}</span></td>
+                  <td class="col-subject" title="${row.subject}">${row.subject || html`<span class="tertiary">No subject</span>`}</td>
+                  <td class="wide-only col-verification"><span aria-hidden="true">${verification.glyph}</span> ${verification.word}</td>
+                  <td class="wide-only col-updated">${row.updated}</td>
                 </tr>`;
               })}
               </tbody>

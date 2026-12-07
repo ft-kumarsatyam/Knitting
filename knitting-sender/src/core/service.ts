@@ -34,6 +34,9 @@ export type MessageRecord = {
   draftVersion: number;
   contentHash: string;
   contactVerification: string;
+  contactVerificationProvider: string | null;
+  contactVerifiedAt: Date | null;
+  contactVerificationReason: string | null;
   pipelineEntryId: string | null;
   personName: string | null;
   factsUsed: string | null;
@@ -120,8 +123,8 @@ const SUPPRESSION_REASONS: SuppressionReason[] = ['opt_out', 'complaint', 'bounc
 
 const MESSAGE_COLUMNS = `
   id, crm_message_id, status, from_address, to_address, subject, body, contact_method_id, draft_version,
-  content_hash, contact_verification, pipeline_entry_id, person_name, facts_used, evidence, prompt_version,
-  model, gmail_message_id, gmail_thread_id, sent_at, result_code, result_detail, crm_synced_status,
+  content_hash, contact_verification, contact_verification_provider, contact_verified_at, contact_verification_reason,
+  pipeline_entry_id, person_name, facts_used, evidence, prompt_version, model, gmail_message_id, gmail_thread_id, sent_at, result_code, result_detail, crm_synced_status,
   crm_sync_attempts, crm_sync_error, created_at, updated_at`;
 
 const toMessage = (row: Record<string, any>): MessageRecord => ({
@@ -136,6 +139,9 @@ const toMessage = (row: Record<string, any>): MessageRecord => ({
   draftVersion: row.draft_version,
   contentHash: row.content_hash,
   contactVerification: row.contact_verification,
+  contactVerificationProvider: row.contact_verification_provider,
+  contactVerifiedAt: row.contact_verified_at,
+  contactVerificationReason: row.contact_verification_reason,
   pipelineEntryId: row.pipeline_entry_id,
   personName: row.person_name,
   factsUsed: row.facts_used,
@@ -188,7 +194,8 @@ const assertUuid = (id: string): void => {
 const SNAPSHOT_ASSIGNMENTS = `
   from_address = $2, to_address = $3, subject = $4, body = $5, contact_method_id = $6, draft_version = $7,
   content_hash = $8, contact_verification = $9, pipeline_entry_id = $10, person_name = $11, facts_used = $12,
-  evidence = $13, prompt_version = $14, model = $15`;
+  evidence = $13, prompt_version = $14, model = $15, contact_verification_provider = $16, contact_verified_at = $17,
+  contact_verification_reason = $18`;
 
 const snapshotParams = (s: Snapshot) => [
   s.fromAddress,
@@ -205,6 +212,9 @@ const snapshotParams = (s: Snapshot) => [
   s.evidence,
   s.promptVersion,
   s.model,
+  s.contactVerificationProvider,
+  s.contactVerifiedAt,
+  s.contactVerificationReason,
 ];
 
 /**
@@ -456,8 +466,9 @@ export class SenderService {
       const inserted = await tx.query(
         `INSERT INTO message (crm_message_id, from_address, to_address, subject, body, contact_method_id, draft_version,
                               content_hash, contact_verification, pipeline_entry_id, person_name, facts_used, evidence,
-                              prompt_version, model)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15) RETURNING id`,
+                              prompt_version, model, contact_verification_provider, contact_verified_at,
+                              contact_verification_reason)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18) RETURNING id`,
         [crmMessageId, ...snapshotParams(snapshot)],
       );
       const id = inserted.rows[0].id;
@@ -483,9 +494,23 @@ export class SenderService {
       await audit(tx, 'system', 'approval.voided', existing.id, { reason: 'content_changed', draftVersion: snapshot.draftVersion });
     } else {
       // Later states keep their content. Only display fields refresh.
+      // The verification record follows the same rule as the state: refreshed while approved, frozen after.
+      const refreshVerification = existing.status === 'approved';
       await tx.query(
-        'UPDATE message SET person_name = $2, facts_used = $3, evidence = $4, prompt_version = $5, model = $6, contact_verification = $7 WHERE id = $1',
-        [existing.id, snapshot.personName, snapshot.factsUsed, snapshot.evidence, snapshot.promptVersion, snapshot.model, existing.status === 'approved' ? snapshot.contactVerification : existing.contactVerification],
+        `UPDATE message SET person_name = $2, facts_used = $3, evidence = $4, prompt_version = $5, model = $6, contact_verification = $7,
+                contact_verification_provider = $8, contact_verified_at = $9, contact_verification_reason = $10 WHERE id = $1`,
+        [
+          existing.id,
+          snapshot.personName,
+          snapshot.factsUsed,
+          snapshot.evidence,
+          snapshot.promptVersion,
+          snapshot.model,
+          refreshVerification ? snapshot.contactVerification : existing.contactVerification,
+          refreshVerification ? snapshot.contactVerificationProvider : existing.contactVerificationProvider,
+          refreshVerification ? snapshot.contactVerifiedAt : existing.contactVerifiedAt,
+          refreshVerification ? snapshot.contactVerificationReason : existing.contactVerificationReason,
+        ],
       );
     }
 

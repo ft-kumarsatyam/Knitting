@@ -13,6 +13,10 @@ export type Snapshot = {
   draftVersion: number;
   contentHash: string;
   contactVerification: string;
+  /** Display only, from the CRM contact method; not part of the content hash. */
+  contactVerificationProvider: string | null;
+  contactVerifiedAt: Date | null;
+  contactVerificationReason: string | null;
   pipelineEntryId: string | null;
   personName: string | null;
   factsUsed: string | null;
@@ -22,6 +26,19 @@ export type Snapshot = {
 };
 
 const MAX_SUBJECT = 998;
+
+const shortText = (value: string | null | undefined, max: number): string | null => {
+  const trimmed = (value ?? '').trim();
+
+  return trimmed ? trimmed.slice(0, max) : null;
+};
+
+const isoDate = (value: string | null | undefined): Date | null => {
+  if (!value) return null;
+  const at = new Date(value);
+
+  return Number.isNaN(at.getTime()) ? null : at;
+};
 const MAX_BODY = 100_000;
 
 /**
@@ -69,6 +86,9 @@ export const buildSnapshot = (draft: CrmDraft, fromAddress: string): Snapshot =>
       draftVersion: draft.draftVersion,
     }),
     contactVerification: contact.verificationState ?? 'UNKNOWN',
+    contactVerificationProvider: shortText(contact.verificationProvider, 200),
+    contactVerifiedAt: isoDate(contact.verifiedAt),
+    contactVerificationReason: shortText(contact.verificationReason, 500),
     pipelineEntryId: draft.pipelineEntryId ?? null,
     personName: draft.personName ?? null,
     factsUsed: draft.factsUsed ?? null,

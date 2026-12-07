@@ -50,18 +50,19 @@ export const STATUS_WORDS: Record<MessageStatus, { word: string; glyph: string; 
   replied: { word: 'Replied', glyph: '↪', color: 'green' },
 };
 
-export const VERIFICATION_WORDS: Record<string, { word: string; glyph: string }> = {
-  VALID: { word: 'Valid', glyph: '✓' },
-  UNVERIFIED: { word: 'Unverified', glyph: '✕' },
-  UNKNOWN: { word: 'Unknown', glyph: '?' },
-  RISKY: { word: 'Risky', glyph: '!' },
-  CATCH_ALL: { word: 'Catch all', glyph: '!' },
-  ROLE_BASED: { word: 'Role based', glyph: '!' },
-  INVALID: { word: 'Invalid', glyph: '✕' },
-  DISPOSABLE: { word: 'Disposable', glyph: '✕' },
+// Tag colours from DESIGN_SPEC 3.4: only Valid is green, so a colour never says "can be sent to" on its own.
+export const VERIFICATION_WORDS: Record<string, { word: string; glyph: string; color: string }> = {
+  VALID: { word: 'Valid', glyph: '✓', color: 'green' },
+  UNVERIFIED: { word: 'Unverified', glyph: '✕', color: 'gray' },
+  UNKNOWN: { word: 'Unknown', glyph: '?', color: 'gray' },
+  RISKY: { word: 'Risky', glyph: '!', color: 'orange' },
+  CATCH_ALL: { word: 'Catch all', glyph: '!', color: 'orange' },
+  ROLE_BASED: { word: 'Role based', glyph: '!', color: 'yellow' },
+  INVALID: { word: 'Invalid', glyph: '✕', color: 'red' },
+  DISPOSABLE: { word: 'Disposable', glyph: '✕', color: 'red' },
 };
 
-export const verificationWord = (state: string) => VERIFICATION_WORDS[state] ?? { word: state, glyph: '?' };
+export const verificationWord = (state: string) => VERIFICATION_WORDS[state] ?? { word: state, glyph: '?', color: 'gray' };
 
 export const SUPPRESSION_WORDS: Record<string, string> = {
   opt_out: 'Opt-out',

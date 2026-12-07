@@ -180,6 +180,70 @@ describe('approval page security (CONTRACT section 8)', () => {
     expect((await login()).res.statusCode).toBe(429);
   });
 
+  it('browser sign-in survives the favicon request: /favicon.ico is public and sets no cookie (T1)', async () => {
+    const page = await get('/login');
+    const loginCookie = cookieFrom(page, 'knitting_sender_login');
+
+    const icon = await get('/favicon.ico', loginCookie);
+    expect(icon.statusCode).toBe(204);
+    expect(icon.headers['set-cookie']).toBeUndefined();
+
+    const res = await post('/login', { password: PASSWORD, login_csrf: hidden(page.body, 'login_csrf'), next: '/' }, loginCookie);
+    expect(res.statusCode).toBe(303);
+    expect(res.headers.location).toBe('/');
+  });
+
+  it('no unauthenticated request replaces a login token that is in use (T1)', async () => {
+    // A browser cookie jar: follow every Set-Cookie and redirect like Chrome would.
+    let jar = '';
+    const fetchLike = async (url: string): Promise<Res> => {
+      let res = await get(url, jar || undefined);
+
+      for (let hops = 0; hops < 3 && res.statusCode === 303; hops++) {
+        const set = ([] as string[]).concat(res.headers['set-cookie'] ?? []).find((v) => v.startsWith('knitting_sender_login='));
+        if (set) jar = set.split(';')[0]!;
+        res = await get(String(res.headers.location), jar || undefined);
+      }
+
+      const set = ([] as string[]).concat(res.headers['set-cookie'] ?? []).find((v) => v.startsWith('knitting_sender_login='));
+      if (set) jar = set.split(';')[0]!;
+
+      return res;
+    };
+
+    const first = await fetchLike('/login');
+    const token = hidden(first.body, 'login_csrf');
+    const cookieInUse = jar;
+
+    for (const url of ['/favicon.ico', '/apple-touch-icon.png', '/apple-touch-icon-precomposed.png', '/robots.txt', '/no-such-page', '/messages/x', '/login?next=%2Fcontrols']) {
+      await fetchLike(url);
+      expect(jar, url).toBe(cookieInUse);
+    }
+
+    // A second tab shows the same token, so either tab can sign in.
+    const secondTab = await fetchLike('/login');
+    expect(hidden(secondTab.body, 'login_csrf')).toBe(token);
+
+    const res = await post('/login', { password: PASSWORD, login_csrf: token, next: '/' }, jar);
+    expect(res.statusCode).toBe(303);
+  });
+
+  it('robots.txt is public and asks crawlers to stay out (T1)', async () => {
+    const res = await get('/robots.txt');
+
+    expect(res.statusCode).toBe(200);
+    expect(res.body).toBe('User-agent: *\nDisallow: /\n');
+    expect(res.headers['set-cookie']).toBeUndefined();
+  });
+
+  it('a malformed login cookie is replaced with a fresh token (T1)', async () => {
+    const page = await get('/login', 'knitting_sender_login=short');
+    const fresh = cookieFrom(page, 'knitting_sender_login');
+
+    expect(fresh).not.toBe('knitting_sender_login=short');
+    expect(fresh.split('=')[1]).toBe(hidden(page.body, 'login_csrf'));
+  });
+
   it('sign-in needs the login form token and a same-origin Origin', async () => {
     const page = await get('/login');
     const loginCookie = cookieFrom(page, 'knitting_sender_login');
@@ -443,6 +507,28 @@ describe('review, approve, send through the page (M1 end to end, fake Gmail)', (
     expect(res.statusCode).toBe(303);
     expect(await h.status(message.id)).toBe('bounced');
     expect(await h.service.isSuppressed('gone@example.test')).toBe(true);
+  });
+});
+
+describe('verification record on the review page (T7)', () => {
+  it('shows who verified the address and when, from the CRM contact method', async () => {
+    const { cookie } = await login();
+    const { message } = await h.pending({ verificationProvider: 'Hunter', verifiedAt: '2026-03-10T05:00:00.000Z' });
+
+    expect(message).toMatchObject({ contactVerificationProvider: 'Hunter', contactVerifiedAt: new Date('2026-03-10T05:00:00.000Z') });
+    const page = await get(`/messages/${message.id}`, cookie);
+
+    expect(page.body).toContain('Checked by Hunter, 10 Mar 2026');
+    expect(page.body).not.toContain('No verification record');
+  });
+
+  it('says so when the CRM has no verification record', async () => {
+    const { cookie } = await login();
+    const { message } = await h.pending({ verificationState: 'UNVERIFIED' });
+    const page = await get(`/messages/${message.id}`, cookie);
+
+    expect(message).toMatchObject({ contactVerificationProvider: null, contactVerifiedAt: null });
+    expect(page.body).toContain('No verification record');
   });
 });
 

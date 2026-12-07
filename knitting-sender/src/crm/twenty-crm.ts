@@ -18,7 +18,8 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 // Field names verified against knitting-app/src/objects/outreach-message.object.ts and its relations.
 const DRAFT_FIELDS = `
   id subject body draftVersion factsUsed evidence promptVersion model senderStatus pipelineEntryId
-  contactMethod { id name methodType verificationState person { name { firstName lastName } } }`;
+  contactMethod { id name methodType verificationState verificationProvider verifiedAt verificationReason
+                  person { name { firstName lastName } } }`;
 
 const LOCAL_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]']);
 
@@ -45,6 +46,9 @@ const toDraft = (node: any): CrmDraft => {
           value: text(contact.name) ?? '',
           methodType: text(contact.methodType) ?? '',
           verificationState: text(contact.verificationState) ?? 'UNKNOWN',
+          verificationProvider: text(contact.verificationProvider),
+          verifiedAt: text(contact.verifiedAt),
+          verificationReason: text(contact.verificationReason),
         }
       : null,
     pipelineEntryId: text(node.pipelineEntryId),

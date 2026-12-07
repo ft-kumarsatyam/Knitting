@@ -6,14 +6,35 @@ export type Actor = 'owner' | 'system';
 export type Db = pg.Pool;
 export type Tx = pg.PoolClient;
 
-export const createPool = (settings: ConnectionSettings, max = 10): Db =>
-  new pg.Pool({
+/**
+ * The service's connection pool. Postgres may drop a connection at any time
+ * (restart, idle timeout, pg_terminate_backend). node-postgres turns that into an
+ * 'error' event, and an 'error' event without a listener ends the process (T6).
+ * - idle connections: the pool drops them and calls `onIdleError`; the next query opens a new one;
+ * - checked-out connections: the query in progress (or the next one) rejects, and that
+ *   rejection is handled where the query was made, so the event itself is ignored here.
+ * The process lock (process-lock.ts) uses its own client and still stops the process when lost.
+ */
+export const createPool = (
+  settings: ConnectionSettings,
+  max = 10,
+  onIdleError: (error: Error) => void = () => undefined,
+): Db => {
+  const pool = new pg.Pool({
     ...settings,
     max,
     options: '-c search_path=sender',
     application_name: 'knitting-sender',
     connectionTimeoutMillis: 5_000,
   });
+
+  pool.on('error', onIdleError);
+  pool.on('connect', (client) => {
+    client.on('error', () => undefined);
+  });
+
+  return pool;
+};
 
 /**
  * Runs `work` in one transaction. The actor is visible to the database rules

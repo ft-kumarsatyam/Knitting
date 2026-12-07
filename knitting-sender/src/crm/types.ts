@@ -18,6 +18,11 @@ export type CrmContactMethod = {
   value: string;
   methodType: string;
   verificationState: string;
+  /** Who checked the address ("Verified by" in the CRM). Display only. */
+  verificationProvider?: string | null;
+  /** When it was checked, ISO 8601. Display only. */
+  verifiedAt?: string | null;
+  verificationReason?: string | null;
 };
 
 /** An `outreachMessage` record as the sender needs it (CONTRACT section 3). */

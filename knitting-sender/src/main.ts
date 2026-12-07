@@ -17,7 +17,10 @@ import { buildApp, type AppSettings } from './http/app.ts';
 
 const config = loadConfig();
 const logger = consoleLogger;
-const db = createPool(config.db, 10);
+const db = createPool(config.db, 10, (error) => {
+  // An idle connection was dropped (for example a database restart). The pool opens a new one when needed.
+  logger.warn('database connection dropped; it will reconnect on the next request', { error: error.message });
+});
 const box = new SecretBox(config.encryptionKey);
 const store = new DbCredentialStore(db, box);
 

@@ -85,9 +85,9 @@ export const suppressionPage = (m: SuppressionModel): string =>
     html`<div><h1 class="page">Suppression list</h1><p class="tertiary">These addresses are never sent to.</p></div>
     ${m.rows.length === 0
       ? html`<p class="empty">No suppressed addresses.</p>`
-      : html`<table><thead><tr><th>Address</th><th>Reason</th><th class="wide-only">Added</th><th class="wide-only">Source</th><th></th></tr></thead><tbody>
+      : html`<table class="suppression"><thead><tr><th class="col-address">Address</th><th class="col-reason">Reason</th><th class="wide-only col-added">Added</th><th class="wide-only col-source">Source</th><th class="col-action"><span class="visually-hidden">Actions</span></th></tr></thead><tbody>
         ${m.rows.map(
-          (row) => html`<tr><td>${row.email}</td><td>${SUPPRESSION_WORDS[row.reason] ?? row.reason}</td>
+          (row) => html`<tr><td class="col-address" title="${row.email}">${row.email}</td><td>${SUPPRESSION_WORDS[row.reason] ?? row.reason}</td>
             <td class="wide-only">${row.added}</td><td class="wide-only">${row.source}</td>
             <td><a href="/suppression/remove?email=${encodeURIComponent(row.email)}">Remove</a></td></tr>`,
         )}</tbody></table>`}

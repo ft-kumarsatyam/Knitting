@@ -73,7 +73,16 @@ const GLYPH: Record<CheckResult, string> = { ok: '✓', warning: '!', blocked: '
 const WORD: Record<CheckResult, string> = { ok: 'OK', warning: 'Warning', blocked: 'Blocked', not_checked: 'Not checked' };
 const ORDER: Record<CheckResult, number> = { blocked: 0, warning: 1, ok: 2, not_checked: 3 };
 
-const bodyWithMarkers = (text: string): SafeHtml =>
+const linkDomain = (link: string): string => {
+  try {
+    return new URL(link).hostname;
+  } catch {
+    return '';
+  }
+};
+
+// Hidden characters shown as visible markers so bidi controls cannot reorder the text on screen (DESIGN_SPEC 1.3).
+export const bodyWithMarkers = (text: string): SafeHtml =>
   html`${splitHidden(text).map((part) => (part.hidden ? html`<span class="marker">${part.text}</span>` : part.text))}`;
 
 const checksBlock = (checks: Check[], checkedAt: string): SafeHtml => {
@@ -85,7 +94,7 @@ const checksBlock = (checks: Check[], checkedAt: string): SafeHtml => {
     .filter(Boolean)
     .join(' · ');
 
-  return html`<section aria-labelledby="checks-h">
+  return html`<section class="checks-block" aria-labelledby="checks-h">
     <div class="title-row"><h2 id="checks-h">Checks</h2><span class="small secondary">${summary}</span></div>
     <ul class="checks">
       ${sorted.map(
@@ -100,7 +109,7 @@ const checksBlock = (checks: Check[], checkedAt: string): SafeHtml => {
   </section>`;
 };
 
-const limitsBlock = (l: Limits): SafeHtml => html`<section aria-labelledby="limits-h">
+const limitsBlock = (l: Limits): SafeHtml => html`<section class="limits-block" aria-labelledby="limits-h">
   <h2 id="limits-h">Limits</h2>
   ${l.left === 0
     ? html`<p>Limit reached: 400 of 400 used. Sending resumes on ${l.nextMonth}.</p>`
@@ -142,14 +151,14 @@ const step2Block = (m: ReviewModel): SafeHtml => {
     case 'hidden':
       return html``;
     case 'unknown':
-      return html`<div class="step"><span class="label">Step 2 · Send</span><p>Result unknown. See the steps above.</p></div>`;
+      return html`<div class="step step-send"><span class="label">Step 2 · Send</span><p>Result unknown. See the steps above.</p></div>`;
     case 'approve_first':
-      return html`<div class="step"><span class="label">Step 2 · Send</span>
+      return html`<div class="step step-send"><span class="label">Step 2 · Send</span>
         <button class="button" type="button" disabled>Send approved email</button><p class="small tertiary">Approve first.</p></div>`;
     case 'text':
-      return html`<div class="step"><span class="label">Step 2 · Send</span><p>${s.text}</p>${s.reload ? html`<a href="/messages/${m.id}">Check again</a>` : ''}</div>`;
+      return html`<div class="step step-send"><span class="label">Step 2 · Send</span><p>${s.text}</p>${s.reload ? html`<a href="/messages/${m.id}">Check again</a>` : ''}</div>`;
     case 'send':
-      return html`<div class="step"><span class="label">Step 2 · Send</span>
+      return html`<div class="step step-send"><span class="label">Step 2 · Send</span>
         <p class="small secondary">Sends once, after a last check.</p>
         ${s.enabled
           ? html`<a class="button accent" href="/messages/${m.id}/send">Send approved email</a>`
@@ -172,7 +181,7 @@ export const reviewPage = (m: ReviewModel): string => {
       banners[index] = {
         ...banners[index]!,
         extra: html`<details><summary>Show the version you approved</summary>
-          <p><strong>${m.approvedVersion.subject}</strong></p><pre class="body">${m.approvedVersion.body}</pre></details>`,
+          <p><strong>${bodyWithMarkers(m.approvedVersion.subject)}</strong></p><pre class="body">${bodyWithMarkers(m.approvedVersion.body)}</pre></details>`,
       };
     }
   }
@@ -184,21 +193,21 @@ export const reviewPage = (m: ReviewModel): string => {
   </div>
   <div class="columns">
     <section class="card" id="email" aria-label="Email">
-      <dl class="kv">
+      <dl class="kv message-head">
         <dt>From</dt><dd>${m.from}</dd>
-        <dt>To</dt><dd>${m.to} <span class="tag ${m.verification === 'VALID' ? 'green' : 'orange'}"><span aria-hidden="true">${verification.glyph}</span> ${verification.word}</span>
+        <dt>To</dt><dd>${m.to} <span class="tag ${verification.color}"><span aria-hidden="true">${verification.glyph}</span> ${verification.word}</span>
           <div class="small tertiary">${m.verificationNote}</div></dd>
-        <dt>Subject</dt><dd>${m.subject === '' ? html`<span class="tertiary">No subject</span>` : m.subject}</dd>
+        <dt>Subject</dt><dd>${m.subject === '' ? html`<span class="tertiary">No subject</span>` : bodyWithMarkers(m.subject)}</dd>
       </dl>
       <pre class="body">${bodyWithMarkers(m.body)}</pre>
       ${m.links.length
-        ? html`<h3 class="small">Links in this message (${m.links.length})</h3>
-          <ul class="small">${m.links.map((link) => html`<li><code>${link}</code></li>`)}</ul>`
+        ? html`<h3 class="label-heading">Links in this message (${m.links.length})</h3>
+          <ul class="links">${m.links.map((link) => html`<li><span class="secondary">${linkDomain(link)}</span> <code>${link}</code></li>`)}</ul>`
         : ''}
-      <p class="small tertiary">${m.words} words · <a href="${m.editUrl}" target="_blank" rel="noopener noreferrer">Edit in Knitting ↗</a></p>
+      <p class="small tertiary card-footer">${m.words} words · <a href="${m.editUrl}" target="_blank" rel="noopener noreferrer">Edit in Knitting ↗</a></p>
     </section>
     <aside class="card decision" aria-label="Decision">
-      <div class="step"><span class="label">Step 1 · Approve</span>
+      <div class="step step-approve"><span class="label">Step 1 · Approve</span>
         <p>${m.step1.text}</p>
         ${m.step1.approve
           ? html`<form method="post" action="/messages/${m.id}/approve">${hiddenCsrf(m.shell.csrf)}
@@ -212,7 +221,7 @@ export const reviewPage = (m: ReviewModel): string => {
       ${checksBlock(m.checks, m.checkedAt)}
       ${limitsBlock(m.limits)}
       ${m.more.reject || m.more.cancel || m.more.reply || m.more.bounce
-        ? html`<details><summary>More actions</summary>
+        ? html`<details class="more"><summary>More actions</summary>
           ${m.more.reject
             ? html`<form method="post" action="/messages/${m.id}/reject">${hiddenCsrf(m.shell.csrf)}
                 <input type="hidden" name="contentHash" value="${m.contentHash}">
@@ -230,9 +239,9 @@ export const reviewPage = (m: ReviewModel): string => {
     </aside>
   </div>
   <section><h2>Evidence and facts used</h2>
-    <h3 class="small">Facts from your profile</h3>
+    <h3 class="label-heading">Facts from your profile</h3>
     <p>${m.factsUsed ? html`<span class="prewrap">${m.factsUsed}</span>` : html`<span class="tertiary">No profile facts recorded. This draft was written by hand.</span>`}</p>
-    <h3 class="small">Evidence</h3>
+    <h3 class="label-heading">Evidence</h3>
     <p>${m.evidence ? html`<span class="prewrap">${m.evidence}</span>` : html`<span class="tertiary">No evidence attached. Check the email makes no claim you cannot back up.</span>`}</p>
   </section>
   <section><h2>History</h2>
