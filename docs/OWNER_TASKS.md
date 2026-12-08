@@ -47,6 +47,11 @@ In order: urgent, before real use, before going live, optional cleanup. Agents a
   - Every draft Claude writes says it is AI-written and lists what to check. The checks only know common phrasings and miss things (for example a skill level, an acquaintance or an unusual wording), so read every sentence against your facts and the sources.
   - A fact you remove while drafting stays out of every redraft of that draft. To use it there again, delete the draft and make a new one.
   - No real key has been used yet. Treat the first research and the first draft as a test: open the company, then the Knitting tab, and read the result against its sources before using it.
+- [ ] Once a new app version is installed, try the new AI helpers with your key, one at a time, and judge each result yourself (only stand-in answers were used to build them):
+  - "Check facts" on a draft: read every sentence yourself too. No result means a draft is proven true.
+  - "Morning shortlist" in the sidebar: run it by hand first. It prepares 3 by default ("Shortlist size", at most 10). The unattended morning run is off; set "Shortlist schedule" to `on` only if you want it to spend without you pressing anything.
+  - "Reply helper" on a sent email: you record the outcome yourself and copy the answer into Gmail.
+  - "Follow-ups" in the sidebar and "Interview prep" on a company. Look for a reply in Gmail before following up, because Knitting does not read your mail.
 
 ### 2d. Real email
 - [ ] Confirm the Workspace plan and mailbox, then DNS: see `DOMAIN_AND_WORKSPACE_READINESS.md`.

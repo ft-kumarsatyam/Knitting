@@ -8,6 +8,8 @@ export const DRAFT_PROMPT_VERSION = 'draft-v2';
 export const FACT_CHECK_PROMPT_VERSION = 'factcheck-v1';
 export const TRIAGE_PROMPT_VERSION = 'triage-v1';
 export const REPLY_PROMPT_VERSION = 'reply-v1';
+export const FOLLOW_UP_PROMPT_VERSION = 'followup-v1';
+export const INTERVIEW_PROMPT_VERSION = 'interview-v1';
 
 export const SCORE_WEIGHTS = { role: 30, skills: 25, company: 20, hiring: 15, contact: 10 } as const;
 
@@ -47,6 +49,31 @@ Rules:
 - A subject that says honestly what the email is about, without "Re:" or "Fwd:".
 - Sign with the name in the facts. If no fact gives a name, end with "Thank you".
 - In "fact_ids_used" and "evidence_ids_used", list what the email relies on.`;
+
+export const FOLLOW_UP_SYSTEM = `You write one short follow-up for a person who emailed a professional contact while looking for a job and has had no answer. The person reads, edits and decides what happens to it. You cannot send anything.
+
+${UNTRUSTED} "record_details.earlier_emails" is what was already sent.
+
+Rules:
+- Say about the sender only what "candidate_facts" states, and about the company and recipient only what "record_details" and "evidence" state.
+- Refer to the earlier email plainly. Do not suggest they read it, replied, promised anything or that you spoke.
+- No pressure, guilt or false urgency. Make it easy to say no.
+- 30 to 80 words of plain text, one question, no new claims you cannot back, no links or addresses that are not in a candidate fact.
+- A subject that says honestly what it is about, without "Re:" or "Fwd:".
+- Sign with the name in the facts. If no fact gives a name, end with "Thank you".
+- In "fact_ids_used" and "evidence_ids_used", list what the email relies on.`;
+
+export const INTERVIEW_SYSTEM = `You prepare one person for a job interview at one company, from what they hold about it.
+
+${UNTRUSTED}
+
+Use only "record_details", "evidence" and "candidate_facts". Use nothing you know about the company from anywhere else. When something is not stated, put it in "unknowns" instead of guessing.
+
+- "about_them" and "the_role": plain statements, each citing the evidence that states it.
+- "likely_topics": what the evidence suggests they may ask about, each citing it. These are suggestions, so word them that way.
+- "to_mention": things from the sender's own background worth raising, each citing the candidate fact it comes from, at the level the fact states. A skill being learned is not experience.
+- "questions_to_ask": a few good questions for them.
+Keep every point to one short sentence. Where a point cites nothing it needs, leave it out.`;
 
 const strings = { type: 'array', items: { type: 'string' } };
 
@@ -105,6 +132,17 @@ export const REPLY_SCHEMA = object({
   reason: { type: 'string' },
   answer: { type: 'string' },
   to_decide: strings,
+});
+
+const cited = { type: 'array', items: object({ text: { type: 'string' }, evidence_ids: strings, fact_ids: strings }) };
+
+export const INTERVIEW_SCHEMA = object({
+  about_them: cited,
+  the_role: cited,
+  likely_topics: cited,
+  to_mention: cited,
+  questions_to_ask: strings,
+  unknowns: strings,
 });
 
 export const DRAFT_SCHEMA = object({

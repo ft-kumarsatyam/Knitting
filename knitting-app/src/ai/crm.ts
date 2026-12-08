@@ -29,8 +29,8 @@ export const AI_WRITES: Record<string, readonly string[]> = {
   updateShortlistRun: SHORTLIST,
   updateOutreachMessage: DRAFT_TEXT,
   createCompanyResearch: [...RESEARCH, 'companyId'],
-  // The only change to a saved research record is the owner's own score.
-  updateCompanyResearch: ['overrideScore', 'overrideReason', 'overriddenAt', 'overrideHistory'],
+  // The only changes to a saved research record are the owner's own score and the interview briefing.
+  updateCompanyResearch: ['overrideScore', 'overrideReason', 'overriddenAt', 'overrideHistory', 'interviewBriefing', 'briefedAt'],
   createAiUsage: USAGE,
   updateAiUsage: USAGE,
 };

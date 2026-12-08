@@ -6,6 +6,8 @@ import { AI_MODEL } from 'src/ai/cost';
 import { guardAiClient, readAll } from 'src/ai/crm';
 import { createDraft, prepareDraft, saveDraft } from 'src/ai/draft';
 import { checkFacts } from 'src/ai/fact-check';
+import { draftFollowUp, quietThreads } from 'src/ai/followup';
+import { briefInterview } from 'src/ai/interview';
 import { redactKeys } from 'src/ai/redact';
 import { assessReply } from 'src/ai/reply';
 import { overrideScore, runResearch } from 'src/ai/research';
@@ -100,6 +102,12 @@ const handle = async (request: AiRouteRequest, dependencies: AiDependencies): Pr
       return checkFacts(context, request);
     case 'assessReply':
       return assessReply(context, request);
+    case 'quietThreads':
+      return quietThreads(client, dependencies.now());
+    case 'followUp':
+      return draftFollowUp(context, request);
+    case 'interviewBrief':
+      return briefInterview(context, request);
     case 'shortlistStatus':
       return { ...readShortlistSettings(dependencies.settings), run: await latestRun(context) };
     case 'shortlistStart':

@@ -4,7 +4,7 @@ import { createHash } from 'node:crypto';
 
 import { readAll, readOne } from 'src/ai/crm';
 import { checkDraft } from 'src/ai/draft-checks';
-import { describeEvidence, line, loadEvidence, readsAsInstructions, suspectDetails } from 'src/ai/evidence';
+import { block, describeEvidence, line, loadEvidence, readsAsInstructions, suspectDetails } from 'src/ai/evidence';
 import { type Fact, loadCandidateFacts } from 'src/ai/facts';
 import {
   buildUserMessage,
@@ -231,9 +231,13 @@ const strings = (value: unknown): string[] =>
 
 export type DraftResult = { draftId: string; warnings: string[]; costUsd: number };
 
+// A follow-up is a draft with its own instructions. Only followup.ts passes this: never a request.
+export type DraftVariant = { system: string; promptVersion: string; purpose: string; earlierId: string; earlierBody: string };
+
 export const createDraft = async (
   context: AiContext,
   input: DraftInput & { excludedFactIds?: string[] },
+  variant?: DraftVariant,
 ): Promise<DraftResult> => {
   requireAi(context);
 
@@ -264,6 +268,7 @@ export const createDraft = async (
       subject: line(message.subject),
       status: message.senderStatus,
       sent_at: message.sentAt ?? undefined,
+      ...(variant && variant.earlierId === message.id ? { body: block(variant.earlierBody) } : {}),
     }));
   const user = buildUserMessage(
     facts,
@@ -274,15 +279,15 @@ export const createDraft = async (
       recipient_first_name: supplied.person?.firstName,
       earlier_emails: earlier,
     },
-    supplied.job ? 'ask about the job in the evidence' : 'speculative: no particular job',
+    variant?.purpose ?? (supplied.job ? 'ask about the job in the evidence' : 'speculative: no particular job'),
   );
   const { result, model, costUsd } = await runTask(
     context,
     {
       type: 'DRAFT',
       name: cleanLine(`Draft: ${supplied.person?.name || supplied.company?.name || 'contact'}`),
-      promptVersion: DRAFT_PROMPT_VERSION,
-      request: { system: DRAFT_SYSTEM, user, schema: DRAFT_SCHEMA, maxTokens: MAX_TOKENS },
+      promptVersion: variant?.promptVersion ?? DRAFT_PROMPT_VERSION,
+      request: { system: variant?.system ?? DRAFT_SYSTEM, user, schema: DRAFT_SCHEMA, maxTokens: MAX_TOKENS },
     },
     (data: any) => {
       if (typeof data?.subject !== 'string' || typeof data?.body !== 'string') {
@@ -307,6 +312,7 @@ export const createDraft = async (
     evidence: supplied.evidence,
     unapprovedSkills: candidate.skillNames.filter((skill) => !kept.has(skill.factId)).map((skill) => skill.name),
     companyDomain: supplied.company?.domain,
+    earlierContact: Boolean(variant),
   });
 
   if (checks.blockers.length > 0) throw new Error(`The draft was not saved: ${checks.blockers.join('; ')}.`);
@@ -344,7 +350,7 @@ export const createDraft = async (
       .filter(Boolean)
       .join('\n'),
     model,
-    promptVersion: DRAFT_PROMPT_VERSION,
+    promptVersion: variant?.promptVersion ?? DRAFT_PROMPT_VERSION,
   };
 
   if (!target.draft) {

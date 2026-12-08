@@ -7,6 +7,7 @@ import { fetchEditorDraft, fetchResearch } from 'src/components/ai-screens';
 import { fetchAnalytics } from 'src/components/analytics-model';
 import { fetchRuns } from 'src/components/discover-model';
 import { fetchFactCheckDraft } from 'src/components/fact-check-view';
+import { fetchBriefing } from 'src/components/interview-model';
 import { fetchDraftOutcome, fetchEntryOutcome } from 'src/components/outcome-model';
 import { fetchOverviewExtras } from 'src/components/overview-extras';
 import { fetchDraft } from 'src/components/review-and-send';
@@ -25,6 +26,8 @@ const READS: Record<string, (client: any) => Promise<unknown>> = {
   'draft-editor.front-component.tsx': (client) => fetchEditorDraft(client, 'draft-id'),
   'fact-check.front-component.tsx': (client) => fetchFactCheckDraft(client, 'draft-id'),
   'reply-helper.front-component.tsx': (client) => fetchFactCheckDraft(client, 'draft-id'),
+  'interview-prep.front-component.tsx': (client) => fetchBriefing(client, 'company-id'),
+  'follow-ups.front-component.tsx': async () => undefined,
   // Reads everything through the AI route; src/ai/__tests__/shortlist.test.ts checks what it writes.
   'shortlist.front-component.tsx': async () => undefined,
   'discover.front-component.tsx': (client) => fetchRuns(client),
@@ -32,7 +35,7 @@ const READS: Record<string, (client: any) => Promise<unknown>> = {
   'review-and-send.front-component.tsx': (client) => fetchDraft(client, 'draft-id'),
 };
 
-const ROUTE_ONLY = ['shortlist.front-component.tsx'];
+const ROUTE_ONLY = ['shortlist.front-component.tsx', 'follow-ups.front-component.tsx'];
 
 const OBJECT_BY_QUERY_NAME: Record<string, string> = {
   aiUsages: OBJECT_IDS.aiUsage,

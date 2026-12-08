@@ -70,5 +70,7 @@ export default defineObject({
     text(ID.overrideReason, 'overrideReason', 'Why you changed it'),
     { universalIdentifier: ID.overriddenAt, name: 'overriddenAt', type: FieldType.DATE_TIME, label: 'Changed', isUIEditable: false },
     text(ID.overrideHistory, 'overrideHistory', 'Score changes', 10),
+    text('0c0b2a0e-6a8d-4f57-9a43-5d2f1e7b9c20', 'interviewBriefing', 'Interview briefing', 20),
+    { universalIdentifier: '0c0b2a0e-6a8d-4f57-9a43-5d2f1e7b9c21', name: 'briefedAt', type: FieldType.DATE_TIME, label: 'Briefing made', isUIEditable: false },
   ],
 });
