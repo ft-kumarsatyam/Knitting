@@ -1,7 +1,7 @@
 import { aiCheckNotice } from '../ai-check.ts';
 import { verificationWord } from '../format.ts';
 import { html, verbatim, type SafeHtml } from '../html.ts';
-import { hiddenCsrf, page, type Shell } from './layout.ts';
+import { guardedSubmit, hiddenCsrf, page, type Shell, type Tone } from './layout.ts';
 import { bodyWithMarkers } from './review.ts';
 
 export type SendConfirmModel = {
@@ -54,7 +54,7 @@ export const sendConfirmPage = (m: SendConfirmModel): string => {
           <input type="hidden" name="approvalId" value="${m.approvalId}">
           <input type="hidden" name="contentHash" value="${m.contentHash}">
           <input type="hidden" name="idempotencyKey" value="${m.idempotencyKey}">
-          <div class="actions"><button class="button accent" type="submit">Send now</button>
+          <div class="actions">${guardedSubmit(m.shell, 'Send now', 'accent')}
           <a class="button" href="/messages/${m.id}">Back to review</a></div>
         </form>`}`,
   );
@@ -68,7 +68,7 @@ export type ConfirmModel = {
   action: string;
   hidden: Record<string, string>;
   submitLabel: string;
-  submitTone: 'accent' | 'danger' | 'outline';
+  submitTone: Tone;
   backHref: string;
   backLabel: string;
   backFirst?: boolean;
@@ -77,7 +77,7 @@ export type ConfirmModel = {
 
 export const confirmPage = (m: ConfirmModel): string => {
   const back = html`<a class="button" href="${m.backHref}">${m.backLabel}</a>`;
-  const submit = html`<button class="button ${m.submitTone === 'outline' ? '' : m.submitTone}" type="submit">${m.submitLabel}</button>`;
+  const submit = guardedSubmit(m.shell, m.submitLabel, m.submitTone);
 
   return page(
     m.shell,

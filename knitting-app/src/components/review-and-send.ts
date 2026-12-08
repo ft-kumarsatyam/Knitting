@@ -41,6 +41,7 @@ export const REVIEW_AND_SEND_TEXT = {
   invalidSenderUrl: (value: string) =>
     `The sender address “${value}” is not a web address. Fix SENDER_URL in the Knitting app settings.`,
   footnote: 'Approving and sending happen only in the sender. Editing fields here never sends email.',
+  inKnitting: 'You can also review it without leaving Knitting: open Approvals in the sidebar.',
 };
 
 const isBlank = (value: string | null) => (value ?? '').trim() === '';

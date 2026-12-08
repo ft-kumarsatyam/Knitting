@@ -170,6 +170,7 @@ describe('Review and send screen', () => {
     expect(html).toContain('rel="noopener noreferrer"');
     expect(html).toContain('aria-label="Review in the sender (opens in a new tab)"');
     expect(html).toContain(REVIEW_AND_SEND_TEXT.footnote);
+    expect(html).toContain(REVIEW_AND_SEND_TEXT.inKnitting);
     expect(html).not.toContain('outline:none');
   });
 

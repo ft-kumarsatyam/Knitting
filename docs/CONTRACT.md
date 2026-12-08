@@ -69,5 +69,12 @@ Commit, then call Gmail once. No automatic retry. `unknown` keeps its reservatio
 ## 8. Approval page security
 Listens on 127.0.0.1 and is addressed as `http://127.0.0.1:3100`, never `localhost`: cookies are not separated by port, so on `localhost` the CRM would receive the session cookie. Daily pacing cannot be set above 20. Owner password stored with a slow salted hash, set from the command line. HttpOnly, SameSite=Strict session cookie; CSRF token and Origin check on every change; Host header allow-list; login rate limit. No API token can approve or send. Message text is shown escaped.
 
+Shown inside the CRM (`SINGLE_SCREEN_DESIGN.md`, sender with app 0.9.0):
+- The sender may be framed only by the one exact origin in `SENDER_FRAME_ANCESTOR` (no wildcard, list or path; `http` only on this machine), and only for a request the browser marks as a frame load (`Sec-Fetch-Dest: iframe`). Otherwise `frame-ancestors 'none'` and `X-Frame-Options: DENY`. Unset means never framed. The sign-in window is never framed.
+- The CRM's origin is never an allowed origin for posts. The sender is not served through the CRM's origin.
+- No password is typed inside a frame: a framed `/login` goes to a prompt, a framed sign-in post is refused. Sign-in happens in the sender's own top-level window, which hands a one-time token (2 minutes, single use, bound to the frame's pairing cookie) to the frame by `postMessage` to the sender's own origin.
+- The frame's session cookie is HttpOnly, Secure, `SameSite=None`, `Partitioned`, host-only, and counts only for requests with `Sec-Fetch-Site: same-origin` (the entry page excepted, which changes nothing and drops any next address when the CRM loads it).
+- Inside a frame, every change except "Stop all sending" and "Sign out" needs the uncovered-button mark from the sender's own script (IntersectionObserver v2, 0.8 seconds fully visible); the server refuses a framed change without it. Connecting Gmail is refused inside a frame. Top-level pages keep no scripts; framed pages and the sign-in window load only same-origin script files.
+
 ## 9. Tests that must exist
 Every row in section 5, including forbidden ones; every check in section 6; the one-slot race with at least 20 parallel requests; crash between commit and Gmail; month and day boundaries in Asia/Kolkata; CRM edit after approval; an opt-out or bounce recorded on a CRM pipeline entry (by the draft, the person, and an address variant) at approve, confirmation and send, and unreadable pipeline entries.

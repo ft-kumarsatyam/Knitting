@@ -62,6 +62,7 @@ const started = await prepareStart({
 const settings: AppSettings = {
   allowedHosts: config.allowedHosts,
   cookieSecure: config.cookieSecure,
+  frameAncestor: config.frameAncestor,
   crmPublicUrl: config.crmPublicUrl,
   fakeOutboxPath: config.gmail.mode === 'fake' ? config.gmail.outboxFile : '',
   ...(config.gmail.mode === 'google'
@@ -90,6 +91,7 @@ await app.listen({ host: config.host, port: config.port });
 logger.info('knitting-sender listening', {
   url: `http://${config.host}:${config.port}`,
   crm: crm.kind,
+  framedBy: config.frameAncestor ?? 'nobody (framing refused)',
   gmail: gmail.kind === 'fake' ? 'fake (test mode)' : 'google',
 });
 

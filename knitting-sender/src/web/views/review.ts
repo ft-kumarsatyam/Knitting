@@ -2,7 +2,7 @@ import type { MessageStatus } from '../../core/states.ts';
 import { aiCheckNotice } from '../ai-check.ts';
 import { STATUS_WORDS, verificationWord } from '../format.ts';
 import { html, marked, type SafeHtml } from '../html.ts';
-import { hiddenCsrf, page, statusTag, type Banner, type Shell } from './layout.ts';
+import { guardedSubmit, hiddenCsrf, page, statusTag, type Banner, type Shell } from './layout.ts';
 
 export type CheckResult = 'ok' | 'warning' | 'blocked' | 'not_checked';
 export type Check = { label: string; result: CheckResult; text: string; link?: { href: string; label: string } };
@@ -221,7 +221,9 @@ export const reviewPage = (m: ReviewModel): string => {
         ${m.step1.approve
           ? html`<form method="post" action="/messages/${m.id}/approve">${hiddenCsrf(m.shell.csrf)}
               <input type="hidden" name="contentHash" value="${m.contentHash}">
-              <button class="button accent" type="submit" ${m.step1.approveDisabledReason ? html`disabled` : ''}>Approve this version</button>
+              ${m.step1.approveDisabledReason
+                ? html`<button class="button accent" type="submit" disabled>Approve this version</button>`
+                : guardedSubmit(m.shell, 'Approve this version', 'accent')}
             </form>
             ${m.step1.approveDisabledReason ? html`<p class="small">${m.step1.approveDisabledReason}</p>` : ''}`
           : ''}
@@ -236,7 +238,7 @@ export const reviewPage = (m: ReviewModel): string => {
                 <input type="hidden" name="contentHash" value="${m.contentHash}">
                 <div class="field"><label for="reason">Reason (optional)</label>
                 <textarea id="reason" name="reason" rows="2" placeholder="Too generic; the job is closed"></textarea></div>
-                <button class="button" type="submit">Reject draft</button></form>`
+                ${guardedSubmit(m.shell, 'Reject draft', 'outline')}</form>`
             : ''}
           ${m.more.cancel ? html`<p><a class="button danger" href="/messages/${m.id}/cancel">Cancel message</a></p>` : ''}
           ${m.more.reply || m.more.bounce

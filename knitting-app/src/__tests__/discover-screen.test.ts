@@ -676,7 +676,7 @@ describe('Discover page, views and sidebar', () => {
       .sort((a, b) => a[1] - b[1])
       .map(([name]) => name);
 
-    expect(order).toEqual(['Overview', 'companies', 'people', 'jobOpening', 'Discover', 'Morning shortlist', 'Analytics', 'campaignContact', 'outreachCampaign', 'outreachMessage', 'Follow-ups', 'My profile']);
+    expect(order).toEqual(['Overview', 'Approvals', 'companies', 'people', 'jobOpening', 'Discover', 'Morning shortlist', 'Analytics', 'campaignContact', 'outreachCampaign', 'outreachMessage', 'Follow-ups', 'My profile']);
     expect(items.filter((item) => item.parentUniversalIdentifier).map(label).sort()).toEqual(
       ['candidateEducation', 'candidateExperience', 'candidateProfile', 'candidateProject', 'candidateSkill'].sort(),
     );

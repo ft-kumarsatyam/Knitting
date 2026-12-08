@@ -138,6 +138,7 @@ export const ReviewAndSendView = ({ model }: { model: ReviewAndSendModel }) => (
       </a>
     )}
 
+    {model.reviewUrl && <p style={small}>{REVIEW_AND_SEND_TEXT.inKnitting}</p>}
     <p style={small}>{REVIEW_AND_SEND_TEXT.footnote}</p>
   </section>
 );

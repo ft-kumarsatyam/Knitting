@@ -36,6 +36,8 @@ const READS: Record<string, (client: any) => Promise<unknown>> = {
 };
 
 const ROUTE_ONLY = ['shortlist.front-component.tsx', 'follow-ups.front-component.tsx'];
+// Components that read no records at all (only app settings).
+const NO_READS = ['approvals-header.front-component.tsx'];
 
 const OBJECT_BY_QUERY_NAME: Record<string, string> = {
   aiUsages: OBJECT_IDS.aiUsage,
@@ -82,7 +84,7 @@ describe('front component permissions', () => {
   it('covers every front component', () => {
     const files = readdirSync(fileURLToPath(new URL('../front-components', import.meta.url)));
 
-    expect(Object.keys(READS).sort()).toEqual(files.sort());
+    expect([...Object.keys(READS), ...NO_READS].sort()).toEqual(files.sort());
   });
 
   it.each(Object.entries(READS))('lets %s read what it asks for', async (_file, read) => {

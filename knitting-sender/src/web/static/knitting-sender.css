@@ -236,3 +236,24 @@ tr:hover td { background: var(--t-background-transparent-light); }
 }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
 .prewrap { white-space: pre-wrap; }
+
+/* Inside the CRM page (docs/SINGLE_SCREEN_DESIGN.md): the CRM shows its own sidebar, so no aubergine column here. */
+body.embedded { background: var(--t-background-primary); }
+body.embedded .main { min-height: 100vh; }
+.topnav { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 4px; min-height: 40px; padding: 4px 32px; border-bottom: 1px solid var(--t-border-color-light); background: var(--t-background-secondary); overflow-wrap: normal; }
+.topnav a { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 8px; border-radius: 8px; color: var(--t-font-color-secondary); text-decoration: none; white-space: nowrap; }
+.topnav a:hover { background: var(--t-background-transparent-light); }
+.topnav a[aria-current='page'] { background: var(--t-background-tertiary); color: var(--t-font-color-primary); font-weight: 500; }
+.topnav .badge { font-size: 11px; color: var(--t-font-color-tertiary); }
+.topnav-brand { font-family: var(--serif); font-weight: 600; margin-right: 8px; white-space: nowrap; }
+.topnav-brand .tertiary { font-family: var(--font); font-weight: 400; font-size: 12px; }
+.topnav-end { margin-left: auto; display: inline-flex; align-items: center; gap: 4px; }
+.topnav form { margin: 0; }
+.button.small-button { height: 28px; padding: 0 10px; border-radius: 8px; }
+.guard-note { margin: 6px 0 0; color: var(--t-font-color-tertiary); }
+.guard-note[data-state='ready'] [data-guard-text] { color: var(--t-font-color-secondary); }
+@media (max-width: 1023px) { .topnav { padding-left: 16px; padding-right: 16px; } }
+@media (max-width: 767px) { .topnav-brand .tertiary { display: none; } .topnav-end { margin-left: 0; } }
+/* A guarded button must stay fully opaque: the visibility check counts any opacity below 1 as covered.
+   While it waits, it reads as off through its colours and the note under it. */
+.button[data-guard][disabled] { opacity: 1; background: var(--t-background-tertiary); border-color: var(--t-border-color-medium); color: var(--t-font-color-tertiary); }

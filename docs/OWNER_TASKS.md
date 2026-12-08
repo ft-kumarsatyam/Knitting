@@ -30,12 +30,15 @@ In order: urgent, before real use, before going live, optional cleanup. Agents a
   - Limits of this role: it can read every field of people, contact methods and drafts, workspace member records and the CRM's AI chat thread lists; of pipeline entries it can read the name, the outcome, the person, the record dates and who created or changed them, and the ids of the linked company, job, campaign and drafts; it can write the four sender fields on any draft.
   - The "Review in the sender" and suppression links use the app setting `SENDER_URL` (http://127.0.0.1:3100 unless you change it).
 
+- [ ] Optional, to use the sender inside the CRM (Approvals in the sidebar, app 0.9.0): install app 0.9.0, then add `SENDER_FRAME_ANCESTOR=http://localhost:2020` to `knitting-sender/.env.local` and restart the sender. Rule from then on: **the sender only asks for its password in its own small window, whose address bar shows 127.0.0.1:3100. Never type it into a box on a Knitting page.** Safari has not been tried: there, changes open in the sender's own tab. The live checks to do first are in `SINGLE_SCREEN_DESIGN.md`. Without the setting nothing changes: the Approvals page says the sender did not load and links to its own tab.
+
 ### 2b. Decisions waiting for you
 - [ ] Company icons: the CRM asks twenty-icons.com for each company's icon (standard Twenty behaviour, seen in the test browser), so the website domains of your companies reach that service. Say if you want this switched off **before importing real companies**.
 - [ ] Before using the Entrackr, Inc42 or TechCrunch sources, check each publisher's reuse terms. Knitting keeps only the headline, link, date and up to 200 characters, but the terms have not been read.
 - [ ] No job board, feed or careers page has been contacted yet. Treat the first run of each source as a test: compare a few results with the page itself before importing.
 - [ ] The sender's Gmail sign-in asks for `openid email` besides `gmail.send`, only to check that the connected account is your sending address. It does not read mail. Say if you want it removed.
 - [ ] Sidebar names: the build kept Jobs, Outreach campaigns and Drafts. Say if you want Job openings, Campaigns and Messages instead.
+- [ ] Approvals inside the CRM (`SINGLE_SCREEN_DESIGN.md`): the remaining risk is that a compromised CRM page could show look-alike screens or a fake password box around the frame; it still cannot approve or send by itself. Decide whether that is acceptable, or keep using the sender in its own tab only (leave `SENDER_FRAME_ANCESTOR` unset).
 
 ### 2c. Real Claude (optional; everything else works without it)
 - [ ] Add your Claude API key.
