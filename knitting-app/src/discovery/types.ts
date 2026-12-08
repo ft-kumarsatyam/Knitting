@@ -1,5 +1,7 @@
 // Shared by the server side and by front components: types only, no imports from Node.
 
+export const MAX_SOURCES_PER_RUN = 20;
+
 export const FEED_KINDS = ['ENTRACKR', 'INC42', 'TECHCRUNCH'] as const;
 export const BOARD_KINDS = ['GREENHOUSE', 'LEVER', 'ASHBY'] as const;
 
@@ -103,6 +105,8 @@ export type ImportResult = {
   runId?: string;
   created: { companies: number; people: number; contactMethods: number; jobs: number };
   signalsAdded: number;
+  // Rows saved by their main record: new, or matching one already there. For the run's counts.
+  matched?: { new: number; duplicates: number };
   skipped: { key: string; reason: string }[];
   failed: { key: string; message: string }[];
 };

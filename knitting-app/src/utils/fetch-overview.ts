@@ -1,6 +1,9 @@
 import { type CoreApiClient } from 'twenty-client-sdk/core';
 
-export type OverviewItem = { label: string; count: number; objectNamePlural: string };
+// Filters in the URL form the CRM's list pages read: filter[field][OPERAND]=value.
+export type ListFilter = { filter: Record<string, Record<string, string | string[]>> };
+
+export type OverviewItem = { label: string; count: number; objectNamePlural: string; listFilter?: ListFilter };
 
 export type OverviewData = {
   attention: OverviewItem[];
@@ -21,18 +24,19 @@ export const PIPELINE_STAGES: [value: string, label: string][] = [
   ['SUPPRESSED', 'Suppressed'],
 ];
 
-type Query = [label: string, objectNamePlural: string, filter: object];
+// A row counts one select value, and opens the list filtered to the same value.
+type Query = [label: string, objectNamePlural: string, only?: [field: string, value: string]];
 
 const ATTENTION: Query[] = [
-  ['Drafts awaiting approval', 'campaignContacts', { stage: { eq: 'AWAITING_APPROVAL' } }],
-  ['Contacts awaiting verification', 'contactMethods', { verificationState: { eq: 'UNVERIFIED' } }],
-  ['Skills to confirm', 'candidateSkills', { level: { eq: 'NEEDS_CONFIRMATION' } }],
+  ['Drafts awaiting approval', 'campaignContacts', ['stage', 'AWAITING_APPROVAL']],
+  ['Contacts awaiting verification', 'contactMethods', ['verificationState', 'UNVERIFIED']],
+  ['Skills to confirm', 'candidateSkills', ['level', 'NEEDS_CONFIRMATION']],
 ];
 
 const RECORDS: Query[] = [
-  ['Companies', 'companies', {}],
-  ['Jobs saved', 'jobOpenings', {}],
-  ['Verified contacts', 'contactMethods', { verificationState: { eq: 'VALID' } }],
+  ['Companies', 'companies'],
+  ['Jobs saved', 'jobOpenings'],
+  ['Verified contacts', 'contactMethods', ['verificationState', 'VALID']],
 ];
 
 const count = async (client: CoreApiClient, plural: string, filter: object): Promise<number> => {
@@ -45,10 +49,11 @@ const count = async (client: CoreApiClient, plural: string, filter: object): Pro
 
 const countAll = (client: CoreApiClient, queries: Query[]): Promise<OverviewItem[]> =>
   Promise.all(
-    queries.map(async ([label, objectNamePlural, filter]) => ({
+    queries.map(async ([label, objectNamePlural, only]) => ({
       label,
       objectNamePlural,
-      count: await count(client, objectNamePlural, filter),
+      count: await count(client, objectNamePlural, only ? { [only[0]]: { eq: only[1] } } : {}),
+      ...(only ? { listFilter: { filter: { [only[0]]: { IS: [only[1]] } } } } : {}),
     })),
   );
 

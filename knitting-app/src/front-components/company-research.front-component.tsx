@@ -30,6 +30,8 @@ const CompanyResearch = () => {
   const [override, setOverride] = useState<OverrideForm>();
   const [contactMethodId, setContactMethodId] = useState('');
   const [picker, setPicker] = useState<Picker>();
+  // Which button gets focus back when what replaced it is closed.
+  const [returnTo, setReturnTo] = useState<'override' | 'facts'>();
   const [busy, setBusy] = useState<'research' | 'override' | 'prepare' | 'draft'>();
   const [problem, setProblem] = useState<{ at: 'research' | 'draft'; text: string }>();
   const [notice, setNotice] = useState<string>();
@@ -94,6 +96,7 @@ const CompanyResearch = () => {
     act('override', 'research', async () => {
       await api.overrideScore(data.research!.id, Number(override!.score.trim() || NaN), override!.reason);
       setOverride(undefined);
+      setReturnTo('override');
       await load();
     });
 
@@ -123,7 +126,11 @@ const CompanyResearch = () => {
           research={research}
           override={override}
           busy={Boolean(busy)}
-          onOverrideChange={setOverride}
+          returnFocus={returnTo === 'override'}
+          onOverrideChange={(form) => {
+            if (!form) setReturnTo('override');
+            setOverride(form);
+          }}
           onOverrideSave={() => void saveOverride()}
         />
         <ResearchFormView
@@ -160,7 +167,10 @@ const CompanyResearch = () => {
               setPicker({ ...picker, excluded });
             }}
             onConfirm={() => void makeDraft()}
-            onCancel={() => setPicker(undefined)}
+            onCancel={() => {
+              setReturnTo('facts');
+              setPicker(undefined);
+            }}
             onOpenDraft={(draftId) => void openDraft(draftId)}
           />
         ) : (
@@ -179,7 +189,7 @@ const CompanyResearch = () => {
               onChange={setContactMethodId}
             />
             <div>
-              <Button onClick={() => void prepare('')} disabled={!contactMethodId || Boolean(busy)}>
+              <Button takeFocus={returnTo === 'facts'} onClick={() => void prepare('')} disabled={!contactMethodId || Boolean(busy)}>
                 Choose facts
               </Button>
             </div>

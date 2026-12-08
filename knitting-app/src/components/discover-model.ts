@@ -137,9 +137,20 @@ const withRetry = (message: string, retryAfterAt: string | undefined, now: Date)
   return retry ? `${sentence(message.replace(/\s*Try again (later|shortly)\.?\s*$/i, '') || message)}${retry}` : sentence(message);
 };
 
+export const sourceKey = (source: SourceStatus) => source.recordId ?? `${source.kind}:${source.handle ?? ''}`;
+
+// A saved source is named "{kind} · {company}".
+export const savedCompany = (source?: SourceStatus): string | undefined => source?.name.split(' · ').slice(1).join(' · ') || undefined;
+
+// Sources that can run without typing anything else, so several can run together.
+export const runnableSources = (sources: SourceStatus[]) =>
+  sources.filter(
+    (source) => source.status !== 'Off' && (!needsHandle(source.kind) || Boolean(source.handle && (source.companyId || savedCompany(source)))),
+  );
+
 export const describeSource = (source: SourceStatus, now: Date): SourceRowModel => {
   const base = {
-    key: source.recordId ?? `${source.kind}:${source.handle ?? ''}`,
+    key: sourceKey(source),
     source,
     title: source.name,
     handle: source.handle,
@@ -229,7 +240,7 @@ export const newRunForm = (source?: SourceStatus): RunForm => ({
   kind: source?.kind ?? 'GREENHOUSE',
   saved: Boolean(source?.handle),
   handle: source?.handle ?? '',
-  companyName: '',
+  companyName: savedCompany(source) ?? '',
   companyId: source?.companyId,
   roles: '',
   india: false,
@@ -259,13 +270,62 @@ export const handlePlaceholder = (kind: SourceKind) =>
     CAREERS_PAGE: 'https://northwind.example/careers',
   })[kind as string] ?? '';
 
-export const buildRunRequest = (
-  form: RunForm,
-): { ok: true; sources: SourceRequest[]; criteria: RunCriteria } | { ok: false; errors: RunFormErrors } => {
+type RunRequest = { ok: true; sources: SourceRequest[]; criteria: RunCriteria } | { ok: false; errors: RunFormErrors };
+
+const limitError = (form: RunForm): string | undefined => {
+  const limit = Number(form.limit.trim());
+
+  return !Number.isInteger(limit) || limit < 1 || limit > MAX_RUN_LIMIT ? `Enter a whole number from 1 to ${MAX_RUN_LIMIT}.` : undefined;
+};
+
+// Role, place and arrangement filters only apply to jobs; funding feeds ignore them.
+const criteriaOf = (form: RunForm, jobs: boolean): RunCriteria => {
+  const criteria: RunCriteria = {
+    limit: Number(form.limit.trim()),
+    postedWithinDays: form.postedWithin === 'any' ? null : Number(form.postedWithin),
+  };
+
+  if (!jobs) return criteria;
+
+  const places = [...(form.india ? ['India'] : []), ...(form.worldwideRemote ? ['Worldwide remote'] : []), ...list(form.otherPlaces)];
+  const workArrangements = [
+    ...(form.remote ? (['REMOTE'] as const) : []),
+    ...(form.hybrid ? (['HYBRID'] as const) : []),
+    ...(form.onsite ? (['ONSITE'] as const) : []),
+  ];
+
+  if (list(form.roles).length > 0) criteria.roles = list(form.roles);
+  if (places.length > 0) criteria.places = places;
+  if (workArrangements.length > 0) criteria.workArrangements = workArrangements;
+
+  return criteria;
+};
+
+export const buildSeveralRequest = (form: RunForm, sources: SourceStatus[]): RunRequest => {
+  const limit = limitError(form);
+
+  if (limit) return { ok: false, errors: { limit } };
+
+  const requests = sources.map((source): SourceRequest => {
+    if (!needsHandle(source.kind)) return { kind: source.kind };
+
+    const companyName = savedCompany(source);
+
+    return {
+      kind: source.kind,
+      handle: source.handle,
+      ...(source.companyId ? { companyId: source.companyId } : {}),
+      ...(companyName ? { companyName } : {}),
+    };
+  });
+
+  return { ok: true, sources: requests, criteria: criteriaOf(form, sources.some((source) => needsHandle(source.kind))) };
+};
+
+export const buildRunRequest = (form: RunForm): RunRequest => {
   const errors: RunFormErrors = {};
   const handle = form.handle.trim();
   const companyName = form.companyName.trim();
-  const limit = Number(form.limit.trim());
 
   if (needsHandle(form.kind) && !handle) {
     errors.handle = form.kind === 'CAREERS_PAGE' ? 'Enter the careers page link.' : 'Enter the board name or the board link.';
@@ -275,9 +335,9 @@ export const buildRunRequest = (
     errors.companyName = 'Enter the company this source belongs to.';
   }
 
-  if (!Number.isInteger(limit) || limit < 1 || limit > MAX_RUN_LIMIT) {
-    errors.limit = `Enter a whole number from 1 to ${MAX_RUN_LIMIT}.`;
-  }
+  const limit = limitError(form);
+
+  if (limit) errors.limit = limit;
 
   if (Object.keys(errors).length > 0) return { ok: false, errors };
 
@@ -289,23 +349,7 @@ export const buildRunRequest = (
     if (companyName) source.companyName = companyName;
   }
 
-  const criteria: RunCriteria = { limit, postedWithinDays: form.postedWithin === 'any' ? null : Number(form.postedWithin) };
-
-  // Role, place and arrangement filters only apply to jobs; funding feeds ignore them.
-  if (needsHandle(form.kind)) {
-    const places = [...(form.india ? ['India'] : []), ...(form.worldwideRemote ? ['Worldwide remote'] : []), ...list(form.otherPlaces)];
-    const workArrangements = [
-      ...(form.remote ? (['REMOTE'] as const) : []),
-      ...(form.hybrid ? (['HYBRID'] as const) : []),
-      ...(form.onsite ? (['ONSITE'] as const) : []),
-    ];
-
-    if (list(form.roles).length > 0) criteria.roles = list(form.roles);
-    if (places.length > 0) criteria.places = places;
-    if (workArrangements.length > 0) criteria.workArrangements = workArrangements;
-  }
-
-  return { ok: true, sources: [source], criteria };
+  return { ok: true, sources: [source], criteria: criteriaOf(form, needsHandle(form.kind)) };
 };
 
 // ---- Run results
@@ -384,7 +428,8 @@ export const summaryLine = (summary: PreviewSummary): string =>
     .filter(Boolean)
     .join(' · ');
 
-export const importButtonLabel = (count: number) => `Import ${plural(count, 'record')}`;
+// Rows, not records: one row can add a company, a person, an address and a job.
+export const importButtonLabel = (count: number) => `Import ${plural(count, 'row')}`;
 
 // ---- Import result
 

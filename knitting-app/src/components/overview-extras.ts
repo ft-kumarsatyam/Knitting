@@ -4,6 +4,8 @@ import { fetchRuns, type RunRecord } from 'src/components/discover-model';
 
 export type OverviewExtras = {
   newJobs: number;
+  // The start of "new", so the list can be filtered to the same jobs.
+  newJobsSince: string;
   failedSources: number;
   recentRuns: RunRecord[];
 };
@@ -27,5 +29,5 @@ export const fetchOverviewExtras = async (client: QueryClient, now: Date): Promi
     fetchRuns(client, undefined, RECENT_RUNS),
   ]);
 
-  return { newJobs, failedSources, recentRuns: runs.runs };
+  return { newJobs, newJobsSince: since, failedSources, recentRuns: runs.runs };
 };

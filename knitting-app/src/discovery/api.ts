@@ -22,6 +22,7 @@ import {
 export { SOURCE_CATALOG } from 'src/discovery/catalog';
 export { MAX_CSV_CHARACTERS, readCsv, suggestMapping } from 'src/discovery/csv';
 export type * from 'src/discovery/types';
+export { MAX_SOURCES_PER_RUN } from 'src/discovery/types';
 export type { VerifyResult } from 'src/contacts/verification';
 
 export const DISCOVERY_ROUTE_PATH = '/knitting/discovery';

@@ -40,6 +40,7 @@ import peopleDiscovered from 'src/views/people-discovered.view';
 const NOW = new Date('2026-12-08T09:00:00.000Z');
 const render = (element: Parameters<typeof renderToStaticMarkup>[0]) => renderToStaticMarkup(element);
 const noop = () => {};
+const SINCE = '2026-12-01T09:00:00.000Z';
 
 const catalog = (overrides: Partial<SourceStatus> = {}): SourceStatus => ({
   kind: 'GREENHOUSE',
@@ -359,7 +360,7 @@ describe('import preview', () => {
     expect(html).toContain('Needs a login: The board asks for a login.');
     expect(html).toContain('2 saved jobs still listed; 1 saved job no longer listed, marked Closed.');
     expect(html).toContain('1 of 4 selected');
-    expect(html).toContain('Import 1 record');
+    expect(html).toContain('Import 1 row');
     expect(html).toContain('Open match');
     expect(html).toContain('No company.');
     expect(html).toContain('rel="noopener noreferrer"');
@@ -387,7 +388,7 @@ describe('import preview', () => {
     );
 
     expect(html).toContain('Select at least one row to import.');
-    expect(html).toMatch(/<button[^>]*disabled=""[^>]*>Import 0 records<\/button>/);
+    expect(html).toMatch(/<button[^>]*disabled=""[^>]*>Import 0 rows<\/button>/);
     expect(html).toContain('Preview · Leads.csv');
     expect(html).toContain(DISCOVER_TEXT.previewNote);
   });
@@ -418,7 +419,7 @@ describe('import preview', () => {
     );
 
     expect(html).toContain('Nothing to preview: the run failed. The reason is above.');
-    expect(html).not.toMatch(/>Import \d+ record/);
+    expect(html).not.toMatch(/>Import \d+ row/);
   });
 
   it('describes the outcome of a failed source with its retry time', () => {
@@ -563,19 +564,24 @@ describe('overview additions', () => {
   const data = { attention: [], records: [{ label: 'Companies', count: 0, objectNamePlural: 'companies' }], stages: [{ label: 'Researching', count: 1 }] };
 
   it('adds new jobs and failed sources to the attention list only when there are some', () => {
-    expect(extraAttention({ newJobs: 3, failedSources: 0, recentRuns: [] })).toEqual([
-      { label: 'New jobs this week', count: 3, objectNamePlural: 'jobOpenings' },
+    expect(extraAttention({ newJobs: 3, failedSources: 0, newJobsSince: SINCE, recentRuns: [] })).toEqual([
+      {
+        label: 'New jobs this week',
+        count: 3,
+        objectNamePlural: 'jobOpenings',
+        listFilter: { filter: { firstSeenAt: { IS_AFTER: SINCE }, listingState: { IS: ['ACTIVE', 'UNKNOWN'] } } },
+      },
     ]);
   });
 
   it('shows the latest runs, their empty state and the pipeline note', () => {
-    const empty = render(createElement(OverviewView, { data, onOpen: noop, extras: { kind: 'ready', data: { newJobs: 0, failedSources: 2, recentRuns: [] } } }));
+    const empty = render(createElement(OverviewView, { data, onOpen: noop, extras: { kind: 'ready', data: { newJobs: 0, failedSources: 2, newJobsSince: SINCE, recentRuns: [] } } }));
 
     expect(empty).toContain('Sources whose last run failed');
     expect(empty).toContain('No discovery runs yet.');
     expect(empty).toContain('Moving a card never sends email.');
 
-    const filled = render(createElement(OverviewView, { data, onOpen: noop, extras: { kind: 'ready', data: { newJobs: 0, failedSources: 0, recentRuns: [run()] } } }));
+    const filled = render(createElement(OverviewView, { data, onOpen: noop, extras: { kind: 'ready', data: { newJobs: 0, failedSources: 0, newJobsSince: SINCE, recentRuns: [run()] } } }));
 
     expect(filled).toContain('Latest discovery runs');
     expect(filled).toContain('Partly done');

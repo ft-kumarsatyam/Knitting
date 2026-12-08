@@ -40,7 +40,8 @@ const strings = (value: unknown): string[] =>
 
 type Assessment = {
   summary: string;
-  recommendation: 'APPLY' | 'SPECULATIVE' | 'SKIP';
+  // Absent when nothing in the answer was backed by what was given.
+  recommendation?: 'APPLY' | 'SPECULATIVE' | 'SKIP';
   recommendationReason: string;
   points: Record<Dimension, number>;
   reasons: Record<Dimension, string>;
@@ -92,7 +93,7 @@ export const readAssessment = (data: any, facts: Fact[], evidence: Evidence[]): 
     });
 
   const choices: Record<string, Assessment['recommendation']> = { apply: 'APPLY', speculative: 'SPECULATIVE', skip: 'SKIP' };
-  let recommendation = choices[data.recommendation];
+  let recommendation: Assessment['recommendation'] = choices[data.recommendation];
 
   if (!recommendation) throw unreadable();
 
@@ -102,6 +103,11 @@ export const readAssessment = (data: any, facts: Fact[], evidence: Evidence[]): 
   if (recommendation === 'APPLY' && !evidence.some((item) => item.kind === 'job')) {
     recommendation = 'SPECULATIVE';
     recommendationReason = 'No open job is on record, so this is not an application.';
+  }
+
+  if (Object.values(reasons).every((reason) => reason === NO_EVIDENCE)) {
+    recommendation = undefined;
+    recommendationReason = 'Nothing in Claude’s answer was backed by the evidence.';
   }
 
   return {
@@ -172,7 +178,7 @@ export const runResearch = async (context: AiContext, input: ResearchInput): Pro
     name: cleanLine(`${subject.company.name} · ${now.slice(0, 10)}`),
     companyId: subject.company.id,
     summary: result.summary,
-    recommendation: result.recommendation,
+    ...(result.recommendation ? { recommendation: result.recommendation } : {}),
     score: dimensions.reduce((total, dimension) => total + result.points[dimension], 0),
     roleScore: result.points.role,
     skillsScore: result.points.skills,
@@ -180,7 +186,7 @@ export const runResearch = async (context: AiContext, input: ResearchInput): Pro
     hiringScore: result.points.hiring,
     contactScore: result.points.contact,
     explanation: [
-      `Recommendation: ${RECOMMENDATION_WORDS[result.recommendation]}. ${result.recommendationReason}`.trim(),
+      `Recommendation: ${result.recommendation ? RECOMMENDATION_WORDS[result.recommendation] : 'none'}. ${result.recommendationReason}`.trim(),
       ...dimensions.map(
         (dimension) =>
           `${DIMENSION_LABELS[dimension]} ${result.points[dimension]} of ${SCORE_WEIGHTS[dimension]}: ${result.reasons[dimension]}`,

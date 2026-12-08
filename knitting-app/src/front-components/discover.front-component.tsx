@@ -7,6 +7,7 @@ import { AppPath, enqueueSnackbar, navigate, openSidePanelPage, SidePanelPages }
 import {
   buildManualInput,
   buildRunRequest,
+  buildSeveralRequest,
   type CsvTable,
   defaultSelection,
   describeImport,
@@ -22,8 +23,11 @@ import {
   readCsvFile,
   type RunForm,
   type RunFormErrors,
+  runnableSources,
   type RunsPage,
+  savedCompany,
   SETUP_KINDS,
+  sourceKey,
 } from 'src/components/discover-model';
 import {
   CsvFileView,
@@ -53,7 +57,7 @@ type Step =
   | { kind: 'manual'; form: ManualForm; errors: ManualErrors; error?: string }
   | { kind: 'csv-file'; fileName?: string; text?: string; pasted: string; reading: boolean; error?: string }
   | { kind: 'csv-map'; fileName: string; text: string; table: CsvTable; mapping: CsvMapping; showProblems: boolean; error?: string }
-  | { kind: 'run-form'; source?: SourceStatus; setup: boolean; form: RunForm; errors: RunFormErrors; error?: string }
+  | { kind: 'run-form'; source?: SourceStatus; several?: SourceStatus[]; setup: boolean; form: RunForm; errors: RunFormErrors; error?: string }
   | {
       kind: 'preview';
       label: string;
@@ -73,8 +77,6 @@ const snackbar = (message: string, variant: 'success' | 'error') => {
   enqueueSnackbar({ message, variant }).catch(() => undefined);
 };
 
-const companyOf = (source?: SourceStatus) => source?.name.split(' · ')[1];
-
 const kindName = (kind: SourceStatus['kind'], sources: SourceStatus[]) =>
   sources.find((source) => source.kind === kind)?.name.split(' · ')[0] ??
   SETUP_KINDS.find((option) => option.value === kind)?.label ??
@@ -89,6 +91,8 @@ const Discover = () => {
   const [step, setStep] = useState<Step>({ kind: 'home' });
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<string>();
+  const [returned, setReturned] = useState(false);
+  const [chosen, setChosen] = useState<Set<string>>(new Set());
   const [now, setNow] = useState(() => new Date());
 
   const loadSources = useCallback(() => {
@@ -119,6 +123,7 @@ const Discover = () => {
   const knownSources = sources.kind === 'ready' ? sources.data : [];
 
   const goHome = (message?: string) => {
+    setReturned(true);
     setNotice(message);
     setStep({ kind: 'home' });
   };
@@ -140,14 +145,16 @@ const Discover = () => {
     setStep({ kind: 'preview', preview, selected: defaultSelection(preview.rows), shown: PREVIEW_PAGE_SIZE, ...extra });
 
   const startRun = (current: Extract<Step, { kind: 'run-form' }>) => {
-    const request = buildRunRequest(current.form);
+    const request = current.several ? buildSeveralRequest(current.form, current.several) : buildRunRequest(current.form);
 
     if (!request.ok) {
       setStep({ ...current, errors: request.errors, error: undefined });
       return;
     }
 
-    const label = current.source?.handle
+    const label = current.several
+      ? `${current.several.length} selected sources`
+      : current.source?.handle
       ? current.source.name
       : [kindName(current.form.kind, knownSources), current.form.companyName.trim()].filter(Boolean).join(' · ');
 
@@ -159,9 +166,9 @@ const Discover = () => {
         (result) =>
           showPreview(result.preview, {
             label,
-            limits: knownSources.find((source) => source.kind === current.form.kind)?.limits,
+            limits: current.several ? undefined : knownSources.find((source) => source.kind === current.form.kind)?.limits,
             run: { state: result.state, outcomes: result.sources, refreshed: result.refreshed, closed: result.closed },
-            companyName: current.form.companyName.trim() || companyOf(current.source),
+            companyName: current.several ? undefined : current.form.companyName.trim() || savedCompany(current.source),
             back: current,
           }),
         (reason) => setStep({ ...current, errors: {}, error: errorText(reason) }),
@@ -318,6 +325,7 @@ const Discover = () => {
           onChange={(header, field) => setStep({ ...step, mapping: { ...step.mapping, [header]: field } })}
           onPreview={() => previewCsv(step)}
           onBack={() => setStep({ kind: 'csv-file', fileName: step.fileName, text: step.text, pasted: '', reading: false })}
+          onHome={() => goHome()}
         />
       );
     }
@@ -325,9 +333,16 @@ const Discover = () => {
       return (
         <RunFormView
           form={step.form}
-          sourceName={step.source?.handle ? step.source.name : kindName(step.form.kind, knownSources)}
+          sourceName={
+            step.several
+              ? `${step.several.length} sources`
+              : step.source?.handle
+                ? step.source.name
+                : kindName(step.form.kind, knownSources)
+          }
           setup={step.setup}
-          savedCompany={companyOf(step.source)}
+          several={step.several}
+          savedCompany={savedCompany(step.source)}
           errors={step.errors}
           busy={busy}
           error={step.error}
@@ -360,6 +375,7 @@ const Discover = () => {
           onShowMore={() => setStep({ ...step, shown: step.shown + PREVIEW_PAGE_SIZE })}
           onImport={() => importSelected(step)}
           onBack={() => setStep(step.back)}
+          onHome={() => goHome()}
           onOpenRecord={(record) => openRecord(record.objectNameSingular, record.id)}
           onAddBoard={(kind, handle) =>
             setStep({
@@ -389,6 +405,20 @@ const Discover = () => {
           loadingMoreRuns={moreRuns.loading}
           moreRunsError={moreRuns.error}
           notice={notice}
+          takeFocus={returned}
+          chosen={chosen}
+          onChoose={(key, checked) => {
+            const next = new Set(chosen);
+
+            if (checked) next.add(key);
+            else next.delete(key);
+            setChosen(next);
+          }}
+          onRunChosen={() => {
+            const several = runnableSources(knownSources).filter((source) => chosen.has(sourceKey(source)));
+
+            if (several.length > 0) setStep({ kind: 'run-form', setup: false, several, form: newRunForm(), errors: {} });
+          }}
           onAddByHand={() => setStep({ kind: 'manual', form: EMPTY_MANUAL_FORM, errors: {} })}
           onImportCsv={() => setStep({ kind: 'csv-file', pasted: '', reading: false })}
           onAddSource={() => setStep({ kind: 'run-form', setup: true, form: newRunForm(), errors: {} })}

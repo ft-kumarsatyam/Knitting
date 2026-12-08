@@ -71,9 +71,13 @@ export const PeriodControl = ({ value, onChange }: { value: PeriodKey; onChange:
 
 type Cell = ReactNode;
 
-const cellStyle = { padding: '8px 12px 8px 4px', borderBottom: `1px solid ${color.line}`, verticalAlign: 'top' } as const;
+const LONG_WORD = /[^\s-]{16,}|\S{24,}/;
 
-// Settings-style table: first column primary, the rest secondary and right aligned. Scrolls inside its frame when narrow.
+const cellStyle = { padding: '8px 6px 8px 2px', borderBottom: `1px solid ${color.line}`, verticalAlign: 'top' } as const;
+
+// Settings-style table: first column primary, the rest secondary and right aligned. Cells wrap so it fits a narrow
+// screen between words. Only a name with a very long unbroken part (a file name) may break anywhere, because that also
+// lets its column shrink to a few letters. The frame still scrolls if that is not enough.
 export const DataTable = ({ label, columns, rows, empty }: { label: string; columns: string[]; rows: Cell[][]; empty?: string }) => (
   <div role="region" aria-label={label} tabIndex={0} style={{ overflowX: 'auto', maxWidth: '100%' }}>
     <table style={{ width: '100%', borderCollapse: 'collapse', fontVariantNumeric: 'tabular-nums' }}>
@@ -89,7 +93,7 @@ export const DataTable = ({ label, columns, rows, empty }: { label: string; colu
                 fontSize: 12,
                 fontWeight: 500,
                 color: color.tertiary,
-                whiteSpace: at === 0 ? 'normal' : 'nowrap',
+                overflowWrap: 'normal',
               }}
             >
               {column}
@@ -109,11 +113,11 @@ export const DataTable = ({ label, columns, rows, empty }: { label: string; colu
             <tr key={rowAt}>
               {row.map((cell, at) =>
                 at === 0 ? (
-                  <th key={at} scope="row" style={{ ...cellStyle, textAlign: 'left', fontWeight: 400, color: color.text, minWidth: 140 }}>
+                  <th key={at} scope="row" style={{ ...cellStyle, textAlign: 'left', fontWeight: 400, color: color.text, overflowWrap: typeof cell === 'string' && LONG_WORD.test(cell) ? 'anywhere' : 'break-word' }}>
                     {cell}
                   </th>
                 ) : (
-                  <td key={at} style={{ ...cellStyle, textAlign: 'right', color: color.secondary, whiteSpace: 'nowrap' }}>
+                  <td key={at} style={{ ...cellStyle, textAlign: 'right', color: color.secondary, overflowWrap: 'normal' }}>
                     {cell}
                   </td>
                 ),
