@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import { GoogleGmail, type CredentialStore } from '../../src/gmail/google-gmail.ts';
 import { buildAuthUrl, completeOAuth, GMAIL_SEND_SCOPE } from '../../src/gmail/google-oauth.ts';
+import { pdf } from '../helpers/pdf.ts';
 
 const email = {
   from: 'owner@example.test',
@@ -56,6 +57,21 @@ describe('Google Gmail adapter (gmail.send only, mocked)', () => {
     expect(new Headers(call.init.headers).get('authorization')).toBe('Bearer access-1');
     const raw = Buffer.from(JSON.parse(String(call.init.body)).raw, 'base64url').toString('utf8');
     expect(raw).toContain('To: person@example.test\r\n');
+  });
+
+  it('puts an attached PDF into the one raw message, still with one send call', async () => {
+    const { gmail, sends } = setup(() => json({ id: 'm1', threadId: 't1' }));
+    const bytes = pdf('', 'BT (resume) Tj ET');
+
+    expect(await gmail.send({ ...email, attachment: { filename: 'Resume.pdf', contentType: 'application/pdf', content: bytes } }, signal)).toMatchObject({
+      kind: 'accepted',
+    });
+    expect(sends()).toHaveLength(1);
+
+    const raw = Buffer.from(JSON.parse(String(sends()[0]!.init.body)).raw, 'base64url').toString('utf8');
+    expect(raw).toContain('Content-Type: multipart/mixed; boundary=');
+    expect(raw).toContain('Content-Disposition: attachment; filename="Resume.pdf"\r\n');
+    expect(raw).toContain(bytes.toString('base64').slice(0, 60));
   });
 
   it.each([

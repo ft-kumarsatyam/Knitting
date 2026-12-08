@@ -61,6 +61,8 @@ const review = (overrides: Partial<ReviewModel> = {}): string =>
     evidence: null,
     history: [],
     technical: [],
+    attachment: null,
+    attachmentForm: null,
     ...overrides,
   });
 
@@ -83,6 +85,7 @@ const confirm = (overrides: Partial<SendConfirmModel> = {}): string =>
     approvalId: 'approval',
     contentHash: 'hash',
     idempotencyKey: 'key',
+    attachment: null,
     ...overrides,
   });
 
@@ -109,11 +112,11 @@ describe('Approve shows what is approved right beside the button (M1)', () => {
     expect(form.indexOf('id="approve-to"')).toBeLessThan(form.indexOf('<button'));
   });
 
-  it('inside the frame, Approve depends on the recipient and subject being visible too', () => {
+  it('inside the frame, Approve depends on the recipient, subject and attachment being visible too', () => {
     const button = buttonOf(formOf(review({ shell: shell(true) }), '/messages/1/approve'));
 
     expect(button).toContain('data-guard');
-    expect(button).toContain('data-guard-needs="approve-to approve-subject"');
+    expect(button).toContain('data-guard-needs="approve-to approve-subject approve-attachment"');
     expect(button).toContain('disabled');
   });
 
@@ -140,10 +143,10 @@ describe('Send now shows what is sent right beside the button (M1)', () => {
     expect(form).toMatch(new RegExp(`id="send-subject"[^>]*>${SUBJECT}<`));
   });
 
-  it('inside the frame, Send now depends on the recipient and subject being visible too', () => {
+  it('inside the frame, Send now depends on the recipient, subject and attachment being visible too', () => {
     const button = buttonOf(formOf(confirm({ shell: shell(true) }), '/messages/1/send'));
 
-    expect(button).toContain('data-guard-needs="send-to send-subject"');
+    expect(button).toContain('data-guard-needs="send-to send-subject send-attachment"');
   });
 });
 
@@ -205,5 +208,56 @@ describe('Approve, Send now and Turn on carry the time the page was shown (M3)',
   it('long recipients and subjects wrap inside the button and summary instead of overflowing at 420px', () => {
     expect(CSS).toMatch(/\.button\.wrap \{[^}]*height: auto[^}]*overflow-wrap: anywhere/);
     expect(CSS).toMatch(/\.approve-what \{[^}]*overflow-wrap: anywhere/);
+  });
+});
+
+describe('the attachment is shown before approval and beside Approve and Send now', () => {
+  const file = { filename: 'Asha-Rao-Backend.pdf', sizeText: '184 KB (188416 bytes)', sha256: 'ab'.repeat(32), href: '/messages/1/attachment' };
+
+  it('the email card shows the exact filename, size, full SHA-256 and a link to open the PDF', () => {
+    const page = review({ attachment: file });
+
+    expect(page).toContain('Asha-Rao-Backend.pdf');
+    expect(page).toContain('184 KB (188416 bytes)');
+    expect(page).toContain('ab'.repeat(32));
+    expect(page).toMatch(/<a href="\/messages\/1\/attachment" target="_blank" rel="noopener">Open the PDF/);
+  });
+
+  it('inside the frame the PDF opens in the frame itself, where the frame session counts', () => {
+    expect(review({ attachment: file, shell: shell(true) })).toMatch(/<a href="\/messages\/1\/attachment">Open the PDF/);
+  });
+
+  it('the approve and send summaries name the file, or say None', () => {
+    expect(formOf(review({ attachment: file }), '/messages/1/approve')).toMatch(/id="approve-attachment"[^>]*>Asha-Rao-Backend\.pdf · 184 KB/);
+    expect(formOf(review(), '/messages/1/approve')).toMatch(/id="approve-attachment"[^>]*>None</);
+    expect(formOf(confirm({ attachment: file }), '/messages/1/send')).toMatch(/id="send-attachment"[^>]*>Asha-Rao-Backend\.pdf · 184 KB/);
+    expect(formOf(confirm(), '/messages/1/send')).toMatch(/id="send-attachment"[^>]*>None</);
+  });
+
+  it('the send confirmation lists the file with its SHA-256', () => {
+    const page = confirm({ attachment: file });
+
+    expect(page).toContain('ab'.repeat(32));
+  });
+
+  it('offers attach, replace and remove only while the file may change, and warns when that withdraws an approval', () => {
+    const add = review({ attachmentForm: { withdraws: false } });
+    expect(formOf(add, '/messages/1/attachment')).toContain('enctype="multipart/form-data"');
+    expect(formOf(add, '/messages/1/attachment')).toMatch(/<button[^>]*>Attach PDF<\/button>/);
+    expect(add).not.toContain('/messages/1/attachment/remove');
+
+    const replace = review({ attachment: file, attachmentForm: { withdraws: true } });
+    expect(formOf(replace, '/messages/1/attachment')).toMatch(/<button[^>]*>Replace PDF<\/button>/);
+    expect(formOf(replace, '/messages/1/attachment/remove')).toMatch(/<button[^>]*>Remove PDF<\/button>/);
+    expect(replace).toMatch(/withdraws your approval/);
+
+    expect(review({ attachment: file, attachmentForm: null })).not.toContain('action="/messages/1/attachment');
+  });
+
+  it('inside the frame the attach and remove buttons are guarded like every other change', () => {
+    const page = review({ attachment: file, attachmentForm: { withdraws: false }, shell: shell(true) });
+
+    expect(buttonOf(formOf(page, '/messages/1/attachment'))).toContain('data-guard');
+    expect(buttonOf(formOf(page, '/messages/1/attachment/remove'))).toContain('data-guard');
   });
 });

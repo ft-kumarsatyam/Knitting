@@ -1,6 +1,7 @@
 // Turns service data into view models. No rules are decided here: everything shown
 // as a check is repeated by SenderService.send.
 import { addressProblemShort, recordAddressProblemText } from '../core/address-proof.ts';
+import { fileSizeText } from '../core/attachment.ts';
 import type { Clock } from '../core/clock.ts';
 import { recipientOutcomeShort, recipientOutcomeText, type BlockingOutcome, type OutcomeMatch } from '../core/recipient-outcome.ts';
 import type {
@@ -28,7 +29,7 @@ import {
 } from '../web/format.ts';
 import type { Banner, Shell } from '../web/views/layout.ts';
 import type { QueueModel, QueueRow } from '../web/views/queue.ts';
-import type { Check, ReviewModel, Step2, UnknownInfo } from '../web/views/review.ts';
+import type { AttachmentView, Check, ReviewModel, Step2, UnknownInfo } from '../web/views/review.ts';
 
 export type CrmState = { reachable: true; readAt: Date } | { reachable: false; problem: 'unreachable' | 'missing' | 'invalid'; text: string } | null;
 
@@ -110,6 +111,8 @@ export const blockerText = (
       return 'Knitting could not be read, so the draft cannot be compared with your approval.';
     case 'content_changed':
       return 'the draft changed in Knitting after you approved it';
+    case 'attachment_mismatch':
+      return 'The stored attachment does not match the file you approved. Remove or replace it, then approve again.';
     case 'approval_changed':
       return 'the approval changed since this page loaded';
     case 'draft_missing':
@@ -132,13 +135,21 @@ const historyText = (event: HistoryEvent, testMode: boolean): string => {
     case 'message.refreshed':
       return `Draft updated from Knitting (version ${d.draftVersion})`;
     case 'message.approved':
-      return `Approved version ${d.draftVersion}`;
+      return d.attachment ? `Approved version ${d.draftVersion} with ${d.attachment.filename}` : `Approved version ${d.draftVersion}`;
     case 'approval.voided':
       return d.reason === 'contact_not_valid'
         ? `Approval withdrawn: ${addressProblemShort(d.problem)}`
         : d.reason === 'recipient_outcome'
           ? `Approval withdrawn: ${recipientOutcomeShort(d.outcome)}`
-          : 'Approval withdrawn: draft changed in Knitting';
+          : d.reason === 'attachment_changed'
+            ? 'Approval withdrawn: the attachment changed'
+            : 'Approval withdrawn: draft changed in Knitting';
+    case 'attachment.added':
+      return `Attached ${d.file?.filename} (${fileSizeText(d.file?.size ?? 0)}, SHA-256 ${String(d.file?.sha256 ?? '').slice(0, 12)}…)`;
+    case 'attachment.replaced':
+      return `Replaced ${d.previous?.filename} with ${d.file?.filename} (${fileSizeText(d.file?.size ?? 0)}, SHA-256 ${String(d.file?.sha256 ?? '').slice(0, 12)}…)`;
+    case 'attachment.removed':
+      return `Removed the attachment ${d.previous?.filename}`;
     case 'approval.voided_by_restore':
       return 'Approval withdrawn: restored from a backup';
     case 'message.rejected':
@@ -305,10 +316,22 @@ export const buildChecks = (ctx: PageContext, d: ReviewData): { checks: Check[];
       { suppression: d.suppression.reason },
     );
 
+  if (m.attachment) {
+    checks.push({
+      label: 'Attachment',
+      result: 'ok',
+      text: `${m.attachment.filename} · ${fileSizeText(m.attachment.size)} · stored in the sender; its SHA-256 is part of the approval and is checked again at Send`,
+    });
+  }
+
   if (m.status === 'approved' && d.crm?.reachable) {
     checks.push({ label: 'Content matches approval', result: 'ok', text: 'Approved version matches Knitting' });
   } else if (m.status === 'pending_approval' && d.lastVoided?.voidReason === 'content changed') {
-    checks.push({ label: 'Content matches approval', result: 'blocked', text: 'Changed in Knitting after you approved it. Approve again.' });
+    checks.push({
+      label: 'Content matches approval',
+      result: 'blocked',
+      text: lastVoidWasAttachment(d.history) ? 'The attachment changed after you approved it. Approve again.' : 'Changed in Knitting after you approved it. Approve again.',
+    });
   } else if (m.status === 'pending_approval') {
     checks.push({ label: 'Content matches approval', result: 'not_checked', text: 'Not approved yet' });
   }
@@ -353,6 +376,14 @@ export const buildChecks = (ctx: PageContext, d: ReviewData): { checks: Check[];
   return { checks, blockers, warnings };
 };
 
+/** The last withdrawal was the owner's own change of file (not a Knitting edit). */
+const lastVoidWasAttachment = (history: HistoryEvent[]): boolean =>
+  (history.filter((e) => e.action === 'approval.voided').at(-1)?.details as { reason?: string } | undefined)?.reason === 'attachment_changed';
+
+/** The file as the review page and the send confirmation show it. */
+export const attachmentView = (m: MessageRecord): AttachmentView | null =>
+  m.attachment ? { filename: m.attachment.filename, sizeText: fileSizeText(m.attachment.size), sha256: m.attachment.sha256, href: `/messages/${m.id}/attachment` } : null;
+
 const eventAt = (history: HistoryEvent[], action: string): Date | null => history.filter((e) => e.action === action).at(-1)?.at ?? null;
 
 export const reviewModel = (ctx: PageContext, shell: Shell, d: ReviewData, notice: string | null): ReviewModel => {
@@ -367,11 +398,19 @@ export const reviewModel = (ctx: PageContext, shell: Shell, d: ReviewData, notic
   if (ctx.service.testMode) banners.push({ tone: 'neutral', title: 'Test mode.', text: 'Emails go to a fake Gmail and never leave this computer.' });
 
   if (m.status === 'pending_approval' && d.lastVoided?.voidReason === 'content changed') {
-    banners.push({
-      tone: 'warning',
-      title: 'This draft changed after you approved it.',
-      text: 'Your approval was withdrawn. Read the new version and approve again.',
-    });
+    banners.push(
+      lastVoidWasAttachment(d.history)
+        ? {
+            tone: 'warning',
+            title: 'The attachment changed after you approved it.',
+            text: 'Your approval was withdrawn. Open the file to check it, then approve again.',
+          }
+        : {
+            tone: 'warning',
+            title: 'This draft changed after you approved it.',
+            text: 'Your approval was withdrawn. Read the new version and approve again.',
+          },
+    );
   }
 
   if (d.crm && !d.crm.reachable) {
@@ -485,6 +524,10 @@ export const reviewModel = (ctx: PageContext, shell: Shell, d: ReviewData, notic
     ['Content hash', m.contentHash],
     ['Draft version', String(m.draftVersion)],
     ...(d.latestApproval && !d.latestApproval.voidedAt ? [['Approved hash', d.latestApproval.contentHash] as [string, string]] : []),
+    ...(m.attachment ? [['Attachment SHA-256', m.attachment.sha256] as [string, string]] : []),
+    ...(d.latestApproval?.approvedAttachmentSha256 && !d.latestApproval.voidedAt
+      ? [['Approved attachment SHA-256', d.latestApproval.approvedAttachmentSha256] as [string, string]]
+      : []),
     ['Knitting record', m.crmMessageId],
     ...(m.promptVersion ? [['Prompt version', m.promptVersion] as [string, string]] : []),
     ...(m.model ? [['Model', m.model] as [string, string]] : []),
@@ -518,6 +561,8 @@ export const reviewModel = (ctx: PageContext, shell: Shell, d: ReviewData, notic
     words: wordCount(m.body),
     editUrl: `${ctx.crmPublicUrl.replace(/\/$/, '')}/object/outreachMessage/${encodeURIComponent(m.crmMessageId)}`,
     contentHash: m.contentHash,
+    attachment: attachmentView(m),
+    attachmentForm: ['draft', 'pending_approval', 'approved'].includes(m.status) ? { withdraws: m.status === 'approved' } : null,
     step1,
     step2,
     checks,

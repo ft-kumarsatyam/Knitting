@@ -35,6 +35,9 @@ export type UnknownInfo = {
   fakeLogPath: string | null;
 };
 
+/** The PDF attached in the sender, as shown before approval (blueprint 11.2). */
+export type AttachmentView = { filename: string; sizeText: string; sha256: string; href: string };
+
 export type Step2 =
   | { kind: 'approve_first' }
   | { kind: 'send'; enabled: boolean; blockers: string[] }
@@ -60,6 +63,9 @@ export type ReviewModel = {
   words: number;
   editUrl: string;
   contentHash: string;
+  attachment: AttachmentView | null;
+  /** Attach, replace and remove are offered (before sending only). `withdraws`: the email is approved, so a change withdraws that. */
+  attachmentForm: { withdraws: boolean } | null;
   step1: { text: string; approve: boolean; approveDisabledReason: string | null };
   step2: Step2;
   checks: Check[];
@@ -186,7 +192,52 @@ const step2Block = (m: ReviewModel): SafeHtml => {
 const approveWhat = (m: ReviewModel): SafeHtml => html`<dl class="kv approve-what">
   <dt>To</dt><dd id="approve-to">${marked(m.to)}</dd>
   <dt>Subject</dt><dd id="approve-subject">${m.subject === '' ? html`<span class="tertiary">No subject</span>` : bodyWithMarkers(m.subject)}</dd>
+  <dt>Attachment</dt><dd id="approve-attachment">${attachmentSummary(m.attachment)}</dd>
 </dl>`;
+
+/** "Firstname-Lastname.pdf · 184 KB (188416 bytes)" or "None", for the summaries beside Approve and Send now. */
+export const attachmentSummary = (file: AttachmentView | null): string => (file ? `${file.filename} · ${file.sizeText}` : 'None');
+
+/** What will be attached, before approval: the exact name, size, full SHA-256 and a way to open it. */
+const attachmentBlock = (m: ReviewModel): SafeHtml => {
+  const file = m.attachment;
+  const form = m.attachmentForm;
+  // Inside the CRM frame the PDF opens in the frame itself, where the frame's own session counts.
+  const open = file
+    ? m.shell.embedded
+      ? html`<a href="${file.href}">Open the PDF</a>`
+      : html`<a href="${file.href}" target="_blank" rel="noopener">Open the PDF ↗</a>`
+    : '';
+
+  return html`<section class="attachment" aria-labelledby="attachment-h">
+    <h3 class="label-heading" id="attachment-h">Attachment</h3>
+    ${file
+      ? html`<dl class="kv">
+          <dt>File</dt><dd><strong>${file.filename}</strong></dd>
+          <dt>Size</dt><dd>${file.sizeText}</dd>
+          <dt>SHA-256</dt><dd><code class="hash">${file.sha256}</code></dd>
+        </dl>
+        <p>${open} · <a href="${file.href}?download=1">Download</a></p>
+        <p class="small tertiary">Kept in the sender only. Your approval covers this exact file, and it is checked again when you press Send.</p>`
+      : html`<p class="tertiary">No file attached.</p>`}
+    ${form
+      ? html`<form method="post" action="/messages/${m.id}/attachment" enctype="multipart/form-data">${hiddenCsrf(m.shell.csrf)}
+          <input type="hidden" name="contentHash" value="${m.contentHash}">
+          <div class="field"><label for="attachment-file">${file ? 'Replace with another PDF' : 'Attach a PDF (for example your resume)'}</label>
+            <input id="attachment-file" name="file" type="file" accept="application/pdf,.pdf" required></div>
+          ${guardedSubmit(m.shell, file ? 'Replace PDF' : 'Attach PDF', 'outline')}
+        </form>
+        ${file
+          ? html`<form method="post" action="/messages/${m.id}/attachment/remove">${hiddenCsrf(m.shell.csrf)}
+              <input type="hidden" name="contentHash" value="${m.contentHash}">
+              ${guardedSubmit(m.shell, 'Remove PDF', 'outline')}
+            </form>`
+          : ''}
+        ${form.withdraws ? html`<p class="small">This email is approved. Changing the file withdraws your approval, and you approve again.</p>` : ''}
+        <p class="small tertiary">One PDF, at most 2 MB, named with letters, digits, spaces, dots, dashes, underscores or brackets.</p>`
+      : ''}
+  </section>`;
+};
 
 const approveLabel = (m: ReviewModel): SafeHtml => html`Approve this version for ${marked(m.to)}`;
 
@@ -221,6 +272,7 @@ export const reviewPage = (m: ReviewModel): string => {
         <dt>Subject</dt><dd>${m.subject === '' ? html`<span class="tertiary">No subject</span>` : bodyWithMarkers(m.subject)}</dd>
       </dl>
       <pre class="body">${bodyWithMarkers(m.body)}</pre>
+      ${attachmentBlock(m)}
       ${m.links.length
         ? html`<h3 class="label-heading">Links in this message (${m.links.length})</h3>
           <ul class="links">${m.links.map((link) => html`<li><span class="secondary">${linkDomain(link)}</span> <code>${link}</code></li>`)}</ul>`
@@ -236,7 +288,7 @@ export const reviewPage = (m: ReviewModel): string => {
               ${approveWhat(m)}
               ${m.step1.approveDisabledReason
                 ? html`<button class="button accent wrap" type="submit" disabled>${approveLabel(m)}</button>`
-                : guardedSubmit(m.shell, approveLabel(m), 'accent', { arm: true, wrap: true, needs: ['approve-to', 'approve-subject'] })}
+                : guardedSubmit(m.shell, approveLabel(m), 'accent', { arm: true, wrap: true, needs: ['approve-to', 'approve-subject', 'approve-attachment'] })}
             </form>
             ${m.step1.approveDisabledReason ? html`<p class="small">${m.step1.approveDisabledReason}</p>` : ''}`
           : ''}

@@ -7,7 +7,7 @@ export const BOARD_KINDS = ['GREENHOUSE', 'LEVER', 'ASHBY'] as const;
 
 export type FeedKind = (typeof FEED_KINDS)[number];
 export type BoardKind = (typeof BOARD_KINDS)[number];
-export type SourceKind = BoardKind | FeedKind | 'CAREERS_PAGE';
+export type SourceKind = BoardKind | FeedKind | 'CAREERS_PAGE' | 'HACKER_NEWS';
 export type Origin = SourceKind | 'MANUAL' | 'CSV';
 
 export const REMOTE_POLICIES = ['UNKNOWN', 'REMOTE', 'HYBRID', 'ONSITE'] as const;
@@ -218,11 +218,22 @@ export type RunResult = {
   closed: number;
 };
 
+// Blueprint 7.4. Shown with each source; nothing here is a legal opinion.
+export type SourcePolicy = {
+  access: string;
+  // The day the owner read the source's terms. Null until then: shown as not reviewed.
+  termsReviewedOn: string | null;
+  allowedFields: string;
+  rateLimit: string;
+  retention: string;
+};
+
 export type SourceStatus = {
   kind: SourceKind;
   name: string;
   finds: 'Jobs' | 'Companies';
   limits: string;
+  policy?: SourcePolicy & { enabled: boolean };
   status: 'Ready' | 'Off' | 'Error';
   // Absent for a job board or careers page that has not been added yet.
   handle?: string;

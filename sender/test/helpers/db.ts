@@ -26,7 +26,7 @@ export const resetData = async (admin: pg.Client): Promise<void> => {
   await admin.query(`
     BEGIN;
     ALTER TABLE audit_event DISABLE TRIGGER audit_event_no_truncate;
-    TRUNCATE audit_event, send_reservation, approval, message, monthly_quota, suppression, session,
+    TRUNCATE audit_event, send_reservation, approval, message_attachment, message, monthly_quota, suppression, session,
              gmail_credential, owner_account RESTART IDENTITY;
     ALTER TABLE audit_event ENABLE TRIGGER audit_event_no_truncate;
     UPDATE settings SET sending_enabled = false, daily_limit = 10, sending_changed_at = NULL;

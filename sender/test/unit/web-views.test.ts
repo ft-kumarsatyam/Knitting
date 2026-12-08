@@ -59,6 +59,7 @@ const confirm = sendConfirmPage({
   approvalId: 'approval',
   contentHash: 'hash',
   idempotencyKey: 'key',
+  attachment: null,
 });
 
 // WCAG relative luminance for #rrggbb (sRGB) and color(display-p3 r g b).

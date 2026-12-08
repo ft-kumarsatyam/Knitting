@@ -510,7 +510,7 @@ describe('clickjacking guard: changes made inside the frame need the uncovered-b
     expect(framed.headers['content-security-policy']).toMatch(/script-src 'self'/);
     expect(framed.body).toContain('<script src="/static/frame.js"></script>');
     expect(framed.body).toMatch(
-      /<button class="button accent wrap arm" type="submit" data-guard data-guard-needs="approve-to approve-subject" disabled>Approve this version for [^<]+<\/button>/,
+      /<button class="button accent wrap arm" type="submit" data-guard data-guard-needs="approve-to approve-subject approve-attachment" disabled>Approve this version for [^<]+<\/button>/,
     );
     expect(framed.body).toContain('name="frame_guard" value=""');
     expect(framed.body).toContain(`href="/messages/${message.id}" target="_blank"`);

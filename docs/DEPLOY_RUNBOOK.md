@@ -57,6 +57,26 @@ Root's crontab:
 - Containers restart by themselves; each keeps at most 3 log files of 10 MB.
 - Commands: `status`, `logs server`, `stop`, `up`.
 
+## Automatic deploys
+A push to `main` runs the CI workflow (`.github/workflows/ci.yml`). Every 2 minutes the server asks GitHub for the newest `main` commit that passed, and if it is new: backs up, builds, runs `up`. Nothing connects in to the server and GitHub holds no server secrets.
+
+**Anyone who can push to `main` can run code as root on the server.** Keep two-factor sign-in on the GitHub account.
+
+Set up once, on the server:
+```
+cd /opt/knitting
+sudo git remote set-url origin https://github.com/ft-kumarsatyam/Knitting.git
+sudo git fetch origin && sudo git merge --ff-only origin/main
+sudo ./deploy/knitting-prod.sh backup && sudo ./deploy/knitting-prod.sh build && sudo ./deploy/knitting-prod.sh up
+sudo cp deploy/knitting-deploy.service deploy/knitting-deploy.timer /etc/systemd/system/
+sudo systemctl daemon-reload && sudo systemctl enable --now knitting-deploy.timer
+```
+- Watch: `journalctl -u knitting-deploy -f`
+- Pause: `sudo systemctl disable --now knitting-deploy.timer` (do this before a rollback)
+- A failed commit is not retried. Push a fix, or delete `/var/lib/knitting-deploy/failed`.
+- Changes under `app/` still need `install-app` by hand; the log says so.
+- Old images are kept, so watch free disk space (`check` warns under 5 GB).
+
 ## Upgrade
 1. `sudo ./deploy/knitting-prod.sh backup` and note the folder name.
 2. Bring in the new code (`git pull` from a new bundle). For a new Twenty version, change the pinned image in `deploy/crm.Dockerfile` and read its release notes first; check that the build says `rebranded N files` without an error.

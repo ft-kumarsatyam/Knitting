@@ -121,6 +121,12 @@ EOF
     esac
     inside() { docker exec -w /tmp/knitting-app -e TWENTY_API_KEY -e TWENTY_API_URL ${ca[@]+"${ca[@]}"} "$tool" "$@"; }
     src=$(snapshot app)
+    # The Approvals page frames an address fixed at build time: put this server's in the copy.
+    sender_url="https://$(setting SENDER_DOMAIN)$(setting PORT_SUFFIX)"
+    url_file="$src/app/src/components/sender-url.ts"
+    sed "s|^export const SENDER_EMBED_URL = .*|export const SENDER_EMBED_URL = '$sender_url/embed';|" "$url_file" > "$url_file.new"
+    mv "$url_file.new" "$url_file"
+    grep -qF "'$sender_url/embed'" "$url_file" || die "Could not set the sender address in the app."
     docker exec "$tool" mkdir -p /tmp/knitting-app
     COPYFILE_DISABLE=1 tar -C "$src/app" -cf - . | docker exec -i "$tool" tar -C /tmp/knitting-app -xf -
     rm -rf "$src"

@@ -39,6 +39,7 @@ export default defineObject({
         { id: 'e43fe5bd-8877-45e7-9dbb-ade86fe93cef', value: 'INC42', label: 'Inc42', position: 4, color: 'gray' },
         { id: 'f752342d-0c41-4f1b-afbe-fa39a1ca3da4', value: 'TECHCRUNCH', label: 'TechCrunch', position: 5, color: 'gray' },
         { id: '712d5c5c-9378-40a3-af3c-f11606330358', value: 'CAREERS_PAGE', label: 'Careers page', position: 6, color: 'gray' },
+        { id: '3b0f6c1a-8d52-4e7e-9a41-5c2d7f9b6e18', value: 'HACKER_NEWS', label: 'Hacker News', position: 7, color: 'gray' },
       ],
       defaultValue: "'CAREERS_PAGE'",
     },

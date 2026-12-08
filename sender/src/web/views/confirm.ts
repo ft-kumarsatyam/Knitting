@@ -2,7 +2,7 @@ import { aiCheckNotice } from '../ai-check.ts';
 import { verificationWord } from '../format.ts';
 import { html, verbatim, type SafeHtml } from '../html.ts';
 import { guardedSubmit, hiddenCsrf, page, type Shell, type Tone } from './layout.ts';
-import { bodyWithMarkers } from './review.ts';
+import { attachmentSummary, bodyWithMarkers, type AttachmentView } from './review.ts';
 
 export type SendConfirmModel = {
   shell: Shell;
@@ -22,6 +22,8 @@ export type SendConfirmModel = {
   approvalId: string;
   contentHash: string;
   idempotencyKey: string;
+  /** The approved PDF that goes with it, or null. */
+  attachment: AttachmentView | null;
   /** The draft's evidence text, only for its "Check before approving" lines (T27). Decides nothing. */
   evidence?: string | null;
 };
@@ -39,6 +41,13 @@ export const sendConfirmPage = (m: SendConfirmModel): string => {
         <dt>Subject</dt><dd>${bodyWithMarkers(m.subject)}</dd>
       </dl>
       <pre class="body">${bodyWithMarkers(m.body)}</pre>
+      ${m.attachment
+        ? html`<dl class="kv">
+            <dt>Attachment</dt><dd><strong>${m.attachment.filename}</strong> · ${m.attachment.sizeText}
+              ${m.shell.embedded ? html`<a href="${m.attachment.href}">Open the PDF</a>` : html`<a href="${m.attachment.href}" target="_blank" rel="noopener">Open the PDF ↗</a>`}</dd>
+            <dt>SHA-256</dt><dd><code class="hash">${m.attachment.sha256}</code></dd>
+          </dl>`
+        : html`<p class="small tertiary">No attachment.</p>`}
     </section>
     <section class="callout"><span class="title">Limits</span>
       This uses 1 of your 400 emails for ${m.monthLabel}.
@@ -57,8 +66,9 @@ export const sendConfirmPage = (m: SendConfirmModel): string => {
           <dl class="kv approve-what">
             <dt>To</dt><dd id="send-to">${bodyWithMarkers(m.to)}</dd>
             <dt>Subject</dt><dd id="send-subject">${m.subject === '' ? html`<span class="tertiary">No subject</span>` : bodyWithMarkers(m.subject)}</dd>
+            <dt>Attachment</dt><dd id="send-attachment">${attachmentSummary(m.attachment)}</dd>
           </dl>
-          <div class="actions">${guardedSubmit(m.shell, html`Send now to ${bodyWithMarkers(m.to)}`, 'accent', { arm: true, wrap: true, needs: ['send-to', 'send-subject'] })}
+          <div class="actions">${guardedSubmit(m.shell, html`Send now to ${bodyWithMarkers(m.to)}`, 'accent', { arm: true, wrap: true, needs: ['send-to', 'send-subject', 'send-attachment'] })}
           <a class="button" href="/messages/${m.id}">Back to review</a></div>
         </form>`}`,
   );

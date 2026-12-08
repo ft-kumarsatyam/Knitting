@@ -1,7 +1,9 @@
 {
   "permissions": {
+    "ask": [
+      "Bash(gh:*)"
+    ],
     "deny": [
-      "Bash(gh:*)",
       "Bash(vercel:*)",
       "Bash(docker volume rm:*)",
       "Bash(docker volume prune:*)",

@@ -184,6 +184,8 @@ services:
       KNITTING_CRM_PUBLIC_URL: https://${CRM_DOMAIN}${PORT_SUFFIX:-}
       SENDER_ALLOWED_HOSTS: ${SENDER_DOMAIN}${PORT_SUFFIX:-}
       SENDER_COOKIE_SECURE: 'true'
+      # The only site allowed to show the sender inside its page (the CRM's Approvals page).
+      SENDER_FRAME_ANCESTOR: https://${CRM_DOMAIN}${PORT_SUFFIX:-}
       GOOGLE_OAUTH_REDIRECT_URI: https://${SENDER_DOMAIN}${PORT_SUFFIX:-}/oauth/google/callback
     volumes: ['sender-data:/app/data']
     depends_on:

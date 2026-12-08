@@ -1,0 +1,182 @@
+{
+  "facts": [
+    {"id": "name", "text": "Zaphod Exampleton (fictional)", "approved": false},
+    {"id": "mail", "text": "zaphod@example.com", "approved": false},
+    {"id": "city", "text": "Atlantis", "approved": false},
+    {"id": "head-ai", "text": "Imaginary AI Engineer", "approved": false},
+    {"id": "head-fs", "text": "Imaginary Full Stack Engineer", "approved": false},
+    {"id": "head-be", "text": "Imaginary Backend Engineer", "approved": false},
+    {"id": "sum", "text": "A made-up person who builds software for places that do not exist.", "approved": false},
+    {"id": "job", "text": "Wizard of Widgets, Fictional Widgets Ltd, Jan 1901 - Dec 1902", "approved": false},
+    {"id": "job-api", "text": "Built a pretend API for ordering moon cheese.", "approved": false},
+    {"id": "job-ui", "text": "Built a pretend dashboard for tracking unicorn migrations.", "approved": false},
+    {"id": "job-ai", "text": "Built a pretend assistant that answers questions about dragon care.", "approved": false},
+    {"id": "proj", "text": "Teleport Planner, an invented side project", "approved": false},
+    {"id": "proj-1", "text": "Plans routes between imaginary islands.", "approved": false},
+    {"id": "skills", "text": "Languages: Elvish, Klingon", "approved": false},
+    {"id": "edu", "text": "Diploma in Alchemy, University of Nowhere, 1900", "approved": false}
+  ],
+  "variants": {
+    "ai-engineer": {
+      "name": "name",
+      "headline": "head-ai",
+      "contact": [
+        "mail",
+        "city"
+      ],
+      "sections": [
+        {
+          "heading": "Summary",
+          "style": "line",
+          "items": [
+            "sum"
+          ]
+        },
+        {
+          "heading": "Skills",
+          "style": "line",
+          "items": [
+            "skills"
+          ]
+        },
+        {
+          "heading": "Experience",
+          "items": [
+            {
+              "entry": "job",
+              "bullets": [
+                "job-ai",
+                "job-api"
+              ]
+            }
+          ]
+        },
+        {
+          "heading": "Projects",
+          "items": [
+            {
+              "entry": "proj",
+              "bullets": [
+                "proj-1"
+              ]
+            }
+          ]
+        },
+        {
+          "heading": "Education",
+          "style": "line",
+          "items": [
+            "edu"
+          ]
+        }
+      ]
+    },
+    "full-stack": {
+      "name": "name",
+      "headline": "head-fs",
+      "contact": [
+        "mail",
+        "city"
+      ],
+      "sections": [
+        {
+          "heading": "Summary",
+          "style": "line",
+          "items": [
+            "sum"
+          ]
+        },
+        {
+          "heading": "Skills",
+          "style": "line",
+          "items": [
+            "skills"
+          ]
+        },
+        {
+          "heading": "Experience",
+          "items": [
+            {
+              "entry": "job",
+              "bullets": [
+                "job-ui",
+                "job-api"
+              ]
+            }
+          ]
+        },
+        {
+          "heading": "Projects",
+          "items": [
+            {
+              "entry": "proj",
+              "bullets": [
+                "proj-1"
+              ]
+            }
+          ]
+        },
+        {
+          "heading": "Education",
+          "style": "line",
+          "items": [
+            "edu"
+          ]
+        }
+      ]
+    },
+    "backend": {
+      "name": "name",
+      "headline": "head-be",
+      "contact": [
+        "mail",
+        "city"
+      ],
+      "sections": [
+        {
+          "heading": "Summary",
+          "style": "line",
+          "items": [
+            "sum"
+          ]
+        },
+        {
+          "heading": "Skills",
+          "style": "line",
+          "items": [
+            "skills"
+          ]
+        },
+        {
+          "heading": "Experience",
+          "items": [
+            {
+              "entry": "job",
+              "bullets": [
+                "job-api"
+              ]
+            }
+          ]
+        },
+        {
+          "heading": "Projects",
+          "items": [
+            {
+              "entry": "proj",
+              "bullets": [
+                "proj-1"
+              ]
+            }
+          ]
+        },
+        {
+          "heading": "Education",
+          "style": "line",
+          "items": [
+            "edu"
+          ]
+        }
+      ]
+    }
+  }
+}

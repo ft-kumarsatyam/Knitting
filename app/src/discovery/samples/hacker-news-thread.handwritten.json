@@ -1,0 +1,53 @@
+{
+  "id": 900001,
+  "title": "Ask HN: Who is hiring? (December 2026)",
+  "children": [
+    {
+      "id": 101,
+      "created_at": "2026-12-02T16:00:00.000Z",
+      "text": "Acme (acme.example) | Senior Backend Engineer, Frontend Developer | REMOTE (US) | Full-time<p>Write to jo@acme.example. Do not write to privacy@acme.example or firstname.lastname@acme.example.<p><a href=\"https:&#x2F;&#x2F;acme.example&#x2F;jobs\">https:&#x2F;&#x2F;acme.example&#x2F;jobs</a>",
+      "children": [
+        {
+          "id": 201,
+          "text": "Reply | Backend Engineer<p>reply@else.example"
+        }
+      ]
+    },
+    {
+      "id": 102,
+      "created_at": "2026-12-02T16:00:00.000Z",
+      "text": "Globex | Developer Tools | Berlin | ONSITE<p>We need engineers. Mail hiring@globex.example or sam [at] globex [dot] example",
+      "children": []
+    },
+    {
+      "id": 103,
+      "created_at": "2026-12-02T16:00:00.000Z",
+      "text": "Initech | We are building the future of work | Hybrid<p>Come and help. <a href=\"https:&#x2F;&#x2F;blog.example&#x2F;post\">post</a>",
+      "children": []
+    },
+    {
+      "id": 104,
+      "created_at": "2026-12-02T16:00:00.000Z",
+      "text": "Hooli | Sales Engineer | Remote<p>cv@hooli.example",
+      "children": []
+    },
+    {
+      "id": 105,
+      "created_at": "2026-12-02T16:00:00.000Z",
+      "text": "Is anyone else seeing fewer postings?",
+      "children": []
+    },
+    {
+      "id": 106,
+      "created_at": "2026-12-02T16:00:00.000Z",
+      "text": "Umbrella - lab software | Hiring: Staff Software Engineer (Remote, EU) | https:&#x2F;&#x2F;other.example<p>Apply on the site.",
+      "children": []
+    },
+    {
+      "id": 107,
+      "created_at": "2026-12-02T16:00:00.000Z",
+      "text": null,
+      "children": []
+    }
+  ]
+}

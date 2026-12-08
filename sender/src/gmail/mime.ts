@@ -1,4 +1,14 @@
+import { createHash } from 'node:crypto';
+
+import { isSafePdfName, looksLikePdf, MAX_ATTACHMENT_BYTES, PDF_CONTENT_TYPE } from '../core/attachment.ts';
 import { normalizeLineEndings } from '../core/content-hash.ts';
+
+/** The approved PDF, as read and re-hashed inside the send transaction. */
+export type OutgoingAttachment = {
+  filename: string;
+  contentType: typeof PDF_CONTENT_TYPE;
+  content: Buffer;
+};
 
 export type OutgoingEmail = {
   from: string;
@@ -7,6 +17,7 @@ export type OutgoingEmail = {
   body: string;
   /** Also written as a header so the owner can find the message when reconciling. */
   idempotencyKey: string;
+  attachment?: OutgoingAttachment;
 };
 
 // One plain address, no display name, no list. Deliberately strict.
@@ -21,10 +32,23 @@ const assertHeaderSafe = (name: string, value: string): void => {
 const encodeWord = (text: string): string =>
   /^[\x20-\x7e]*$/.test(text) ? text : `=?UTF-8?B?${Buffer.from(text, 'utf8').toString('base64')}?=`;
 
-const wrapBase64 = (text: string): string =>
-  (Buffer.from(text, 'utf8').toString('base64').match(/.{1,76}/g) ?? []).join('\r\n');
+const wrapBase64 = (bytes: Buffer): string => (bytes.toString('base64').match(/.{1,76}/g) ?? []).join('\r\n');
 
-/** RFC 5322 message, plain text, exactly one recipient. */
+/** The attachment is checked again here, whatever the caller did: a safe name, a PDF, within the size limit. */
+const assertAttachment = (file: OutgoingAttachment): void => {
+  if (!isSafePdfName(file.filename)) throw new Error('The attachment name is not a safe PDF filename.');
+  if (file.contentType !== PDF_CONTENT_TYPE) throw new Error('Only a PDF can be attached.');
+  if (!Buffer.isBuffer(file.content) || file.content.length === 0 || file.content.length > MAX_ATTACHMENT_BYTES) {
+    throw new Error('The attachment is empty or too large.');
+  }
+  if (!looksLikePdf(file.content)) throw new Error('The attachment is not a PDF.');
+};
+
+/**
+ * RFC 5322 message, exactly one recipient. Plain text; with an attachment, multipart/mixed with the text
+ * first and the PDF second. The boundary starts with "=_", which base64 text can never contain, and is
+ * derived from the send key and the file, so the same send always builds the same message.
+ */
 export const buildMime = (email: OutgoingEmail): string => {
   for (const [name, value] of Object.entries({ From: email.from, To: email.to, Subject: email.subject })) {
     assertHeaderSafe(name, value);
@@ -34,18 +58,37 @@ export const buildMime = (email: OutgoingEmail): string => {
   if (!isSingleAddress(email.from)) throw new Error('From must be one email address.');
   if (!/^[A-Za-z0-9-]{1,100}$/.test(email.idempotencyKey)) throw new Error('Unexpected idempotency key format.');
 
-  const body = normalizeLineEndings(email.body).replace(/\n/g, '\r\n');
+  const body = wrapBase64(Buffer.from(normalizeLineEndings(email.body).replace(/\n/g, '\r\n'), 'utf8'));
+  const headers = [`From: ${email.from}`, `To: ${email.to}`, `Subject: ${encodeWord(email.subject)}`, 'MIME-Version: 1.0'];
+  const file = email.attachment;
+
+  if (!file) {
+    return [...headers, 'Content-Type: text/plain; charset=UTF-8', 'Content-Transfer-Encoding: base64', `X-Knitting-Send-Key: ${email.idempotencyKey}`, '', body, ''].join(
+      '\r\n',
+    );
+  }
+
+  assertAttachment(file);
+
+  const boundary = `=_knitting_${createHash('sha256').update(email.idempotencyKey).update(file.content).digest('hex').slice(0, 32)}`;
 
   return [
-    `From: ${email.from}`,
-    `To: ${email.to}`,
-    `Subject: ${encodeWord(email.subject)}`,
-    'MIME-Version: 1.0',
-    'Content-Type: text/plain; charset=UTF-8',
-    'Content-Transfer-Encoding: base64',
+    ...headers,
+    `Content-Type: multipart/mixed; boundary="${boundary}"`,
     `X-Knitting-Send-Key: ${email.idempotencyKey}`,
     '',
-    wrapBase64(body),
+    `--${boundary}`,
+    'Content-Type: text/plain; charset=UTF-8',
+    'Content-Transfer-Encoding: base64',
+    '',
+    body,
+    `--${boundary}`,
+    `Content-Type: ${PDF_CONTENT_TYPE}; name="${file.filename}"`,
+    `Content-Disposition: attachment; filename="${file.filename}"`,
+    'Content-Transfer-Encoding: base64',
+    '',
+    wrapBase64(file.content),
+    `--${boundary}--`,
     '',
   ].join('\r\n');
 };

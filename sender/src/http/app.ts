@@ -19,6 +19,14 @@ import {
   type Session,
 } from '../auth/sessions.ts';
 import { recordAddressProblemText } from '../core/address-proof.ts';
+import {
+  ATTACHMENT_PROBLEMS,
+  AttachmentRefused,
+  attachmentProblemText,
+  isSafePdfName,
+  MAX_ATTACHMENT_BYTES,
+  type AttachmentProblem,
+} from '../core/attachment.ts';
 import type { Clock } from '../core/clock.ts';
 import { SenderError } from '../core/errors.ts';
 import type { Logger } from '../core/logger.ts';
@@ -35,8 +43,10 @@ import { reviewPage } from '../web/views/review.ts';
 import { frameHopPage, framePromptPage, handoffPage, signInWindowPage, type SignInWindowModel } from '../web/views/embed.ts';
 import { badHostPage, databaseErrorPage, finishingPage, forbiddenPage, loginPage, messagePage, notFoundPage, openingPage } from '../web/views/simple.ts';
 import { isFramedRequest, securityHeaders } from './frame.ts';
+import { MultipartError, parseMultipart, type UploadedFile } from './multipart.ts';
 import { appendCookie, formValue, parseCookies, safeNext, sameOrigin, serializeCookie } from './security.ts';
 import {
+  attachmentView,
   blockerText,
   buildChecks,
   loadReviewData,
@@ -57,6 +67,8 @@ declare module 'fastify' {
     form: Record<string, string>;
     /** Loaded in a frame of the configured CRM origin (docs/SINGLE_SCREEN_DESIGN.md). */
     framed: boolean;
+    /** The file of a multipart post (the attachment form only). */
+    upload: UploadedFile | null;
   }
 }
 
@@ -110,6 +122,9 @@ const PUBLIC_PATHS = new Set([
 const sha256 = (value: string): string => createHash('sha256').update(value).digest('hex');
 /** A login form token as randomToken() makes it (32 random bytes, base64url). */
 const LOGIN_TOKEN = /^[A-Za-z0-9_-]{43}$/;
+/** The one route that takes multipart/form-data (a file upload), and its body limit: the file plus the form's small fields. */
+const ATTACHMENT_UPLOAD = /^\/messages\/([^/?]+)\/attachment$/;
+const ATTACHMENT_BODY_LIMIT = MAX_ATTACHMENT_BYTES + 64 * 1024;
 /**
  * Review finding M3: a CRM page can open a sender page in a window of its own so that the second click of a
  * double click lands on Approve, Send now or Turn on. Those forms carry the time the page was shown, signed
@@ -150,6 +165,7 @@ export const buildApp = async (deps: AppDeps): Promise<FastifyInstance> => {
   app.decorateRequest('session', null);
   app.decorateRequest('form', null as unknown as Record<string, string>);
   app.decorateRequest('framed', false);
+  app.decorateRequest('upload', null);
 
   // Form posts only. JSON and anything else get 415.
   app.removeAllContentTypeParsers();
@@ -158,6 +174,22 @@ export const buildApp = async (deps: AppDeps): Promise<FastifyInstance> => {
       done(null, Object.fromEntries(new URLSearchParams(String(body))));
     } catch (error) {
       done(error as Error, undefined);
+    }
+  });
+  // The attachment form only (a plain HTML form, since top-level pages run no scripts). Any other route: 415.
+  // The session and Origin checks (onRequest) run before the body is read; CSRF and the frame guard run after.
+  app.addContentTypeParser('multipart/form-data', { parseAs: 'buffer' }, (request, body, done) => {
+    if (request.method !== 'POST' || !ATTACHMENT_UPLOAD.test(request.url)) {
+      done(Object.assign(new Error('Unsupported content type.'), { statusCode: 415 }), undefined);
+      return;
+    }
+
+    try {
+      const parsed = parseMultipart(body as Buffer, String(request.headers['content-type'] ?? ''), { maxFileBytes: ATTACHMENT_BODY_LIMIT, maxFields: 8 });
+      request.upload = parsed.file;
+      done(null, parsed.fields);
+    } catch (error) {
+      done(error instanceof MultipartError ? error : Object.assign(new Error('Bad request.'), { statusCode: 400 }), undefined);
     }
   });
 
@@ -337,6 +369,14 @@ export const buildApp = async (deps: AppDeps): Promise<FastifyInstance> => {
     }
 
     if (error.statusCode === 415) return reply.code(415).type('text/plain').send('Unsupported content type.');
+
+    // A file over the limit is refused before it is read in full; say why on the review page. Nothing changed.
+    const upload = request.method === 'POST' ? ATTACHMENT_UPLOAD.exec(request.url) : null;
+
+    if (error.statusCode === 413 && upload && request.session && UUID.test(upload[1]!)) {
+      return redirect(reply, `/messages/${upload[1]}?notice=attachment_refused&reason=too_large#result`);
+    }
+
     if (error.statusCode && error.statusCode < 500) return reply.code(error.statusCode).type('text/plain').send('Bad request.');
 
     const reference = randomBytes(4).toString('hex');
@@ -638,8 +678,30 @@ export const buildApp = async (deps: AppDeps): Promise<FastifyInstance> => {
     }
   };
 
-  const noticeText = (key: string | undefined, reason: string | undefined, m: MessageRecord, monthKey: string): string | null => {
+  const withdrawnText = 'Your approval was withdrawn because the attachment changed. Open the file to check it, then approve again.';
+
+  const noticeText = (
+    key: string | undefined,
+    reason: string | undefined,
+    m: MessageRecord,
+    monthKey: string,
+    problem?: AttachmentProblem,
+  ): string | null => {
     switch (key) {
+      case 'attachment_added':
+        return `Attached ${m.attachment?.filename ?? 'the file'}. Open it to check it, then approve this version.`;
+      case 'attachment_replaced':
+        return `Attachment replaced with ${m.attachment?.filename ?? 'the new file'}. Open it to check it, then approve this version.`;
+      case 'attachment_removed':
+        return 'Attachment removed. This email will be sent without a file.';
+      case 'attachment_added_withdrawn':
+        return `Attached ${m.attachment?.filename ?? 'the file'}. ${withdrawnText}`;
+      case 'attachment_replaced_withdrawn':
+        return `Attachment replaced with ${m.attachment?.filename ?? 'the new file'}. ${withdrawnText}`;
+      case 'attachment_removed_withdrawn':
+        return `Attachment removed. ${withdrawnText.replace(' Open the file to check it, then approve again.', ' Approve again to send it without a file.')}`;
+      case 'attachment_refused':
+        return `Not attached. ${attachmentProblemText(problem ?? 'not_pdf')}`;
       case 'approved':
         return `Approved version ${m.draftVersion}. Press Send approved email when you are ready.`;
       case 'approve_changed':
@@ -689,19 +751,77 @@ export const buildApp = async (deps: AppDeps): Promise<FastifyInstance> => {
 
   const BLOCK_REASONS = new Set<string>([
     'kill_switch', 'not_approved', 'approval_changed', 'suppressed', 'monthly_cap', 'daily_limit',
-    'crm_unreachable', 'draft_missing', 'gmail_not_ready', 'key_reused',
+    'crm_unreachable', 'draft_missing', 'gmail_not_ready', 'key_reused', 'attachment_mismatch',
   ]);
 
   app.get<{ Params: Params; Querystring: { notice?: string; reason?: string } }>('/messages/:id', async (request, reply) => {
     const { message, crm } = await refresh(request, await service.getMessage(request.params.id));
     const data = await loadReviewData(ctx, message, crm);
     const reason = BLOCK_REASONS.has(request.query.reason ?? '') ? request.query.reason : undefined;
+    const problem = ATTACHMENT_PROBLEMS.find((p) => p === request.query.reason);
     const s = await shell(request, message.personName ?? message.toAddress, 'approvals', [
       { label: 'Approvals', href: '/' },
       { label: message.personName ?? message.toAddress },
     ]);
 
-    return sendHtml(reply, reviewPage(reviewModel(ctx, s, data, noticeText(request.query.notice, reason, message, data.quota.monthKey))));
+    return sendHtml(reply, reviewPage(reviewModel(ctx, s, data, noticeText(request.query.notice, reason, message, data.quota.monthKey, problem))));
+  });
+
+  // ------------------------------------------------------------------ attachment (blueprint 11.2, 11.3)
+
+  // The owner attaches (or replaces) one PDF. Session, Origin, CSRF and the frame guard apply as to every change.
+  app.post<{ Params: Params }>('/messages/:id/attachment', { bodyLimit: ATTACHMENT_BODY_LIMIT }, async (request, reply) => {
+    const id = request.params.id;
+    const file = request.upload?.field === 'file' ? request.upload : null;
+
+    try {
+      const change = await service.attachFile(id, { filename: file?.filename ?? '', content: file?.content ?? Buffer.alloc(0) }, owner(request), {
+        contentHash: formValue(request.form, 'contentHash'),
+      });
+      syncSoon();
+
+      return redirect(reply, back(id, `attachment_${change.action}${change.withdrawn ? '_withdrawn' : ''}`));
+    } catch (error) {
+      if (error instanceof AttachmentRefused) return redirect(reply, back(id, 'attachment_refused', `&reason=${error.problem}`));
+      if (error instanceof SenderError && error.code === 'hash_mismatch') return redirect(reply, back(id, 'changed'));
+      if (error instanceof SenderError && error.code === 'invalid_state') return redirect(reply, back(id));
+      throw error;
+    }
+  });
+
+  app.post<{ Params: Params }>('/messages/:id/attachment/remove', async (request, reply) => {
+    const id = request.params.id;
+
+    try {
+      const change = await service.removeAttachment(id, owner(request), { contentHash: formValue(request.form, 'contentHash') });
+      syncSoon();
+
+      return redirect(reply, change.action ? back(id, `attachment_removed${change.withdrawn ? '_withdrawn' : ''}`) : back(id));
+    } catch (error) {
+      if (error instanceof SenderError && error.code === 'hash_mismatch') return redirect(reply, back(id, 'changed'));
+      if (error instanceof SenderError && error.code === 'invalid_state') return redirect(reply, back(id));
+      throw error;
+    }
+  });
+
+  // Opens the stored PDF for the signed-in owner. Changes nothing. Never sniffed, no scripts, framed only
+  // as the page itself would be (the frame's own navigation inside the CRM page).
+  // `?download=1` saves it instead, for a browser that will not show a PDF under these headers.
+  app.get<{ Params: Params; Querystring: { download?: string } }>('/messages/:id/attachment', async (request, reply) => {
+    const file = await service.attachmentContent(request.params.id);
+    const disposition = request.query.download === '1' ? 'attachment' : 'inline';
+
+    if (!file) return sendHtml(reply, notFoundPage(await shell(request, 'Not found', 'approvals', [{ label: 'Approvals', href: '/' }])), 404);
+    if (!isSafePdfName(file.filename)) throw new Error('stored attachment name is not safe');
+
+    return reply
+      .header(
+        'content-security-policy',
+        `default-src 'none'; object-src 'self'; frame-ancestors ${request.framed ? settings.frameAncestor! : "'none'"}; base-uri 'none'; form-action 'none'`,
+      )
+      .header('content-disposition', `${disposition}; filename="${file.filename}"`)
+      .type('application/pdf')
+      .send(file.content);
   });
 
   const back = (id: string, notice?: string, extra = '') => `/messages/${id}${notice ? `?notice=${notice}${extra}` : ''}#result`;
@@ -807,6 +927,7 @@ export const buildApp = async (deps: AppDeps): Promise<FastifyInstance> => {
         approvalId: approval?.id ?? '',
         contentHash: approval?.contentHash ?? '',
         idempotencyKey: randomUUID(),
+        attachment: attachmentView(message),
       }),
     );
   });

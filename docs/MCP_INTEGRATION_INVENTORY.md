@@ -48,3 +48,12 @@ Claude Code, local scope, this project only. Remove with `claude mcp remove <nam
 | context7 | `@upstash/context7-mcp@4.9.7` | hosted library documentation; queries leave this machine | connects; no query made |
 
 Not used: `server-postgres` (archived; still listed in `knitting/.mcp.json`), `postgres-mcp@0.3.0` (could not be installed). No Gmail, DNS, hosting or Drive access is given to any build agent.
+
+## AWS (added 2026-12-08, owner request)
+Claude Code, local scope, this project only. Remove with `claude mcp remove aws -s local`.
+
+| Server | Package | Access | Checked |
+|---|---|---|---|
+| aws | `mcp-proxy-for-aws@1.6.3` to AWS's managed MCP server | profile `default`, region `us-east-1`, **read and write** (owner's choice), limited only by that profile's IAM permissions | connected 2026-12-08; signed in as IAM user `knitting-admin` (`SignInLocalDevelopmentAccess`, `AmazonEC2FullAccess`) |
+
+The rule above still applies: every external write needs the owner's explicit approval. Vercel was offered and skipped.

@@ -1,0 +1,8 @@
+[Unit]
+Description=Deploy the newest tested Knitting commit
+After=docker.service network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/opt/knitting/deploy/auto-deploy.sh

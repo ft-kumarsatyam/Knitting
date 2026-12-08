@@ -1,0 +1,61 @@
+# Tests every push and pull request. The server deploys a main commit only after this
+# workflow succeeds for it (deploy/auto-deploy.sh), so GitHub holds no server secrets.
+name: CI
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  sender:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: knitting_admin
+          POSTGRES_PASSWORD: ci-only-password
+        ports: ['55440:5432']
+        options: >-
+          --health-cmd "pg_isready -h 127.0.0.1" --health-interval 5s --health-retries 20
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+      - name: Throwaway database settings
+        run: |
+          printf 'POSTGRES_USER=knitting_admin\nPOSTGRES_PASSWORD=ci-only-password\nPOSTGRES_DB=postgres\n' > local/sender-db.env
+      - run: npm ci
+        working-directory: sender
+      - run: npm run typecheck
+        working-directory: sender
+      - run: npm run db:setup
+        working-directory: sender
+      - run: npm test
+        working-directory: sender
+
+  app:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+      - run: corepack enable
+      - run: yarn install --immutable
+        working-directory: app
+      - run: yarn typecheck
+        working-directory: app
+      - run: yarn test
+        working-directory: app
+
+  images:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - run: docker build -f deploy/crm.Dockerfile local
+      - run: docker build -f deploy/sender.Dockerfile sender

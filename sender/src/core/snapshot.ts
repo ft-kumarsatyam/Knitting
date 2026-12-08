@@ -1,6 +1,7 @@
 import type { CrmDraft } from '../crm/types.ts';
 import type { RecipientRef } from '../crm/recipient-outcomes.ts';
 import { isSingleAddress } from '../gmail/mime.ts';
+import type { AttachmentRef } from './attachment.ts';
 import { contentHash, normalizeAddress, normalizeLineEndings } from './content-hash.ts';
 import { SenderError } from './errors.ts';
 import { pickRecipientOutcome, type BlockingOutcome, type OutcomeMatch, type RecipientOutcome } from './recipient-outcome.ts';
@@ -13,6 +14,11 @@ export type Snapshot = {
   body: string;
   contactMethodId: string;
   draftVersion: number;
+  /**
+   * The PDF the owner attached in the sender (never from the CRM). Part of the content hash. The sender
+   * always passes the message's current file, so a fresh read of the CRM is compared like for like.
+   */
+  attachment: AttachmentRef | null;
   contentHash: string;
   contactVerification: string;
   /** From the CRM contact method; not part of the content hash. Checked against CONTRACT 3a (core/address-proof.ts). */
@@ -59,7 +65,7 @@ const MAX_BODY = 100_000;
  * not judged, here: a draft to an unproven address can be opened and read, but approve,
  * the send confirmation and Send each refuse it (CONTRACT 3a).
  */
-export const buildSnapshot = (draft: CrmDraft, fromAddress: string): Snapshot => {
+export const buildSnapshot = (draft: CrmDraft, fromAddress: string, attachment: AttachmentRef | null = null): Snapshot => {
   const contact = draft.contactMethod;
 
   if (!contact) throw new SenderError('invalid_draft', 'This draft has no contact method.');
@@ -90,6 +96,7 @@ export const buildSnapshot = (draft: CrmDraft, fromAddress: string): Snapshot =>
     body,
     contactMethodId: contact.id,
     draftVersion: draft.draftVersion,
+    attachment,
     contentHash: contentHash({
       from: fromAddress,
       to: toAddress,
@@ -97,6 +104,7 @@ export const buildSnapshot = (draft: CrmDraft, fromAddress: string): Snapshot =>
       body,
       contactMethodId: contact.id,
       draftVersion: draft.draftVersion,
+      attachment,
     }),
     contactVerification: contact.verificationState ?? 'UNKNOWN',
     contactSource: shortText(contact.source, 50),
@@ -115,6 +123,21 @@ export const buildSnapshot = (draft: CrmDraft, fromAddress: string): Snapshot =>
     model: draft.model ?? null,
   };
 };
+
+/** The snapshot with this file (or none), and the content hash recomputed to cover it. */
+export const withAttachment = (snapshot: Snapshot, attachment: AttachmentRef | null): Snapshot => ({
+  ...snapshot,
+  attachment,
+  contentHash: contentHash({
+    from: snapshot.fromAddress,
+    to: snapshot.toAddress,
+    subject: snapshot.subject,
+    body: snapshot.body,
+    contactMethodId: snapshot.contactMethodId,
+    draftVersion: snapshot.draftVersion,
+    attachment,
+  }),
+});
 
 /** Who the draft is to, for the CRM opt-out and bounce lookup (M3). */
 export const recipientOf = (draft: CrmDraft, snapshot: Snapshot): RecipientRef => ({

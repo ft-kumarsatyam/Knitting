@@ -64,6 +64,8 @@ const review = (overrides: Partial<ReviewModel> = {}): string =>
     evidence: AI_EVIDENCE,
     history: [],
     technical: [],
+    attachment: null,
+    attachmentForm: null,
     ...overrides,
   });
 
@@ -86,6 +88,7 @@ const confirm = (overrides: Partial<SendConfirmModel> = {}): string =>
     approvalId: 'approval',
     contentHash: 'hash',
     idempotencyKey: 'key',
+    attachment: null,
     evidence: AI_EVIDENCE,
     ...overrides,
   });

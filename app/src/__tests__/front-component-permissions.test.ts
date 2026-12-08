@@ -8,6 +8,7 @@ import { fetchAnalytics } from 'src/components/analytics-model';
 import { fetchRuns } from 'src/components/discover-model';
 import { fetchFactCheckDraft } from 'src/components/fact-check-view';
 import { fetchBriefing } from 'src/components/interview-model';
+import { fetchJobFit } from 'src/components/job-fit-model';
 import { fetchDraftOutcome, fetchEntryOutcome } from 'src/components/outcome-model';
 import { fetchOverviewExtras } from 'src/components/overview-extras';
 import { fetchDraft } from 'src/components/review-and-send';
@@ -30,6 +31,7 @@ const READS: Record<string, (client: any) => Promise<unknown>> = {
   'follow-ups.front-component.tsx': async () => undefined,
   // Reads everything through the AI route; src/ai/__tests__/shortlist.test.ts checks what it writes.
   'shortlist.front-component.tsx': async () => undefined,
+  'job-fit.front-component.tsx': (client) => fetchJobFit(client, 'job-id'),
   'discover.front-component.tsx': (client) => fetchRuns(client),
   'overview.front-component.tsx': (client) => Promise.all([fetchOverview(client), fetchOverviewExtras(client, new Date())]),
   'review-and-send.front-component.tsx': (client) => fetchDraft(client, 'draft-id'),
@@ -43,6 +45,10 @@ const OBJECT_BY_QUERY_NAME: Record<string, string> = {
   aiUsages: OBJECT_IDS.aiUsage,
   campaignContact: OBJECT_IDS.campaignContact,
   campaignContacts: OBJECT_IDS.campaignContact,
+  candidateEducations: OBJECT_IDS.candidateEducation,
+  candidateExperiences: OBJECT_IDS.candidateExperience,
+  candidateProfiles: OBJECT_IDS.candidateProfile,
+  candidateProjects: OBJECT_IDS.candidateProject,
   candidateSkills: OBJECT_IDS.candidateSkill,
   companies: STANDARD_OBJECT_UNIVERSAL_IDENTIFIERS.company.universalIdentifier,
   companyResearches: OBJECT_IDS.companyResearch,

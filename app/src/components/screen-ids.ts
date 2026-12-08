@@ -23,3 +23,8 @@ export const ANALYTICS_COMPONENT_ID = '5350050c-bc96-4e5e-89e7-bbaaa50279b7';
 // Single screen: the sender's pages inside one CRM page (docs/SINGLE_SCREEN_DESIGN.md).
 export const APPROVALS_PAGE_ID = '39a23bde-a71e-46b2-82e2-3c59815548f9';
 export const APPROVALS_HEADER_COMPONENT_ID = 'a08bc21c-ed99-4076-8d84-1880e2cae86d';
+
+// Job fit on the job record (src/ai/scoring).
+export const JOB_FIT_COMPONENT_ID = '5d0c7a52-3c1e-4b8a-9f64-2a7d1e9b4c01';
+export const JOB_RECORD_PAGE_ID = '5d0c7a52-3c1e-4b8a-9f64-2a7d1e9b4c02';
+export const JOB_RECORD_FIELDS_VIEW_ID = '5d0c7a52-3c1e-4b8a-9f64-2a7d1e9b4c03';

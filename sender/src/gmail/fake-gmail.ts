@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { appendFileSync, mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
 
@@ -57,10 +58,15 @@ export class FakeGmail implements GmailSender {
         this.sent.push({ ...email, messageId });
 
         if (this.#outboxFile) {
+          // The attachment is logged by name, size and SHA-256, not its bytes.
+          const { attachment, ...text } = email;
+          const file = attachment
+            ? { filename: attachment.filename, size: attachment.content.length, sha256: createHash('sha256').update(attachment.content).digest('hex') }
+            : undefined;
           mkdirSync(dirname(this.#outboxFile), { recursive: true });
           appendFileSync(
             this.#outboxFile,
-            `${JSON.stringify({ at: new Date().toISOString(), messageId, ...email })}\n`,
+            `${JSON.stringify({ at: new Date().toISOString(), messageId, ...text, ...(file ? { attachment: file } : {}) })}\n`,
             { mode: 0o600 },
           );
         }

@@ -1,0 +1,15 @@
+[Unit]
+Description=Knitting job and contact collector
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=knitting
+ExecStart=/usr/bin/python3 /opt/knitting/scraper/knitting_scrape.py --yc --hn --remote-boards --links /opt/knitting/scraper/links.txt
+TimeoutStartSec=55min
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/opt/knitting/scraper/data
+UMask=0077

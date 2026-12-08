@@ -1,14 +1,17 @@
+import { randomUUID } from 'node:crypto';
+
 import type { CrmClient, CrmSenderStatus } from '../crm/types.ts';
 import { pgCode, withTx, type Actor, type Db, type Tx } from '../db/pool.ts';
-import { isSingleAddress, type OutgoingEmail } from '../gmail/mime.ts';
+import { isSingleAddress, type OutgoingAttachment, type OutgoingEmail } from '../gmail/mime.ts';
 import { STOPPED_BEFORE_GMAIL_DETAIL, type GmailResult, type GmailSender } from '../gmail/types.ts';
 import { addressProblemText, evidenceOf, recordAddressProblem } from './address-proof.ts';
+import { AttachmentRefused, checkUpload, looksLikePdf, PDF_CONTENT_TYPE, sha256Hex, type AttachmentRef } from './attachment.ts';
 import { kolkataDayKey, kolkataMonthKey, type Clock } from './clock.ts';
 import { contentHash, normalizeAddress } from './content-hash.ts';
 import { SenderError } from './errors.ts';
 import type { Logger } from './logger.ts';
 import { recipientOutcomeText, type BlockingOutcome, type OutcomeMatch } from './recipient-outcome.ts';
-import { buildSnapshot, recipientOf, withRecipientOutcome, type Snapshot } from './snapshot.ts';
+import { buildSnapshot, recipientOf, withAttachment, withRecipientOutcome, type Snapshot } from './snapshot.ts';
 import { MONTHLY_CAP, type MessageStatus } from './states.ts';
 
 export type SenderDeps = {
@@ -35,6 +38,8 @@ export type MessageRecord = {
   contactMethodId: string;
   draftVersion: number;
   contentHash: string;
+  /** The PDF attached in the sender, part of the content hash (bytes in message_attachment). */
+  attachment: (AttachmentRef & { id: string }) | null;
   contactVerification: string;
   contactSource: string | null;
   contactVerificationProvider: string | null;
@@ -70,6 +75,9 @@ export type ApprovalRecord = {
   approvedAt: Date;
   approvedSubject: string | null;
   approvedBody: string | null;
+  /** The file the owner approved (null: none). */
+  approvedAttachmentFilename: string | null;
+  approvedAttachmentSha256: string | null;
   voidedAt: Date | null;
   voidReason: string | null;
 };
@@ -88,6 +96,8 @@ export type BlockReason =
   | 'not_approved'
   | 'approval_changed'
   | 'content_changed'
+  /** The stored attachment bytes do not hash to the approved file (only possible if the database rules were bypassed). */
+  | 'attachment_mismatch'
   | 'contact_not_valid'
   /** M3: an opt-out or bounce is recorded on a CRM pipeline entry for this recipient. */
   | 'recipient_outcome'
@@ -136,7 +146,8 @@ const MESSAGE_COLUMNS = `
   id, crm_message_id, status, from_address, to_address, subject, body, contact_method_id, draft_version,
   content_hash, contact_verification, contact_source, contact_verification_provider, contact_verified_at,
   contact_verified_address, contact_verification_reason, recipient_outcome, recipient_outcome_entry_id, recipient_outcome_match, pipeline_entry_id, person_name, facts_used, evidence, prompt_version, model, gmail_message_id, gmail_thread_id, sent_at, result_code, result_detail, crm_synced_status,
-  crm_sync_attempts, crm_sync_error, created_at, updated_at`;
+  crm_sync_attempts, crm_sync_error, created_at, updated_at,
+  attachment_id, attachment_filename, attachment_size, attachment_sha256`;
 
 const toMessage = (row: Record<string, any>): MessageRecord => ({
   id: row.id,
@@ -149,6 +160,9 @@ const toMessage = (row: Record<string, any>): MessageRecord => ({
   contactMethodId: row.contact_method_id,
   draftVersion: row.draft_version,
   contentHash: row.content_hash,
+  attachment: row.attachment_id
+    ? { id: row.attachment_id, filename: row.attachment_filename, size: row.attachment_size, sha256: row.attachment_sha256 }
+    : null,
   contactVerification: row.contact_verification,
   contactSource: row.contact_source,
   contactVerificationProvider: row.contact_verification_provider,
@@ -183,6 +197,8 @@ const toApproval = (row: Record<string, any>): ApprovalRecord => ({
   approvedAt: row.approved_at,
   approvedSubject: row.approved_subject,
   approvedBody: row.approved_body,
+  approvedAttachmentFilename: row.approved_attachment_filename ?? null,
+  approvedAttachmentSha256: row.approved_attachment_sha256 ?? null,
   voidedAt: row.voided_at,
   voidReason: row.void_reason,
 });
@@ -202,6 +218,22 @@ const audit = (
     messageId,
     JSON.stringify(details),
   ]);
+
+/** The file part of the content hash, from a message record. */
+const fileOf = (message: MessageRecord): AttachmentRef | null =>
+  message.attachment ? { filename: message.attachment.filename, size: message.attachment.size, sha256: message.attachment.sha256 } : null;
+
+/** The attachment may be added, replaced or removed only before sending. Changing it while approved withdraws the approval. */
+const ATTACHMENT_CHANGEABLE: MessageStatus[] = ['draft', 'pending_approval', 'approved'];
+
+export type AttachmentChange = {
+  message: MessageRecord;
+  /** The message was approved; the change withdrew the approval. */
+  withdrawn: boolean;
+  /** null: nothing changed (remove with no file attached). */
+  action: 'added' | 'replaced' | 'removed' | null;
+  previous: AttachmentRef | null;
+};
 
 const assertUuid = (id: string): void => {
   if (!UUID.test(id)) throw new SenderError('not_found', 'Email not found.');
@@ -517,11 +549,13 @@ export class SenderService {
     }
   }
 
-  async #upsertSnapshot(tx: Tx, crmMessageId: string, snapshot: Snapshot, owner: string): Promise<MessageRecord> {
+  async #upsertSnapshot(tx: Tx, crmMessageId: string, fromCrm: Snapshot, owner: string): Promise<MessageRecord> {
     const { rows } = await tx.query(`SELECT ${MESSAGE_COLUMNS} FROM message WHERE crm_message_id = $1 FOR UPDATE`, [
       crmMessageId,
     ]);
     const existing = rows[0] ? toMessage(rows[0]) : null;
+    // The file is the sender's own: compare the CRM's text together with the file this message has now.
+    const snapshot = existing ? withAttachment(fromCrm, fileOf(existing)) : fromCrm;
 
     if (!existing) {
       const inserted = await tx.query(
@@ -633,16 +667,28 @@ export class SenderService {
         );
       }
 
+      // The content hash covers the file; the approval also names it, and the database checks it is the current one.
       await tx.query(
-        `INSERT INTO approval (message_id, content_hash, approved_by, approved_at, approved_subject, approved_body)
-         VALUES ($1, $2, $3, $4, $5, $6)`,
-        [message.id, message.contentHash, owner, this.#deps.clock(), message.subject, message.body],
+        `INSERT INTO approval (message_id, content_hash, approved_by, approved_at, approved_subject, approved_body,
+                               approved_attachment_filename, approved_attachment_sha256)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
+        [
+          message.id,
+          message.contentHash,
+          owner,
+          this.#deps.clock(),
+          message.subject,
+          message.body,
+          message.attachment?.filename ?? null,
+          message.attachment?.sha256 ?? null,
+        ],
       );
       await tx.query("UPDATE message SET status = 'approved' WHERE id = $1", [message.id]);
       await audit(tx, 'owner', 'message.approved', message.id, {
         by: owner,
         draftVersion: message.draftVersion,
         contentHash: message.contentHash,
+        ...(message.attachment ? { attachment: fileOf(message) } : {}),
       });
 
       return this.#reload(tx, message.id);
@@ -689,6 +735,117 @@ export class SenderService {
       await audit(tx, 'owner', action, message.id, details);
 
       return this.#reload(tx, message.id);
+    });
+  }
+
+  // ------------------------------------------------------------------ attachment (blueprint 11.2, 11.3)
+
+  /**
+   * Attaches one PDF (replacing any file already attached), owner only. The file must pass every upload
+   * check (core/attachment.ts). Its name, size and SHA-256 become part of the content hash, so an approval
+   * given before is withdrawn. `contentHash` is the hash the page showed; a different one changes nothing.
+   */
+  async attachFile(
+    messageId: string,
+    upload: { filename: string; content: Buffer },
+    owner: string,
+    options: { contentHash?: string } = {},
+  ): Promise<AttachmentChange> {
+    assertUuid(messageId);
+    const check = checkUpload(upload);
+
+    if (!check.ok) throw new AttachmentRefused(check.problem);
+
+    return this.#changeAttachment(messageId, owner, options.contentHash, { ref: check.ref, content: upload.content });
+  }
+
+  /** Removes the attached file, owner only. Withdraws an approval like any other change of file. */
+  async removeAttachment(messageId: string, owner: string, options: { contentHash?: string } = {}): Promise<AttachmentChange> {
+    return this.#changeAttachment(messageId, owner, options.contentHash, null);
+  }
+
+  /** The current file's bytes for the owner to open, checked against its stored hash. Null when none. */
+  async attachmentContent(messageId: string): Promise<(AttachmentRef & { content: Buffer }) | null> {
+    assertUuid(messageId);
+    const { rows } = await this.#deps.db.query(
+      `SELECT a.filename, a.size_bytes, a.content_sha256, a.content
+         FROM message m JOIN message_attachment a ON a.id = m.attachment_id AND a.message_id = m.id
+        WHERE m.id = $1`,
+      [messageId],
+    );
+    const row = rows[0];
+
+    if (!row) return null;
+    if (sha256Hex(row.content) !== row.content_sha256) throw new Error('stored attachment does not match its hash');
+
+    return { filename: row.filename, size: row.size_bytes, sha256: row.content_sha256, content: row.content };
+  }
+
+  async #changeAttachment(
+    messageId: string,
+    owner: string,
+    expectedHash: string | undefined,
+    next: { ref: AttachmentRef; content: Buffer } | null,
+  ): Promise<AttachmentChange> {
+    return withTx(this.#deps.db, 'owner', async (tx) => {
+      const message = await this.#lock(tx, messageId);
+
+      if (!ATTACHMENT_CHANGEABLE.includes(message.status)) {
+        throw new SenderError('invalid_state', 'The attachment can only change before the email is sent. Nothing was changed.');
+      }
+      if (expectedHash !== undefined && expectedHash !== message.contentHash) {
+        throw new SenderError('hash_mismatch', 'The draft changed while you were reading. Nothing was changed.');
+      }
+
+      const previous = fileOf(message);
+
+      if (!next && !previous) return { message, withdrawn: false, action: null, previous: null };
+
+      const withdrawn = message.status === 'approved';
+      const ref = next?.ref ?? null;
+      const id = next ? randomUUID() : null;
+      const hash = contentHash({
+        from: message.fromAddress,
+        to: message.toAddress,
+        subject: message.subject,
+        body: message.body,
+        contactMethodId: message.contactMethodId,
+        draftVersion: message.draftVersion,
+        attachment: ref,
+      });
+
+      // approved -> pending_approval is the system's transition (CONTRACT 5); the new hash voids the approval (trigger).
+      if (withdrawn) await setActor(tx, 'system');
+      await tx.query(
+        `UPDATE message SET status = $2, content_hash = $3,
+                attachment_id = $4, attachment_filename = $5, attachment_size = $6, attachment_sha256 = $7
+          WHERE id = $1`,
+        [message.id, withdrawn ? 'pending_approval' : message.status, hash, id, ref?.filename ?? null, ref?.size ?? null, ref?.sha256 ?? null],
+      );
+      if (withdrawn) await setActor(tx, 'owner');
+
+      // The message now points at the new file; the reference is checked at commit.
+      if (next) {
+        await tx.query(
+          `INSERT INTO message_attachment (id, message_id, filename, size_bytes, content_sha256, content, added_by)
+           VALUES ($1, $2, $3, $4, $5, $6, $7)`,
+          [id, message.id, next.ref.filename, next.ref.size, next.ref.sha256, next.content, owner],
+        );
+      }
+
+      // A replaced or removed file is not kept; the audit keeps its name, size and hash.
+      if (message.attachment) await tx.query('DELETE FROM message_attachment WHERE id = $1', [message.attachment.id]);
+
+      const action = !next ? 'removed' : previous ? 'replaced' : 'added';
+      await audit(tx, 'owner', `attachment.${action}`, message.id, {
+        by: owner,
+        ...(ref ? { file: ref } : {}),
+        ...(previous ? { previous } : {}),
+      });
+
+      if (withdrawn) await audit(tx, 'system', 'approval.voided', message.id, { reason: 'attachment_changed' });
+
+      return { message: await this.#reload(tx, message.id), withdrawn, action, previous };
     });
   }
 
@@ -806,7 +963,7 @@ export class SenderService {
     let fresh: Snapshot | null;
 
     try {
-      fresh = buildSnapshot(draft, this.#deps.fromAddress);
+      fresh = buildSnapshot(draft, this.#deps.fromAddress, fileOf(message));
     } catch {
       fresh = null;
     }
@@ -899,9 +1056,10 @@ export class SenderService {
       if (message.status !== 'approved') return;
 
       if (fresh) {
+        // The stored hash must cover the file this row has now.
         await tx.query(`UPDATE message SET status = 'pending_approval', ${SNAPSHOT_ASSIGNMENTS} WHERE id = $1`, [
           messageId,
-          ...snapshotParams(fresh),
+          ...snapshotParams(withAttachment(fresh, fileOf(message))),
         ]);
       } else {
         await tx.query("UPDATE message SET status = 'pending_approval' WHERE id = $1", [messageId]);
@@ -937,7 +1095,9 @@ export class SenderService {
     if (!settings?.sending_enabled) return blocked('kill_switch');
 
     // 2. approval exists and its hash matches
-    const approval = (await tx.query('SELECT id, content_hash FROM approval WHERE message_id = $1 AND voided_at IS NULL', [messageId])).rows[0];
+    const approval = (
+      await tx.query('SELECT id, content_hash, approved_attachment_sha256 FROM approval WHERE message_id = $1 AND voided_at IS NULL', [messageId])
+    ).rows[0];
 
     if (!approval || approval.content_hash !== message.contentHash) return blocked('not_approved');
 
@@ -949,6 +1109,7 @@ export class SenderService {
       body: message.body,
       contactMethodId: message.contactMethodId,
       draftVersion: message.draftVersion,
+      attachment: fileOf(message),
     });
 
     if (recomputed !== message.contentHash || recomputed !== approval.content_hash) {
@@ -959,6 +1120,12 @@ export class SenderService {
     if (expected && (approval.id !== expected.approvalId || approval.content_hash !== expected.contentHash)) {
       return blocked('approval_changed');
     }
+
+    // 2b. the attachment (blueprint 11.3 check 5): the approval names this file, and the stored bytes,
+    // read in this transaction, hash to it. Only these bytes go to Gmail.
+    const attachment = await this.#approvedAttachment(tx, message, approval.approved_attachment_sha256 ?? null);
+
+    if (attachment === 'mismatch') return blocked('attachment_mismatch');
 
     // 3. recipient not suppressed
     // Matched on sender.address_key: +tags and Gmail dots do not get around the list.
@@ -999,8 +1166,38 @@ export class SenderService {
         subject: message.subject,
         body: message.body,
         idempotencyKey,
+        ...(attachment ? { attachment } : {}),
       },
     };
+  }
+
+  /**
+   * The approved file's bytes, read inside the send transaction and hashed again; null when the message
+   * has no file; 'mismatch' when anything differs from what was approved. The message row is locked, and
+   * the database refuses any change of file while it is approved, so nothing can swap it before commit.
+   */
+  async #approvedAttachment(tx: Tx, message: MessageRecord, approvedSha256: string | null): Promise<OutgoingAttachment | null | 'mismatch'> {
+    const file = message.attachment;
+    const refuse = (why: string) => {
+      this.#deps.logger.error('the stored attachment does not match the approved file; refusing to send', { messageId: message.id, why });
+
+      return 'mismatch' as const;
+    };
+
+    if ((file?.sha256 ?? null) !== approvedSha256) return refuse('approval names another file');
+    if (!file) return null;
+
+    const row = (
+      await tx.query('SELECT filename, size_bytes, content_sha256, content FROM message_attachment WHERE id = $1 AND message_id = $2', [file.id, message.id])
+    ).rows[0];
+    const bytes: Buffer | undefined = row?.content;
+
+    if (!row || !Buffer.isBuffer(bytes)) return refuse('stored file missing');
+    if (bytes.length !== file.size || row.filename !== file.filename || row.content_sha256 !== file.sha256) return refuse('stored details differ');
+    if (sha256Hex(bytes) !== file.sha256) return refuse('stored bytes changed');
+    if (!looksLikePdf(bytes)) return refuse('stored bytes are not a PDF');
+
+    return { filename: row.filename, contentType: PDF_CONTENT_TYPE, content: bytes };
   }
 
   /**

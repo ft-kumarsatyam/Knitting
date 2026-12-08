@@ -1,6 +1,6 @@
 // A source run: fetch each chosen source, show what is new, and record how each one went.
 // Nothing new is saved here (that is import), but jobs already saved are marked as checked.
-import { SOURCE_CATALOG, sourceName } from 'src/discovery/catalog';
+import { policyLine, SOURCE_CATALOG, sourceName } from 'src/discovery/catalog';
 import {
   type CrmClient,
   createRecord,
@@ -14,6 +14,7 @@ import { fetchAshbyJobs } from 'src/discovery/sources/ashby';
 import { fetchCareersPage } from 'src/discovery/sources/careers-page';
 import { FEEDS, fetchFunding } from 'src/discovery/sources/funding-feed';
 import { fetchGreenhouseJobs } from 'src/discovery/sources/greenhouse';
+import { fetchHackerNews, HACKER_NEWS_THREADS_URL } from 'src/discovery/sources/hacker-news';
 import { type BoardContext } from 'src/discovery/sources/job-board';
 import { fetchLeverJobs } from 'src/discovery/sources/lever';
 import { cleanLine } from 'src/discovery/text';
@@ -94,6 +95,7 @@ const normalizeHandle = (request: SourceRequest): string => {
 
   // Feed addresses are fixed here; whatever the caller sends is not fetched.
   if (isFeedKind(request.kind)) return FEEDS[request.kind].url;
+  if (request.kind === 'HACKER_NEWS') return HACKER_NEWS_THREADS_URL;
 
   // Refused here for sites that are never fetched, before anything is asked of them.
   if (request.kind === 'CAREERS_PAGE') return checkUrl(handle).href;
@@ -145,6 +147,18 @@ const fetchSource = async (
     const note = unnamed > 0 ? ` ${unnamed} without a clear company name.` : '';
 
     return { candidates, message: `${candidates.length} funding stories in ${items} headlines.${note}` };
+  }
+
+  if (request.kind === 'HACKER_NEWS') {
+    const { candidates, posts, skipped, month } = await fetchHackerNews(fetcher, now());
+    const jobs = candidates.filter((candidate) => candidate.job).length;
+    const addresses = candidates.filter((candidate) => candidate.email).length;
+    const note = skipped > 0 ? ` ${skipped} without a clear company or engineering role.` : '';
+
+    return {
+      candidates,
+      message: `${month ? `${month}: ` : ''}${jobs} engineering jobs and ${addresses} addresses in ${posts} posts.${note}`,
+    };
   }
 
   if (request.kind === 'CAREERS_PAGE') {
@@ -457,14 +471,17 @@ export const listSources = async (client: CrmClient, now = new Date()): Promise<
 
   const saved = await readSources(client);
 
-  return SOURCE_CATALOG.flatMap((definition): SourceStatus[] => {
+  return SOURCE_CATALOG.flatMap(({ policy, ...entry }): SourceStatus[] => {
+    // The screen shows "limits", so the policy is written there too.
+    const definition = { ...entry, limits: `${entry.limits} ${policyLine(policy)}` };
     const records = saved.filter((record) => record.kind === definition.kind);
 
-    if (records.length === 0) return [{ ...definition, status: 'Ready' }];
+    if (records.length === 0) return [{ ...definition, policy: { ...policy, enabled: true }, status: 'Ready' }];
 
     return records.map((record) => ({
       ...definition,
       name: record.name || definition.name,
+      policy: { ...policy, enabled: record.isEnabled !== false },
       status: record.isEnabled === false ? 'Off' : record.lastState === 'FAILED' ? 'Error' : 'Ready',
       handle: record.handle,
       recordId: record.id,
