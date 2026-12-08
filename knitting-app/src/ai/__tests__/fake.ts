@@ -14,6 +14,7 @@ const OBJECTS: Record<string, string> = {
   campaignContact: 'campaignContacts',
   companyResearch: 'companyResearches',
   aiUsage: 'aiUsages',
+  shortlistRun: 'shortlistRuns',
   candidateProfile: 'candidateProfiles',
   candidateSkill: 'candidateSkills',
   candidateProject: 'candidateProjects',
@@ -77,6 +78,8 @@ export const fakeCrm = (seed: Record<string, any[]> = {}) => {
           ...structuredClone(data),
         };
 
+        // As in the real CRM, an id can be used once.
+        if (table.some((other) => other.id === record.id)) throw new Error('duplicate id');
         table.push(record);
 
         return { [name]: { id: record.id } };

@@ -66,6 +66,18 @@ describe('Claude client', () => {
     });
   });
 
+  it('asks the ranking model without a fallback, at low effort', async () => {
+    const { calls, fetch } = network(200, message({ model: 'claude-haiku-5-5' }));
+
+    await claudeClient({ apiKey: 'test-key-not-real', fetch }).complete({ ...REQUEST, model: 'claude-haiku-5-5' });
+
+    expect(calls[0].body.model).toBe('claude-haiku-5-5');
+    expect(calls[0].body.fallbacks).toBeUndefined();
+    expect(calls[0].headers.get('anthropic-beta') ?? '').not.toContain('fallback');
+    expect(calls[0].body.output_config.effort).toBe('low');
+    expect(calls[0].body.tools).toBeUndefined();
+  });
+
   it('reads the text after a fallback and counts both attempts', async () => {
     const { fetch } = network(
       200,

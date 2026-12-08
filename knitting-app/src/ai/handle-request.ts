@@ -9,6 +9,8 @@ import { checkFacts } from 'src/ai/fact-check';
 import { redactKeys } from 'src/ai/redact';
 import { overrideScore, runResearch } from 'src/ai/research';
 import { type AiContext } from 'src/ai/run-task';
+import { latestRun, startShortlist, stepShortlist, stopShortlist } from 'src/ai/shortlist';
+import { readShortlistSettings } from 'src/ai/shortlist-settings';
 import { readAiSettings } from 'src/ai/settings';
 import { type CrmClient } from 'src/discovery/crm';
 
@@ -95,6 +97,14 @@ const handle = async (request: AiRouteRequest, dependencies: AiDependencies): Pr
       return saveDraft(client, request);
     case 'checkFacts':
       return checkFacts(context, request);
+    case 'shortlistStatus':
+      return { ...readShortlistSettings(dependencies.settings), run: await latestRun(context) };
+    case 'shortlistStart':
+      return startShortlist(context, readShortlistSettings(dependencies.settings), { count: request.count });
+    case 'shortlistStep':
+      return stepShortlist(context, request.runId);
+    case 'shortlistStop':
+      return stopShortlist(context, request.runId);
     default:
       throw new Error('Knitting does not know that request.');
   }

@@ -10,6 +10,8 @@ export type AiRequest = {
   user: string;
   schema: { [key: string]: unknown };
   maxTokens: number;
+  // Absent for the main model.
+  model?: string;
 };
 
 export type AiResponse = {
@@ -79,20 +81,20 @@ export const claudeClient = ({ apiKey, fetch }: { apiKey: string; fetch?: typeof
   });
 
   return {
-    complete: async ({ system, user, schema, maxTokens }) => {
+    complete: async ({ system, user, schema, maxTokens, model = AI_MODEL }) => {
       let message: Anthropic.Beta.BetaMessage;
 
       try {
         message = await anthropic.beta.messages.create({
-          model: AI_MODEL,
+          model,
           max_tokens: maxTokens,
           // If a safety classifier declines, the API retries once on its recommended model.
-          betas: ['server-side-fallback-2026-07-01'],
-          fallbacks: 'default',
+          // The ranking model has no server-side fallback, so it is not asked for one.
+          ...(model === AI_MODEL ? { betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default' as const } : {}),
           system,
           messages: [{ role: 'user', content: user }],
           // No tools: whatever the supplied text says, the model can only answer in this shape.
-          output_config: { effort: 'medium', format: { type: 'json_schema', schema } },
+          output_config: { effort: model === AI_MODEL ? 'medium' : 'low', format: { type: 'json_schema', schema } },
         });
       } catch (error) {
         throw describeError(error, apiKey);

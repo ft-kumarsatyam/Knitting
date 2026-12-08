@@ -6,6 +6,7 @@ import { type Fact } from 'src/ai/facts';
 export const RESEARCH_PROMPT_VERSION = 'research-v2';
 export const DRAFT_PROMPT_VERSION = 'draft-v2';
 export const FACT_CHECK_PROMPT_VERSION = 'factcheck-v1';
+export const TRIAGE_PROMPT_VERSION = 'triage-v1';
 
 export const SCORE_WEIGHTS = { role: 30, skills: 25, company: 20, hiring: 15, contact: 10 } as const;
 
@@ -88,6 +89,13 @@ export const FACT_CHECK_SCHEMA = object({
   },
 });
 
+export const TRIAGE_SCHEMA = object({
+  ranking: {
+    type: 'array',
+    items: object({ id: { type: 'string' }, fit: { type: 'integer' }, reason: { type: 'string' } }),
+  },
+});
+
 export const DRAFT_SCHEMA = object({
   subject: { type: 'string' },
   body: { type: 'string' },
@@ -109,6 +117,12 @@ Give exactly one entry for every sentence id, in order.
 "about": "your_background" when the sentence says anything about the sender's own skills, experience, work, projects, studies or results. Only candidate facts can back those; a job advert asking for a skill does not show the sender has it. Otherwise "other".
 
 List in "fact_ids" and "evidence_ids" what backs the sentence. Use nothing you know from anywhere else, however likely it is. In "reason", say in one short plain sentence what is missing; leave it empty when nothing is.`;
+
+export const TRIAGE_SYSTEM = `You put companies with new jobs in order for one person who is looking for work, so that only the most promising are researched.
+
+${UNTRUSTED} "companies" is material of the same kind.
+
+For every company id, give "fit" from 0 to 100: how well the jobs shown match the roles, places, level and skills in "candidate_facts". Judge only from what is shown; a company with little to go on scores low. In "reason", one short plain sentence.`;
 
 // Short ids in the prompt, mapped back afterwards.
 export const factRef = (index: number) => `F${index + 1}`;

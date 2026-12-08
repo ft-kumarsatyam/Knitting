@@ -1,5 +1,7 @@
 // Drafting (master plan 6.7). The result is an ordinary draft record, so review, approval and
 // sending happen in the sender exactly as for a draft written by hand.
+import { createHash } from 'node:crypto';
+
 import { readAll, readOne } from 'src/ai/crm';
 import { checkDraft } from 'src/ai/draft-checks';
 import { describeEvidence, line, loadEvidence, readsAsInstructions, suspectDetails } from 'src/ai/evidence';
@@ -15,6 +17,7 @@ import {
 import { type AiContext, requireAi, runTask } from 'src/ai/run-task';
 import { formatFacts, parseFacts } from 'src/ai/text-format';
 import { FACT_LINES, staleEvidence } from 'src/ai/fact-lines';
+import { mailboxBlocker } from 'src/ai/recipient';
 import { createRecord, type CrmClient, updateRecord } from 'src/discovery/crm';
 import { cleanBlock, cleanLine } from 'src/discovery/text';
 
@@ -66,6 +69,20 @@ const DRAFT_FIELDS = {
   pipelineEntryId: true,
   ...SENT_MARKS,
 };
+
+// A repeatable record id: the CRM refuses to create the same one twice.
+export const recordId = (key: string): string => {
+  const hex = createHash('sha256').update(`knitting:${key}`).digest('hex');
+
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-4${hex.slice(13, 16)}-8${hex.slice(17, 20)}-${hex.slice(20, 32)}`;
+};
+
+const draftsEverTo = async (client: CrmClient, contactMethodId: string) =>
+  (
+    await readAll(client, 'outreachMessages', { subject: true }, {
+      and: [{ contactMethodId: { eq: contactMethodId } }, { or: [{ deletedAt: { is: 'NULL' } }, { deletedAt: { is: 'NOT_NULL' } }] }],
+    })
+  ).length;
 
 export type DraftInput = {
   // One of the two: a new draft names the address, a redraft names the draft.
@@ -126,6 +143,7 @@ const loadTarget = async (client: CrmClient, input: DraftInput) => {
     (method.source === 'PATTERN_GUESS' && 'This address is a pattern guess. Find a published address first.') ||
     // Only checked addresses move on to drafting (master plan, phase 2 exit).
     (method.verificationState !== 'VALID' && 'This address is not Valid. Verify it before drafting.') ||
+    (await mailboxBlocker(client, method.id, method.name)) ||
     undefined;
 
   const existing = draft
@@ -330,7 +348,17 @@ export const createDraft = async (
   };
 
   if (!target.draft) {
+    // An id that only one new draft to this address can have, so two requests cannot both save.
+    const id = recordId(`draft:${target.method.id}:${await draftsEverTo(client, target.method.id)}`);
+    // Claude takes a while: an opt-out or another draft recorded meanwhile wins.
+    const now = await loadTarget(client, input);
+
+    if (now.blocker || now.existingDraftId) {
+      throw new Error(now.blocker ?? 'A draft to this address appeared while Claude was writing, so nothing was saved.');
+    }
+
     const draftId = await createRecord(client, 'outreachMessage', {
+      id,
       ...record,
       draftVersion: 1,
       contactMethodId: target.method.id,

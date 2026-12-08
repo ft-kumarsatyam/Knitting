@@ -12,6 +12,8 @@ export type AiContext = {
   // Absent until a key is set.
   ai?: AiClient;
   now: () => Date;
+  // Told what each call is counted at, including a failed one that may have been charged.
+  onCost?: (usd: number) => void;
 };
 
 export const requireAi = ({ ai, settings }: AiContext): AiClient => {
@@ -27,17 +29,18 @@ export const runTask = async <TResult>(
   read: (data: unknown) => TResult,
 ): Promise<{ result: TResult; model: string; costUsd: number }> => {
   const ai = requireAi(context);
-  const { system, user, schema, maxTokens } = task.request;
+  const { system, user, schema, maxTokens, model = AI_MODEL } = task.request;
   const bytes = new TextEncoder().encode(system + user + JSON.stringify(schema)).length;
+  const worstCaseUsd = worstCaseCostUsd(bytes, maxTokens, model);
   const reservation = await reserveBudget(
     context.client,
     context.settings,
     {
       type: task.type,
       name: task.name,
-      model: AI_MODEL,
+      model,
       promptVersion: task.promptVersion,
-      worstCaseUsd: worstCaseCostUsd(bytes, maxTokens),
+      worstCaseUsd,
     },
     context.now(),
   );
@@ -53,12 +56,19 @@ export const runTask = async <TResult>(
       context.settings.apiKey,
     );
 
-    await (known && error.billed === 'no' ? reservation.notCharged(message) : reservation.unknown(message));
+    if (known && error.billed === 'no') {
+      await reservation.notCharged(message);
+    } else {
+      await reservation.unknown(message);
+      context.onCost?.(worstCaseUsd);
+    }
 
     throw new Error(message);
   }
 
   const costUsd = await reservation.done(response.model, response.attempts);
+
+  context.onCost?.(costUsd);
 
   if (response.stopReason === 'refusal') throw new Error('Claude declined this request. Nothing was saved.');
   if (response.stopReason === 'max_tokens') throw new Error('Claude’s answer was cut off. Nothing was saved.');

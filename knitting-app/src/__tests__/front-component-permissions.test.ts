@@ -24,10 +24,14 @@ const READS: Record<string, (client: any) => Promise<unknown>> = {
   'company-research.front-component.tsx': (client) => fetchResearch(client, 'company-id'),
   'draft-editor.front-component.tsx': (client) => fetchEditorDraft(client, 'draft-id'),
   'fact-check.front-component.tsx': (client) => fetchFactCheckDraft(client, 'draft-id'),
+  // Reads everything through the AI route; src/ai/__tests__/shortlist.test.ts checks what it writes.
+  'shortlist.front-component.tsx': async () => undefined,
   'discover.front-component.tsx': (client) => fetchRuns(client),
   'overview.front-component.tsx': (client) => Promise.all([fetchOverview(client), fetchOverviewExtras(client, new Date())]),
   'review-and-send.front-component.tsx': (client) => fetchDraft(client, 'draft-id'),
 };
+
+const ROUTE_ONLY = ['shortlist.front-component.tsx'];
 
 const OBJECT_BY_QUERY_NAME: Record<string, string> = {
   aiUsages: OBJECT_IDS.aiUsage,
@@ -80,7 +84,8 @@ describe('front component permissions', () => {
   it.each(Object.entries(READS))('lets %s read what it asks for', async (_file, read) => {
     const queries = await recordQueries(read);
 
-    expect(queries.length).toBeGreaterThan(0);
+    // A screen that only calls the AI route asks the CRM for nothing itself.
+    expect(queries.length > 0).toBe(!ROUTE_ONLY.includes(_file));
 
     for (const [name, selection] of queries) {
       expect(OBJECT_BY_QUERY_NAME[name], `add ${name} to OBJECT_BY_QUERY_NAME`).toBeDefined();

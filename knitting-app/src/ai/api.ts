@@ -3,6 +3,8 @@ import { type BudgetStatus } from 'src/ai/budget';
 import { type DraftInput, type DraftResult, type DraftText, type PreparedDraft } from 'src/ai/draft';
 import { type FactCheckResult } from 'src/ai/fact-check';
 import { type ResearchInput, type ResearchResult } from 'src/ai/research';
+import { type ShortlistRun } from 'src/ai/shortlist';
+import { type ShortlistSettings } from 'src/ai/shortlist-settings';
 
 export const AI_ROUTE_PATH = '/knitting/ai';
 
@@ -22,7 +24,11 @@ export type AiRouteRequest =
   | ({ action: 'prepareDraft' } & DraftInput)
   | ({ action: 'draft'; excludedFactIds: string[] } & DraftInput)
   | ({ action: 'saveDraft'; draftId: string; base: DraftText } & DraftText)
-  | { action: 'checkFacts'; draftId: string };
+  | { action: 'checkFacts'; draftId: string }
+  | { action: 'shortlistStatus' }
+  | { action: 'shortlistStart'; count?: number }
+  | { action: 'shortlistStep'; runId: string }
+  | { action: 'shortlistStop'; runId: string };
 
 export type AiRouteResponse<TData> = { ok: true; data: TData } | { ok: false; error: string };
 
@@ -49,6 +55,10 @@ export const createAiApi = (rest: RestPoster) => {
     saveDraft: (draftId: string, text: DraftText, base: DraftText) =>
       call<DraftText & { draftVersion: number }>({ action: 'saveDraft', draftId, base, ...text }),
     checkFacts: (draftId: string) => call<FactCheckResult>({ action: 'checkFacts', draftId }),
+    shortlistStatus: () => call<ShortlistSettings & { run?: ShortlistRun }>({ action: 'shortlistStatus' }),
+    shortlistStart: (count?: number) => call<ShortlistRun>({ action: 'shortlistStart', count }),
+    shortlistStep: (runId: string) => call<ShortlistRun>({ action: 'shortlistStep', runId }),
+    shortlistStop: (runId: string) => call<ShortlistRun>({ action: 'shortlistStop', runId }),
   };
 };
 
