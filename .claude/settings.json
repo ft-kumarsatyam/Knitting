@@ -1,7 +1,6 @@
 {
   "permissions": {
     "deny": [
-      "Bash(git push:*)",
       "Bash(gh:*)",
       "Bash(vercel:*)",
       "Bash(docker volume rm:*)",
