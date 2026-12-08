@@ -138,7 +138,7 @@ describe('describeOutcome', () => {
 
     expect(notice.link).toBeUndefined();
     expect(notice.linkProblem).toBe(OUTCOME_TEXT.missingSenderUrl);
-    expect(notice.text).toContain('this address');
+    expect(notice.text).toContain('refuses to email this contact');
   });
 });
 

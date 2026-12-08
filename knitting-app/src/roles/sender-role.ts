@@ -26,6 +26,7 @@ export const SENDER_OBJECTS = [
 export const SENDER_PIPELINE_READ_FIELDS = ['outcome', 'person'];
 
 // Pipeline entry fields hidden from the sender key. Fields the owner adds later are hidden too.
+// `name` is saved as hidden but the server still returns it: a record's title is always readable.
 // Relation fields (company, job opening, campaign, outreach messages) are left alone: the server
 // copies a relation field limit onto the field on the other side, which would hide the draft's
 // pipeline entry from the sender or put limits on objects this role cannot read at all. Through them
@@ -323,7 +324,8 @@ const main = async () => {
   });
 
   console.log(`Role "${SENDER_ROLE_LABEL}" is ready. Locked fields: ${lockedFields.join(', ')}.`);
-  console.log(`Pipeline entry fields it cannot read: ${hiddenPipelineFields.join(', ')}.`);
+  console.log(`Pipeline entry fields it cannot read: ${hiddenPipelineFields.filter((name) => name !== 'name').join(', ')}.`);
+  console.log('It can still read the name of a pipeline entry: the CRM always shows a record title.');
   console.log('Now create a new API key in Settings and give it this role.');
 };
 

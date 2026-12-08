@@ -2,6 +2,8 @@
 
 The tester fills in evidence (command and result, or screenshot path). A box is ticked only with evidence. A gate that fails blocks the work that depends on it.
 
+**Live check: 2026-12-08 08:00 to 08:30 IST, commit `1d19d2b` (app 0.8.1): the rebuilt image and the opt-out and bounce block pass on throwaway copies.** The two things never run before now have: the changed `local/Dockerfile` (built, started fresh, and used to upgrade a copy made from the old image with no record or file changed) and the sender stopping at a CRM opt-out or bounce, against a real CRM with the limited key. One low finding: that key can still read a pipeline entry's name (T36), although the documents said it could not. Fake Gmail and made-up data only; the owner's CRM was not rebuilt. Details: "Live check of 1d19d2b" below. Screenshots are in `docs/screenshots/verify/`.
+
 **Final check: 2026-12-08 07:20 to 08:00 IST, commit `fbd49b1` (app 0.8.0): passes on fakes.** New install and two upgrades from 0.7.2 keep every record; the outcome widget, pipeline entry page, Analytics page, draft body, AI warnings and one widget-to-fake-send run behave in headless Chrome; `test:integration` now passes in one run (T24 closed). Open: low defects only (T34, T35 and the older ones below). No real email or Claude call. Details: "Final check" below. Screenshots are in `docs/screenshots/m4/`.
 
 **M3 test: 2026-12-08 06:03 to 06:49 IST. Commit `44b2561` (app 0.7.2): M3 passes on a fake Claude.** The first build tried, `3072a6b` (app 0.7.0), **did not install**, new or as an upgrade (M3-1 below). On 0.7.2: new install and upgrade from 0.6.3 work and keep every record, and the no-key state, research, score override, drafting with facts removed, budget alert and stop, and an AI draft sent through the fake Gmail behave. Open: T26 to T33 below; none lets anything be sent without approval or spend past the stop. **No real Claude call was made**, so what a real model writes, and whether the real API accepts this request, are untested. Details: "M3 test" below. Screenshots are in `docs/screenshots/m3/`.
@@ -314,9 +316,52 @@ Rechecked on 0.6.2. `node knitting-app/src/roles/sender-role.ts` ran twice clean
 - Writes: the four sender fields; `updatedAt` is also accepted.
 - Refused: `createdAt`, `createdBy`, `deletedAt`, `position`, body, subject, contact method, pipeline entry, facts, evidence, model, prompt and draft version; all other writes. The discovery route refuses this key.
 
+## Live check of 1d19d2b (rebuilt image, opt-out and bounce block)
+
+The owner's CRM was stopped with `./local/knitting.sh stop` during the test (database shut down cleanly) and started again afterwards: `/healthz` 200, still on its old image and volumes. Throwaway copies used their own app keys and sender database.
+
+### Image
+| Check | Result | Evidence |
+|---|---|---|
+| `docker build -t knitting-local:verify local` | passed | "rebranded 150 files", image `c17d96c292cb` |
+| Fresh start on empty volumes | passed | healthy in 1 minute, no restart, 0 users and 0 workspaces (no demo). Two "relation does not exist" database errors before migrations ran |
+| Configuration from environment only | passed | log: "Using environment variables only for configuration". Setting `CODE_INTERPRETER_TYPE` through the admin panel API as server admin: "Database configuration is disabled or unavailable". The old image does not log that line |
+| Code interpreter off | passed | server and worker processes have `CODE_INTERPRETER_TYPE=DISABLED`; the server's driver factory gives `DisabledDriver`, which refuses to run code |
+| Page branded Knitting | passed | title and manifest "Knitting", logo, sidebar, no "Twenty" on the sign-in page (`1-sign-in.png`) |
+
+### Owner rebuild steps (`OWNER_TASKS.md` 2a), rehearsed
+On a copy made from the owner's current image, with app 0.8.1 installed and made-up records, using copies of `knitting.sh` and `backup.sh` with throwaway names. Steps 1 to 5 each did what they say: backup saved and verified, clean stop, old image kept, container removed with both named volumes left, build and start healthy, step 5 printed its line. Before and after: every workspace table had the same row count and content hash, the counts of users, API keys, roles, apps, objects and fields were the same, and all 121 stored files were identical. Sign-in worked afterwards. `knitting.sh install-app` on the old image also worked (T25 repeat run not retried).
+
+Not tested: the owner's own container and data, whether an already open browser session survives, and the "waiting background jobs are dropped" warning.
+
+### Opt out and Bounced, real CRM, limited key, fake Gmail
+Over HTTP with the same forms the pages post.
+
+| Case | Result |
+|---|---|
+| Normal draft: approve, confirm, send | passed: fake Gmail accepted it, CRM shows Sent with time and ids |
+| Opt out on the draft's own entry, after approval | passed: Send refused and approval withdrawn; Approve refused; the old approval sends nothing |
+| Bounced, the same | passed |
+| Opt out on `delta@`, draft to `delta+jobs@` (another person, no entry) | passed: confirmation page offers no Send, Send refused and withdraws, Approve refused, review page links to the entry |
+| Bounced on `go.lf.tester@gmail.com`, draft to `golftester+crm@googlemail.com` | passed |
+| Look-alike outside Gmail (`del.ta@` while `delta@` is opted out) | passed: not blocked, sent |
+| Outcome set back to None, or the entry deleted | block lifts, as the CRM notice says |
+| Sender role without pipeline entry access (made before 0.8.1) | passed: Approve and Send refused ("could not reach Knitting"), nothing sent; the same key works after running the role script again |
+| Filters and paging | passed: the sender's `TwentyCrm` read 121 contact methods (2 pages), 230 emails (3 pages) and 133 blocking entries (2 pages); all 133 found, including one linked only through an email on each page. Addresses with `'`, `_`, `%`, `\` accepted |
+| Suppression list | unchanged (0 rows), as designed |
+
+Approval is withdrawn when Send is pressed. Opening the review or confirmation page shows the reason and offers no working Send but leaves the approval in place, which `CONTRACT.md` 2 allows.
+
+Role limits: `stage`, `leadScore`, `rationale`, `lastActivityAt` are refused on read, filter, sort, group and nested reads; writing or creating an entry and reading companies are refused. `outcome` and `person` are readable. **`name` is readable too** (T36).
+
+CRM notice on the pipeline entry page reads correctly for Opt out and Bounced (`2-*.png`, `3-*.png`), no page errors. With no draft on the entry it says "No email address is linked here" and then "refuses to email this address" (T37, `4-*.png`).
+
+### Suites at `1d19d2b`
+Sender typecheck clean, 562 tests in 33 files pass (holds the section 14 concurrency cases; one run, not 20, and the live concurrency script was not repeated). App typecheck clean, 707 tests in 32 files pass. `test:integration` and the fake-AI browser flow were not run.
+
 ## Master plan section 16
 
-As of `fbd49b1` (app 0.8.0). Rows not touched by the final check keep their earlier evidence.
+As of `1d19d2b` (app 0.8.1). Rows not touched by the live check keep their earlier evidence.
 
 | Item | Result |
 |---|---|
@@ -330,15 +375,19 @@ As of `fbd49b1` (app 0.8.0). Rows not touched by the final check keep their earl
 | 400 per month enforced by the database and concurrency-tested | passed |
 | Ambiguous outcomes cannot cause blind duplicates | passed (fake Gmail) |
 | Global kill switch | passed |
-| Opt-outs and suppression | passed. A CRM outcome does not suppress by itself: the screen tells the owner to add the address |
+| Opt-outs and suppression | passed. A CRM Opt out or Bounced now stops sending (live check); it does not add to the suppression list, and the screen tells the owner to add the address |
 | No automatic sending or follow-up | passed |
-| Tests and documentation updated | passed: app 702, sender 492, integration 10 of 10 |
+| Tests and documentation updated | passed: app 707, sender 562 (`1d19d2b`); integration 10 of 10 last run at `fbd49b1`. T36 doc mismatch corrected afterwards |
 | Licence and deployment implications documented | passed: `DEPLOY_RUNBOOK.md`. The licence review itself is an owner task |
 
 ## Open defects
 
 | Id | Severity | Defect | Owner |
 |---|---|---|---|
+| T36 | low | The sender's limited key can read a pipeline entry's **name** (`campaignContacts { name }`, filter by name, REST). The role saves the block, but the CRM always allows reading a record's title field (`isLabelIdentifierAlwaysReadable`). `sender-role.ts` (comments, output, self-check), `CONTRACT.md` 3a and its test say it is hidden. The sender itself never asks for it, and it cannot change what is sent. `OWNER_TASKS.md` wording corrected. | integrations, lead (contract) |
+| T37 | low | CRM notice on a pipeline entry with no draft: "No email address is linked here" is followed by "the sender refuses to email this address". It should say it refuses this person's addresses. | frontend |
+
+T36 and T37 follow-up: the wording in `sender-role.ts`, `CONTRACT.md` 3a and the notice is corrected (unit tests only, not re-checked live). The name stays readable; that is how the CRM works.
 | T34 | low | Analytics at 390px: the reply counts are off screen (a long unwrapped cell makes the table scroll sideways), Source quality columns are cut, and the "Sources" header breaks letter by letter (`analytics-narrow.png`). | frontend |
 | T35 | low | Outcome option colours in the CRM field do not fit the meaning (Rejection green, Interview orange, No response red) and differ from the widget's tags; the list offers both "No Outcome" and "None". | integrations |
 | T28 | low | **Fixed; unit tests only.** If an API error message repeats the key, the screen hides it but the AI task record's "Note" stores it as text. Only seen with the fake; the real API is not known to repeat keys. | ai |

@@ -92,7 +92,8 @@ const noticeFor = (snapshot: OutcomeSnapshot, senderUrl: SenderUrl): Suppression
   if (outcome !== 'OPT_OUT' && outcome !== 'BOUNCED') return undefined;
 
   const isOptOut = outcome === 'OPT_OUT';
-  const who = snapshot.addresses.length === 1 ? snapshot.addresses[0] : 'this address';
+  const who =
+    snapshot.addresses.length === 0 ? 'this contact' : snapshot.addresses.length === 1 ? snapshot.addresses[0] : 'this address';
 
   return {
     title: isOptOut
