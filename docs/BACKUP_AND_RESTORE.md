@@ -13,7 +13,7 @@ Each run makes a folder `local/backups/knitting-YYYYMMDD-HHMMSS/` (about 39 MB t
 | `crm-db.dump.enc` | CRM database |
 | `crm-files.tar.gz.enc` | uploaded files and installed app code |
 | `sender-db.dump.enc` | approvals, quota, suppression list, audit log, Gmail token |
-| `secrets.tar.gz.enc` | `local/.env`, `local/sender-db.env`, `knitting-sender/.env.local` (the encryption keys) |
+| `secrets.tar.gz.enc` | `local/.env`, `local/sender-db.env`, `sender/.env.local` (the encryption keys) |
 | `SHA256SUMS` | detects a damaged or incomplete file |
 
 **Two things only you can do**
@@ -46,9 +46,9 @@ Stop the sender (Ctrl+C), then:
 docker stop knitting-sender-db
 SENDER_DB_ENV_FILE="$PWD/local/sender-db.env" SENDER_DB_PUBLISH=127.0.0.1:55440 \
   ./local/restore.sh sender local/backups/knitting-<stamp> knitting-sender-db-r1
-cd knitting-sender && npm run db:setup && npm start
+cd sender && npm run db:setup && npm start
 ```
-`db:setup` sets the sender's database password again from `knitting-sender/.env.local`. Keep that file: without `SENDER_ENCRYPTION_KEY` you must reconnect Gmail. Back up afterwards with `SENDER_DB_CONTAINER=knitting-sender-db-r1`.
+`db:setup` sets the sender's database password again from `sender/.env.local`. Keep that file: without `SENDER_ENCRYPTION_KEY` you must reconnect Gmail. Back up afterwards with `SENDER_DB_CONTAINER=knitting-sender-db-r1`.
 
 **Before you turn sending on again**
 1. Look in Gmail Sent for anything sent after the backup time. The restored copy does not know about it: reject those drafts, and count them against the 400 yourself (the restored counter is low).

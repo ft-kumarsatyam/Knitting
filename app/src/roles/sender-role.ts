@@ -5,7 +5,7 @@
 // workspace role through the metadata API. Run once after installing the app,
 // and again after any change to outreach message or pipeline entry fields:
 //
-//   TWENTY_API_KEY=<an Admin key> node knitting-app/src/roles/sender-role.ts
+//   TWENTY_API_KEY=<an Admin key> node app/src/roles/sender-role.ts
 //
 // No imports from the app on purpose: plain Node must be able to run this file.
 import { realpathSync } from 'node:fs';

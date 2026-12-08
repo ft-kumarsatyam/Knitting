@@ -19,7 +19,7 @@ The tester fills in evidence (command and result, or screenshot path). A box is 
 ## G1 Design (before screens are built)
 - [x] `DESIGN_SPEC.md` covers every screen in master plan 19.3 with loading, empty, error and filled states.
   - Evidence: all ten 19.3 screens are in the section 9 table; their state text read in sections 1.10, 2.2 to 2.5 and 4.1 to 4.10. Outreach pipeline and parts of Jobs rely on the CRM's native states.
-- [ ] It follows `knitting/DESIGN.md` and the current UI in `knitting-app/`.
+- [ ] It follows `knitting/DESIGN.md` and the current UI in `app/`.
   - Partly checked only: sender and CRM screenshots share the look (aubergine sidebar, plum accent, serif headings). No line-by-line audit. Known difference: DESIGN.md asks for a command for every action; M1 command items were left out.
 
 ## G2 Sending safety (before any other part may rely on the sender)
@@ -378,7 +378,7 @@ Also: bad CSRF token 403, CRM origin 403, a CRM API key instead of a session is 
 
 ## Sender role limits (key created in Settings with role "Knitting sender")
 
-Rechecked on 0.6.2. `node knitting-app/src/roles/sender-role.ts` ran twice cleanly.
+Rechecked on 0.6.2. `node app/src/roles/sender-role.ts` ran twice cleanly.
 - Reads: `outreachMessages`, `contactMethods`, `people`, `workspaceMembers`, `inboxThreads`, `inboxThreadParticipants`. Companies, discovery sources, discovery runs and the other objects are refused.
 - Writes: the four sender fields; `updatedAt` is also accepted.
 - Refused: `createdAt`, `createdBy`, `deletedAt`, `position`, body, subject, contact method, pipeline entry, facts, evidence, model, prompt and draft version; all other writes. The discovery route refuses this key.

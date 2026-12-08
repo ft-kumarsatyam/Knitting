@@ -38,7 +38,7 @@ Everything is fake: no email leaves your Mac and your CRM is not used. The one f
 
 1. In a terminal. It asks for a login name (press Enter for `owner`), then a password of 12 or more characters, twice. Nothing shows as you type.
    ```
-   cd "$HOME/Desktop/CRM Satyam/knitting-sender"
+   cd "$HOME/Desktop/CRM Satyam/sender"
    [ -d "$TMPDIR" ] || export TMPDIR=/tmp
    docker info >/dev/null 2>&1 || colima start
    docker start knitting-sender-db

@@ -1,7 +1,7 @@
 import { html, marked, type SafeHtml } from './html.ts';
 
 /**
- * The CRM's drafting step (knitting-app/src/ai/draft.ts) starts a draft's evidence text
+ * The CRM's drafting step (app/src/ai/draft.ts) starts a draft's evidence text
  * with a "Check before approving:" section: the "written by AI" line and the warnings,
  * one "- " line each. This only shows those lines near Approve and Send (T27).
  *
@@ -18,7 +18,7 @@ const shorten = (text: string): string => {
   return chars.length > MAX_CHARS ? `${chars.slice(0, MAX_CHARS).join('')}…` : text;
 };
 
-// The fact check's lines (knitting-app/src/ai/fact-lines.ts). A result ends with "[text xxxxxxxx]", a
+// The fact check's lines (app/src/ai/fact-lines.ts). A result ends with "[text xxxxxxxx]", a
 // reference of the subject and body it was made for. The sender computes the same reference from the
 // text it shows: a result for other text is shown as out of date, never as current (review finding L1).
 const FACT = 'Fact check: ';
@@ -33,7 +33,7 @@ const FACT_FIXED = new Set([
 const FACT_REF = /\s*\[text ([0-9a-f]{8})\]$/;
 
 /**
- * The same reference as textRef in knitting-app/src/ai/fact-lines.ts (FNV-1a over the trimmed subject on
+ * The same reference as textRef in app/src/ai/fact-lines.ts (FNV-1a over the trimmed subject on
  * one line and the trimmed body with \n line endings). It notices a change of text; it is not a security
  * measure. A test compares the two.
  */

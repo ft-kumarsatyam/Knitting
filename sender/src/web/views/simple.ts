@@ -16,7 +16,7 @@ export const loginPage = (m: LoginModel): string => {
       : m.error === 'locked'
         ? `Too many attempts. Try again in ${m.lockedMinutes} minute${m.lockedMinutes === 1 ? '' : 's'}.`
         : m.error === 'no_owner'
-          ? 'No owner password is set yet. Run npm run set-password in knitting-sender first.'
+          ? 'No owner password is set yet. Run npm run set-password in the sender folder first.'
           : null;
 
   return bare(

@@ -17,7 +17,7 @@ SENDER_DB_CONTAINER=${SENDER_DB_CONTAINER:-knitting-sender-db}
 SENDER_DB_NAME=${SENDER_DB_NAME:-knitting_sender}
 SENDER_DB_PORT=${SENDER_DB_PORT:-5432}
 # Settings files holding the encryption keys. Without them a restored database cannot be read.
-SECRET_FILES=${KNITTING_SECRET_FILES:-"$HERE/.env:$HERE/sender-db.env:$HERE/../knitting-sender/.env.local"}
+SECRET_FILES=${KNITTING_SECRET_FILES:-"$HERE/.env:$HERE/sender-db.env:$HERE/../sender/.env.local"}
 
 umask 077
 mkdir -p "$DIR" "$(dirname "$KEY")"

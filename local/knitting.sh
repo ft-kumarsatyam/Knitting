@@ -8,7 +8,7 @@ NAME=${KNITTING_NAME:-knitting}
 PORT=${KNITTING_PORT:-2020} # with KNITTING_NAME, runs a throwaway copy beside the real one
 URL=http://localhost:$PORT
 [ -d "${TMPDIR:-/tmp}" ] || export TMPDIR=/tmp
-SENDER_DIR=${KNITTING_SENDER_DIR:-$HERE/../knitting-sender}
+SENDER_DIR=${KNITTING_SENDER_DIR:-$HERE/../sender}
 SENDER_DB=${KNITTING_SENDER_DB:-knitting-sender-db}
 SENDER_PID=$HERE/logs/sender.pid
 SENDER_LOG=$HERE/logs/sender.log
@@ -89,7 +89,7 @@ case "${1:-}" in
     inside() { docker exec -w /tmp/knitting-app -e TWENTY_API_KEY -e TWENTY_API_URL "$NAME" "$@"; }
     docker exec "$NAME" rm -rf /tmp/knitting-app
     docker exec "$NAME" mkdir -p /tmp/knitting-app
-    COPYFILE_DISABLE=1 tar -C "${KNITTING_APP_DIR:-$HERE/../knitting-app}" --exclude node_modules --exclude .yarn -cf - . |
+    COPYFILE_DISABLE=1 tar -C "${KNITTING_APP_DIR:-$HERE/../app}" --exclude node_modules --exclude .yarn -cf - . |
       docker exec -i "$NAME" tar -C /tmp/knitting-app -xf -
     inside yarn install --immutable
     # Packaging with the worker running can exhaust a 4 GB VM; installing needs it back.

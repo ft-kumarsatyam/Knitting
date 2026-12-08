@@ -29,7 +29,7 @@ snapshot() {
   if git -C "$REPO" rev-parse -q --verify HEAD >/dev/null 2>&1; then
     git -C "$REPO" archive "${KNITTING_REF:-HEAD}" "$@" | tar -xf - -C "$dir"
   else
-    (cd "$REPO" && tar --exclude node_modules --exclude .yarn --exclude knitting-sender/data --exclude '*.env' \
+    (cd "$REPO" && tar --exclude node_modules --exclude .yarn --exclude sender/data --exclude '*.env' \
       --exclude '.env*' --exclude local/backups -cf - "$@") | tar -xf - -C "$dir"
   fi
   echo "$dir"
@@ -67,9 +67,9 @@ EOF
   build)
     [ -f "$SECRETS/deploy.env" ] || die "Run: $0 init"
     tag=${KNITTING_TAG:-$(git -C "$REPO" rev-parse --short "${KNITTING_REF:-HEAD}" 2>/dev/null || date +%Y%m%d%H%M)}
-    src=$(snapshot local deploy knitting-sender)
+    src=$(snapshot local deploy sender)
     docker build -f "$src/deploy/crm.Dockerfile" -t "knitting-crm:$tag" "$src/local"
-    docker build -f "$src/deploy/sender.Dockerfile" -t "knitting-sender:$tag" "$src/knitting-sender"
+    docker build -f "$src/deploy/sender.Dockerfile" -t "knitting-sender:$tag" "$src/sender"
     rm -rf "$src"
     old=$(setting KNITTING_TAG)
     { grep -v '^KNITTING_TAG' "$SECRETS/deploy.env"
@@ -120,9 +120,9 @@ EOF
         ca=(-e NODE_EXTRA_CA_CERTS=/tmp/ca.crt) ;;
     esac
     inside() { docker exec -w /tmp/knitting-app -e TWENTY_API_KEY -e TWENTY_API_URL ${ca[@]+"${ca[@]}"} "$tool" "$@"; }
-    src=$(snapshot knitting-app)
+    src=$(snapshot app)
     docker exec "$tool" mkdir -p /tmp/knitting-app
-    COPYFILE_DISABLE=1 tar -C "$src/knitting-app" -cf - . | docker exec -i "$tool" tar -C /tmp/knitting-app -xf -
+    COPYFILE_DISABLE=1 tar -C "$src/app" -cf - . | docker exec -i "$tool" tar -C /tmp/knitting-app -xf -
     rm -rf "$src"
     docker exec -i "$tool" sh -c 'cat > /tmp/app-publish.sh' < "$REPO/local/app-publish.sh"
     docker exec "$tool" corepack enable

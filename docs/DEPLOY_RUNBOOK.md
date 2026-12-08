@@ -35,7 +35,7 @@ Production differs from your Mac: `NODE_ENV=production`; logic functions switche
 5. **Sign up at `https://crm.your-domain` straight away.** The first visitor owns the workspace; the allow-list is what keeps others out until then. Then turn off the public invite link under Settings > Members.
 6. Create an API key (Settings > Developers, role Admin), then `sudo ./deploy/knitting-prod.sh install-app` and paste it.
 7. In the CRM, Settings > Apps > Knitting: set "Sender address" (`SENDER_URL`) to `https://send.your-domain`. Put your Claude key there if you use AI.
-8. Sender key: on your Mac, `read -rs TWENTY_API_KEY && export TWENTY_API_KEY`, paste the Admin key, then `TWENTY_API_URL=https://crm.your-domain node knitting-app/src/roles/sender-role.ts; unset TWENTY_API_KEY`. In the CRM create a key with the role "Knitting sender".
+8. Sender key: on your Mac, `read -rs TWENTY_API_KEY && export TWENTY_API_KEY`, paste the Admin key, then `TWENTY_API_URL=https://crm.your-domain node app/src/roles/sender-role.ts; unset TWENTY_API_KEY`. In the CRM create a key with the role "Knitting sender".
 9. In `/etc/knitting/sender.env` set `KNITTING_CRM_MODE=twenty` and add `KNITTING_CRM_API_KEY=` with that key. `sudo ./deploy/knitting-prod.sh up` again.
 10. `sudo ./deploy/knitting-prod.sh set-password`, then sign in at `https://send.your-domain`.
 11. Gmail, when you are ready: in `sender.env` set `GMAIL_MODE=google` and add `SENDER_FROM_ADDRESS`, `GOOGLE_OAUTH_CLIENT_ID`, `GOOGLE_OAUTH_CLIENT_SECRET` (single-quote a value containing `$`). In Google, add the redirect URI `https://send.your-domain/oauth/google/callback`. Run `up`, then Sending controls > Connect Gmail.

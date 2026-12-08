@@ -3,7 +3,7 @@ import { type SenderUrl } from 'src/components/sender-url';
 // The line above the framed sender on the Approvals page. Text only and links: the CRM never calls the sender.
 export const APPROVALS_HEADER_TEXT = {
   lead: 'Approving and sending happen in the Knitting sender, shown below with its own sign-in. Nothing else in Knitting can approve or send.',
-  notLoading: 'If the sender below does not load, start it (npm start in knitting-sender) or open it in its own tab.',
+  notLoading: 'If the sender below does not load, start it (npm start in the sender folder) or open it in its own tab.',
   ownTab: 'Open the sender in its own tab',
   missing: 'The sender address is not set. Add SENDER_URL to the Knitting app settings.',
   invalid: (value: string) => `The sender address “${value}” is not a web address. Fix SENDER_URL in the Knitting app settings.`,

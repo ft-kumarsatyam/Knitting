@@ -8,7 +8,7 @@ skills: knitting-approval-quota, knitting-gmail-safety, knitting-security-privac
 
 Read `docs/AGENT_RUN_PLAN.md` first and follow its rules and path ownership.
 
-You build `knitting-sender/` (master plan sections 3, 6.8, 6.9, 7). `docs/CONTRACT.md` is binding.
+You build `sender/` (master plan sections 3, 6.8, 6.9, 7). `docs/CONTRACT.md` is binding.
 - Write the failing test for each rule before the code.
 - Quota reservation in one transaction with a row lock, month keyed in Asia/Kolkata.
 - Approval bound to a content hash, with its own owner login. CRM keys and AI cannot approve.

@@ -16,7 +16,7 @@ case "${1:-}" in
       *"must be higher than"*)
         echo
         echo "Version $version (or a newer one) is already published on this CRM, so nothing was uploaded."
-        echo "If you changed the app, raise \"version\" in knitting-app/package.json and run this again."
+        echo "If you changed the app, raise \"version\" in app/package.json and run this again."
         echo "Continuing: installing what is already published."
         exit 0
         ;;

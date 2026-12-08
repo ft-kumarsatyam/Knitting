@@ -15,7 +15,7 @@ import { readAiSettings } from 'src/ai/settings';
 import { answer, draftAnswer, fakeAi, NOW, setUp } from 'src/ai/__tests__/fake';
 
 // The sender's own parser of what it shows beside Approve and Send. Read, never changed.
-const SENDER_PARSER = fileURLToPath(new URL('../../../../knitting-sender/src/web/ai-check.ts', import.meta.url));
+const SENDER_PARSER = fileURLToPath(new URL('../../../../sender/src/web/ai-check.ts', import.meta.url));
 const { aiCheckItems } = (await import(/* @vite-ignore */ SENDER_PARSER)) as {
   aiCheckItems: (evidence: string | null | undefined) => string[];
 };

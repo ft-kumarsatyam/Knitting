@@ -8,7 +8,7 @@ import type { Shell } from '../../src/web/views/layout.ts';
 import { reviewPage, type ReviewModel } from '../../src/web/views/review.ts';
 
 // T27: the "written by AI, check every claim" notice and its warnings sit in the draft's
-// evidence text under "Check before approving:" (knitting-app/src/ai/draft.ts). They must
+// evidence text under "Check before approving:" (app/src/ai/draft.ts). They must
 // show above Approve and Send, escaped and with hidden characters marked, and change nothing else.
 
 const AI_NOTE =
@@ -228,7 +228,7 @@ describe('send confirmation shows the AI notice above Send now (T27)', () => {
 });
 
 // Review finding L1: a fact check result names the text it was made for ("[text xxxxxxxx]", computed
-// by knitting-app/src/ai/fact-lines.ts). The sender must compute the same reference from the text it
+// by app/src/ai/fact-lines.ts). The sender must compute the same reference from the text it
 // shows and call a result for other text out of date, never show it as current.
 describe('a fact check result made for other text shows as out of date (L1)', () => {
   type FactLines = {
@@ -236,7 +236,7 @@ describe('a fact check result made for other text shows as out of date (L1)', ()
     writeFactLines: (evidence: string | null | undefined, lines: string[]) => string;
     FACT_LINES: { notRun: string; stale: string; failed: string };
   };
-  const appPath = new URL('../../../knitting-app/src/ai/fact-lines.ts', import.meta.url).href;
+  const appPath = new URL('../../../app/src/ai/fact-lines.ts', import.meta.url).href;
   const load = async (): Promise<FactLines> => (await import(/* @vite-ignore */ appPath)) as FactLines;
 
   const SUBJECT = 'Backend role at Northwind Labs';

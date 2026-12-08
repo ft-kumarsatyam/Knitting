@@ -94,7 +94,7 @@ bash packages/twenty-utils/setup-dev-env.sh
 ## 9. Phase 1 plan (after review)
 Prerequisite: a fork to hold the rename; a Knitting image built from it (CI or after freeing disk); Node 26 for app tooling.
 
-New folder `knitting-app/`, scaffolded with `create-twenty-app`, following `twenty-apps/examples/postcard`:
+New folder `app/`, scaffolded with `create-twenty-app`, following `twenty-apps/examples/postcard`:
 - `src/application.config.ts`, `src/roles/` (no `SEND_EMAIL_TOOL`)
 - `src/objects/`: candidateProfile, candidateSkill, project, job, contactMethod, outreachCampaign, campaignContact
 - `src/fields/`: relations and extra fields on company and person

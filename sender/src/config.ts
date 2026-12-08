@@ -5,7 +5,7 @@ import { ADMIN_ENV_FILE, APP_DATABASE, APP_DB_ROLE, LOCAL_ENV_FILE, SENDER_ROOT 
 import { parseFrameAncestor } from './http/frame.ts';
 
 /**
- * Settings come from knitting-sender/.env.local (git-ignored), overridden by the
+ * Settings come from sender/.env.local (git-ignored), overridden by the
  * process environment. Names are listed in README.md and docs/OWNER_TASKS.md.
  */
 export type Config = {
@@ -31,7 +31,7 @@ export type Config = {
 const required = (env: Record<string, string | undefined>, name: string): string => {
   const value = env[name];
 
-  if (!value) throw new Error(`Set ${name} in knitting-sender/.env.local (see README.md).`);
+  if (!value) throw new Error(`Set ${name} in sender/.env.local (see README.md).`);
 
   return value;
 };

@@ -8,11 +8,11 @@ Every agent reads this first. Requirements: `KNITTING_Implementation_Master_Plan
 | Path | What | Writer |
 |---|---|---|
 | `docs/DESIGN_SPEC.md` | screen specifications | knitting-designer |
-| `knitting-sender/` (new) | approval, quota, suppression, kill switch, Gmail adapter. TypeScript, Fastify, `pg`, Vitest, port 3100 | knitting-backend |
-| `knitting-sender/src/web/` | approval page, server-rendered | knitting-frontend |
-| `knitting-app/src/{objects,fields,constants,roles,discovery,contacts}` | CRM data model, sources, import, verification | knitting-integrations |
-| `knitting-app/src/ai/` | research, scoring, drafting | knitting-ai |
-| `knitting-app/src/{front-components,components,page-layouts,views,navigation-menu-items}` | CRM screens | knitting-frontend |
+| `sender/` (new) | approval, quota, suppression, kill switch, Gmail adapter. TypeScript, Fastify, `pg`, Vitest, port 3100 | knitting-backend |
+| `sender/src/web/` | approval page, server-rendered | knitting-frontend |
+| `app/src/{objects,fields,constants,roles,discovery,contacts}` | CRM data model, sources, import, verification | knitting-integrations |
+| `app/src/ai/` | research, scoring, drafting | knitting-ai |
+| `app/src/{front-components,components,page-layouts,views,navigation-menu-items}` | CRM screens | knitting-frontend |
 | `local/`, deployment files | run, backup, restore | knitting-devops |
 | tests across parts | integration, concurrency, end to end | knitting-tester |
 | nothing | review | knitting-reviewer |
@@ -22,7 +22,7 @@ Need a change in someone else's path? Report it to the lead; do not edit it.
 ## Order (at most 3 agents at once; the Docker VM has 4 GB)
 Build in milestones. Each ends with something the owner can open and try, and a commit. Do not start the next until the current one works.
 
-0. Lead: check each agent loads; `git init` for local checkpoints (not inside `knitting/`) with secrets ignored; commit the starting state. If another session is still editing `knitting-app/` or `local/`, start with work that touches neither (sender, design) and wait before the rest.
+0. Lead: check each agent loads; `git init` for local checkpoints (not inside `knitting/`) with secrets ignored; commit the starting state. If another session is still editing `app/` or `local/`, start with work that touches neither (sender, design) and wait before the rest.
 - **M1, one message end to end (most important).** A contact and draft entered by hand, reviewed, approved and sent through fake Gmail, with status back in the CRM. designer (G1), backend (G2), integrations (`outreachMessage` only), frontend (review page), reviewer, tester.
 - **M2, contacts and jobs.** CSV import, deduplication, verification, then public sources. Details: `M2_DISCOVERY_PLAN.md`.
 - **M3, AI.** Research, scoring and drafting with fake responses.

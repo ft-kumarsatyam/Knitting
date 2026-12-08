@@ -7,7 +7,7 @@ Requirements: `docs/KNITTING_Implementation_Master_Plan.md`, sections 1, 4, 15, 
 
 ## Do
 - Check docs/KNITTING_REPOSITORY_AUDIT.md and docs/PHASE_1_HANDOFF.md for the current design.
-- Put product data and UI in knitting-app/; put anything that can send mail, approve or count quota in the separate sender service.
+- Put product data and UI in app/; put anything that can send mail, approve or count quota in the separate sender service.
 - Record a design change in the audit before building it.
 
 ## Do not

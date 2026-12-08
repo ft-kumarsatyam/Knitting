@@ -7,7 +7,7 @@ Done means working inside the owner's own CRM, not only on test copies:
 3. Open screen defects fixed (`fix/polish`).
 4. Security review, then a live test in a real CRM (the owner's CRM is paused for it; announce first).
 5. Knitting installed in the owner's CRM and walked through there. **Needs the owner:** an Admin API key typed into `./local/knitting.sh install-app`.
-After the live test and review (owner asked): rename `knitting-app/` to `app/` and `knitting-sender/` to `sender/`, fix every path, re-run tests. (The nested `knitting/` folder was deleted on 8 Dec with the owner's approval; its rename commit is in `local/backups/twenty-rename-dd0d1af8.patch`.)
+After the live test and review (owner asked): rename `app/` to `app/` and `sender/` to `sender/`, fix every path, re-run tests. (The nested `knitting/` folder was deleted on 8 Dec with the owner's approval; its rename commit is in `local/backups/twenty-rename-dd0d1af8.patch`.)
 Only the owner can do: that API key, the sender password, the Claude API key, the Google OAuth client and mailbox, a server.
 
 The lead updates this after every agent finishes, so a new session can continue after a stop or usage limit. Never mark work done without its evidence.
@@ -47,7 +47,7 @@ The lead updates this after every agent finishes, so a new session can continue 
 | M2 | reviewer (sender changes) | done: 423 tests pass; nothing critical, high or medium | | G2 still passes | For M4 backend: L-A suppression remove page should show and post the listed entry and audit it; L-D block or warn on 'not sent' when a Gmail id is stored; stop-race note. L-B does not affect the owner's database (002 applied while empty). |
 | M1 leftovers | devops (T9) | fixed for `knitting.sh stop` (tested on a throwaway) | next commit | | Plain `docker stop` and a reboot are still affected. Use `knitting.sh stop` (with KNITTING_NAME for copies). Leftover `knitting-t-t9`: removal was denied to the agent, so it is in OWNER_TASKS. |
 | M1 leftovers | backend (T10, T12) | fixed; 423 tests pass (lead re-ran) | next commit | | Ctrl+C not yet tried on a real `npm start`: tester to confirm. |
-| M1 | integrations (`outreachMessage`) | built; typecheck and 28 unit tests pass (lead re-ran) | see git log | | App 0.4.0. Not installed on any CRM. Tester: install, upgrade from 0.3.1, run `node knitting-app/src/roles/sender-role.ts` and prove its limits. |
+| M1 | integrations (`outreachMessage`) | built; typecheck and 28 unit tests pass (lead re-ran) | see git log | | App 0.4.0. Not installed on any CRM. Tester: install, upgrade from 0.3.1, run `node app/src/roles/sender-role.ts` and prove its limits. |
 | M1 | open notes | | | | `draftVersion` never increments (hash covers text edits). Sender key setting name still missing in OWNER_TASKS. Overview 'awaiting approval' counts pipeline entries, not messages. `factsUsed`/`evidence` are plain text: decide before M3. |
 | M1 | frontend (CRM side) | built; typecheck and 56 unit tests pass (lead re-ran) | see git log | G5 pending | App 0.5.0. Not seen in a real CRM. Tester: throwaway install; widget, views, record tabs. Left out: Approvals sidebar link, overview 'results to check' row, command items; `senderUpdatedAt` field (integrations). |
 | M2 | note | | | | `M2_DISCOVERY_PLAN.md` and its link in the run plan were added during the run, not by this lead or its agents (probably another chat). Read it before M2. Lead left both uncommitted. |

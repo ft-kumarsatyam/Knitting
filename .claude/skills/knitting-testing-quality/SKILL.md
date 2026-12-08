@@ -6,7 +6,7 @@ description: Unit, integration and concurrency testing. Use for all implementati
 Requirements: `docs/KNITTING_Implementation_Master_Plan.md`, sections 14. Inspect the actual code before assuming a path or API.
 
 ## Do
-- In knitting-app run typecheck, test and test:integration.
+- In app/ run typecheck, test and test:integration.
 - Integration tests need a local server on port 2020.
 - Report what was not run.
 

@@ -18,7 +18,7 @@ export type TwentyCrmOptions = {
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-// Field names verified against knitting-app/src/objects/outreach-message.object.ts, contact-method.object.ts and
+// Field names verified against app/src/objects/outreach-message.object.ts, contact-method.object.ts and
 // their relations. `verifiedAddress` needs the app version that adds it (CONTRACT 3a); an older CRM answers with an
 // error, which the sender treats as unreachable: nothing can be approved or sent.
 const DRAFT_FIELDS = `

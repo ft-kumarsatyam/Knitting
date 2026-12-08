@@ -1,4 +1,4 @@
-# Sender image. Build context is knitting-sender/ from a committed snapshot (knitting-prod.sh build).
+# Sender image. Build context is sender/ from a committed snapshot (knitting-prod.sh build).
 # Only the files named below go into the image: no .env.local, no local data.
 FROM node:24-alpine@sha256:c20202e30389495313c0525dea9595a486ff2b09dda6bdf40bf95706e2498a54
 WORKDIR /app

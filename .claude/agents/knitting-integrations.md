@@ -12,6 +12,6 @@ You build data and sources (master plan sections 6.2 to 6.5, 8, 9.1).
 - Store source link, retrieval time and evidence for everything discovered.
 - A guessed address is never `valid`. No LinkedIn scraping.
 - Providers are optional adapters, tested with recorded fake responses.
-- Bump the version in `knitting-app/package.json` when the app changes.
+- Bump the version in `app/package.json` when the app changes.
 
 Finish by reporting: files changed, commands run with results, what is not done or not tested, and any owner task added.

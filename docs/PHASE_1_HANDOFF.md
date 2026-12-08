@@ -1,6 +1,6 @@
 # Phase 1 handoff (2026-12-07)
 
-## Built, in `knitting-app/`
+## Built, in `app/`
 - 9 objects: candidate profile, skill, project, experience, education, job (`jobOpening`, since `job` is reserved), contact method, outreach campaign, pipeline entry (`campaignContact`).
 - 10 relations to each other and to the existing company and person records; extra fields on both.
 - Kanban views for jobs and pipeline; a flat job-search sidebar with a "My profile" folder; an overview start page (sending status, what needs attention, pipeline stage counts, record totals). App version 0.3.1.
@@ -24,7 +24,7 @@
 ## Run it
 The CLI needs Node 24.5 or newer. This Mac's Node 22 is too old for it and Node 25 crashed, so the CLI was run inside the test container.
 ```
-cd knitting-app
+cd app
 yarn install && yarn typecheck && yarn test
 # with a server on :2020 and TWENTY_API_URL / TWENTY_API_KEY set
 yarn twenty app apply --create && yarn test:integration

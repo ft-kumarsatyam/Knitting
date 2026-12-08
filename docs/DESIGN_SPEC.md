@@ -21,7 +21,7 @@ Nothing in this spec was viewed in a running browser: the sender does not exist 
 ## 1. M1: Review and send (sender page)
 
 ### 1.1 Purpose and rules
-One page per message, served by the sender (`knitting-sender/src/web/`, server-rendered, `127.0.0.1:3100`). The owner reads the exact email, sees every check, then makes two separate decisions: **Approve** this exact version, and later **Send** it.
+One page per message, served by the sender (`sender/src/web/`, server-rendered, `127.0.0.1:3100`). The owner reads the exact email, sees every check, then makes two separate decisions: **Approve** this exact version, and later **Send** it.
 
 Hard rules for this page:
 1. Recipient, subject and body are shown in full, as the sender will send them. Never truncated, never rendered as HTML, always escaped. Line endings as `\n`.
@@ -373,7 +373,7 @@ Rule for knitting-app screens: use `twenty-ui` (`Button`, `Field`, `Input`, `Tex
 ### 3.2 Tokens
 **CRM screens:** use the `--t-*` variables only. `knitting.css` already sets them. No hex values in knitting-app code except the existing fallbacks.
 
-**Sender:** one stylesheet, `knitting-sender/src/web/static/knitting-sender.css`, defining the same variable names with the values copied from `local/brand/knitting.css` (Q7 on keeping them in sync). Light under `:root`, dark under `@media (prefers-color-scheme: dark)`.
+**Sender:** one stylesheet, `sender/src/web/static/knitting-sender.css`, defining the same variable names with the values copied from `local/brand/knitting.css` (Q7 on keeping them in sync). Light under `:root`, dark under `@media (prefers-color-scheme: dark)`.
 
 | Variable | Light | Dark |
 |---|---|---|

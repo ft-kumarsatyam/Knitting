@@ -66,10 +66,10 @@ Record replies, interviews, bounces and opt-outs, and see counts on the Analytic
 
 ```mermaid
 flowchart LR
-  subgraph CRM["Knitting CRM (Twenty + knitting-app)"]
+  subgraph CRM["Knitting CRM (Twenty + app)"]
     D[Discover] --> R[Research and score] --> W[Draft]
   end
-  subgraph S["knitting-sender (127.0.0.1:3100)"]
+  subgraph S["sender (127.0.0.1:3100)"]
     A[You approve] --> C{Quota, suppression,<br>kill switch} --> G[Gmail]
   end
   S -- pulls drafts --> CRM
@@ -78,8 +78,8 @@ flowchart LR
 
 | Folder | Contents |
 |---|---|
-| [`knitting-app/`](knitting-app) | CRM extension: data model, discovery, AI research and drafting, screens |
-| [`knitting-sender/`](knitting-sender) | Approval, quota, suppression, kill switch, Gmail adapter, audit log |
+| [`app/`](app) | CRM extension: data model, discovery, AI research and drafting, screens |
+| [`sender/`](sender) | Approval, quota, suppression, kill switch, Gmail adapter, audit log |
 | [`local/`](local) | Run, backup and restore scripts for macOS, plus branding |
 | [`deploy/`](deploy) | Server deployment files (not yet used on a real server) |
 | [`docs/`](docs) | Contracts, runbooks and status reports |
@@ -91,7 +91,7 @@ flowchart LR
 You need Node 22.18 or newer and a PostgreSQL server, with its administrator login in `local/sender-db.env`.
 
 ```sh
-cd knitting-sender
+cd sender
 npm ci
 npm run db:setup
 npm run set-password
@@ -99,7 +99,7 @@ npm run demo:seed
 npm start
 ```
 
-Open <http://127.0.0.1:3100> (not `localhost`). The [sender guide](knitting-sender/README.md) walks through a five-minute demo.
+Open <http://127.0.0.1:3100> (not `localhost`). The [sender guide](sender/README.md) walks through a five-minute demo.
 
 ### The CRM (macOS)
 
@@ -115,8 +115,8 @@ You need Docker (the script starts Colima if Docker is not running).
 ### Tests
 
 ```sh
-cd knitting-sender && npm run typecheck && npm test   # needs PostgreSQL
-cd knitting-app && yarn typecheck && yarn test        # needs Node 24.5 or newer
+cd sender && npm run typecheck && npm test   # needs PostgreSQL
+cd app && yarn typecheck && yarn test        # needs Node 24.5 or newer
 ```
 
 ## Project status
