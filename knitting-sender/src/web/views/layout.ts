@@ -20,6 +20,11 @@ export type Shell = {
   embedded?: boolean;
   /** This page's own address, for "do this in the sender's own tab" links. */
   path?: string;
+  /**
+   * When this page was shown, signed with the session's token (review finding M3). Approve, Send now and
+   * Turn on carry it; the server ignores a press less than 1.5 seconds after it.
+   */
+  shown?: string;
 };
 
 export type Tone = 'accent' | 'danger' | 'outline';
@@ -29,18 +34,39 @@ const toneClass = (tone: Tone): string => (tone === 'outline' ? 'button' : `butt
 /** Where "the sender's own tab" links point: this page at the sender's top level, never framed. */
 const ownTabHref = (shell: Shell): string => shell.path ?? '/';
 
+export type GuardOptions = {
+  /**
+   * Approve, Send now and Turn on (review finding M3): the form carries the time the page was shown, and the
+   * button ignores clicks for a moment after the page opens (CSS). The server enforces the same delay.
+   */
+  arm?: boolean;
+  /**
+   * Inside the frame, ids of elements that must be fully visible together with the button, such as the
+   * recipient and subject being approved (review finding M1). A cropped frame showing only the button
+   * keeps it off.
+   */
+  needs?: string[];
+  /** The label may be long (it names the recipient): let it wrap. */
+  wrap?: boolean;
+};
+
 /**
  * A submit button that changes something. At the top level it is a plain button. Inside the CRM
- * frame it starts disabled; frame.js enables it only after the browser reports it fully visible
- * and uncovered for a moment (IntersectionObserver v2), and marks the post with frame_guard.
- * Without that check (other browsers, no script) it stays off and the sender-tab link is the way.
+ * frame it starts disabled; frame.js enables it only after the browser reports it, and every element in
+ * `needs`, fully visible and uncovered for a moment (IntersectionObserver v2), and marks the post with
+ * frame_guard. Without that check (other browsers, no script) it stays off and the sender-tab link is the way.
  */
-export const guardedSubmit = (shell: Shell, label: string, tone: Tone): SafeHtml =>
-  shell.embedded
-    ? html`<input type="hidden" name="frame_guard" value=""><button class="${toneClass(tone)}" type="submit" data-guard disabled>${label}</button>
+export const guardedSubmit = (shell: Shell, label: string | SafeHtml, tone: Tone, options: GuardOptions = {}): SafeHtml => {
+  const classes = `${toneClass(tone)}${options.wrap ? ' wrap' : ''}${options.arm ? ' arm' : ''}`;
+  const shown = options.arm ? html`<input type="hidden" name="shown" value="${shell.shown ?? ''}">` : html``;
+  const needs = options.needs?.length ? html` data-guard-needs="${options.needs.join(' ')}"` : html``;
+
+  return shell.embedded
+    ? html`${shown}<input type="hidden" name="frame_guard" value=""><button class="${classes}" type="submit" data-guard${needs} disabled>${label}</button>
       <p class="guard-note small" data-guard-note><span data-guard-text aria-live="polite">Inside Knitting, this button works only once the browser confirms nothing covers it.</span>
       <a href="${ownTabHref(shell)}" target="_blank" rel="noopener">Do this in the sender's own tab ↗</a></p>`
-    : html`<button class="${toneClass(tone)}" type="submit">${label}</button>`;
+    : html`${shown}<button class="${classes}" type="submit">${label}</button>`;
+};
 
 /** A submit button that only stops or leaves (Stop all sending, Sign out): never guarded, so it is instant. */
 export const plainSubmit = (label: string, tone: Tone, extraClass = ''): SafeHtml =>

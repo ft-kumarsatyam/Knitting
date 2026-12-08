@@ -73,6 +73,17 @@ const hidden = (body: string, name: string): string => {
   return match[1]!;
 };
 
+/**
+ * The page's shown time (review finding M3), with the clock moved past the 1.5 second delay, as when the
+ * owner reads the page before pressing.
+ */
+const pressedLater = (body: string): { shown: string } => {
+  const shown = hidden(body, 'shown');
+  h.clock.now = new Date(h.clock.now.getTime() + 2_000);
+
+  return { shown };
+};
+
 const cookieFrom = (res: Res, name: string): string => {
   const header = ([] as string[]).concat(res.headers['set-cookie'] ?? []).find((value) => value.startsWith(`${name}=`));
 
@@ -266,6 +277,7 @@ describe('approval page security (CONTRACT section 8)', () => {
     const { cookie, csrf } = await signedIn();
     const { message } = await h.pending();
     const url = `/messages/${message.id}/approve`;
+    const page = await get(`/messages/${message.id}`, cookie);
 
     expect((await post(url, { contentHash: message.contentHash }, cookie)).statusCode).toBe(403);
     expect((await post(url, { contentHash: message.contentHash, csrf: 'x'.repeat(43) }, cookie)).statusCode).toBe(403);
@@ -273,7 +285,7 @@ describe('approval page security (CONTRACT section 8)', () => {
     expect((await post(url, { contentHash: message.contentHash, csrf }, cookie, { origin: '' })).statusCode).toBe(403);
     expect(await h.status(message.id)).toBe('pending_approval');
 
-    expect((await post(url, { contentHash: message.contentHash, csrf }, cookie)).statusCode).toBe(303);
+    expect((await post(url, { contentHash: message.contentHash, csrf, ...pressedLater(page.body) }, cookie)).statusCode).toBe(303);
     expect(await h.status(message.id)).toBe('approved');
   });
 
@@ -394,7 +406,7 @@ describe('review, approve, send through the page (M1 end to end, fake Gmail)', (
     expect(page.body).toContain('Approve this version');
     expect(page.body).toContain('asha@northwind.example');
 
-    const approve = await post(`${messagePath}/approve`, { csrf, contentHash: hidden(page.body, 'contentHash') }, cookie);
+    const approve = await post(`${messagePath}/approve`, { csrf, contentHash: hidden(page.body, 'contentHash'), ...pressedLater(page.body) }, cookie);
     expect(approve.statusCode).toBe(303);
     expect(approve.headers.location).toBe(`${messagePath}?notice=approved#result`);
 
@@ -403,8 +415,9 @@ describe('review, approve, send through the page (M1 end to end, fake Gmail)', (
     expect(confirm.body).toContain('Sending is off');
     expect(confirm.body).not.toContain('Send now');
 
-    expect((await get('/controls/sending-on', cookie)).body).toContain('Turn sending on?');
-    expect((await post('/controls/sending', { csrf, enabled: 'true' }, cookie)).statusCode).toBe(303);
+    const turnOn = await get('/controls/sending-on', cookie);
+    expect(turnOn.body).toContain('Turn sending on?');
+    expect((await post('/controls/sending', { csrf, enabled: 'true', ...pressedLater(turnOn.body) }, cookie)).statusCode).toBe(303);
 
     confirm = await get(`${messagePath}/send`, cookie);
     expect(confirm.body).toContain('Send this email?');
@@ -414,6 +427,7 @@ describe('review, approve, send through the page (M1 end to end, fake Gmail)', (
       approvalId: hidden(confirm.body, 'approvalId'),
       contentHash: hidden(confirm.body, 'contentHash'),
       idempotencyKey: hidden(confirm.body, 'idempotencyKey'),
+      ...pressedLater(confirm.body),
     };
 
     const sent = await post(`${messagePath}/send`, form, cookie);
@@ -451,6 +465,7 @@ describe('review, approve, send through the page (M1 end to end, fake Gmail)', (
         approvalId: hidden(confirm.body, 'approvalId'),
         contentHash: hidden(confirm.body, 'contentHash'),
         idempotencyKey: hidden(confirm.body, 'idempotencyKey'),
+        ...pressedLater(confirm.body),
       },
       cookie,
     );
@@ -495,6 +510,7 @@ describe('review, approve, send through the page (M1 end to end, fake Gmail)', (
         approvalId: hidden(confirm.body, 'approvalId'),
         contentHash: hidden(confirm.body, 'contentHash'),
         idempotencyKey: hidden(confirm.body, 'idempotencyKey'),
+        ...pressedLater(confirm.body),
       },
       cookie,
     );
@@ -575,7 +591,7 @@ describe('verification record on the review page (T7)', () => {
 
 describe('a proven address on the review page, at approve and at confirmation (CONTRACT 3a)', () => {
   const TO = 'asha@northwind.example';
-  const approveButton = (body: string) => /<button[^>]*>Approve this version<\/button>/.exec(body)?.[0] ?? '';
+  const approveButton = (body: string) => /<button[^>]*>Approve this version[^<]*<\/button>/.exec(body)?.[0] ?? '';
 
   it('the review page says why a guessed address cannot be approved, and disables Approve', async () => {
     const { cookie } = await login();
@@ -613,7 +629,7 @@ describe('a proven address on the review page, at approve and at confirmation (C
       d.contactMethod!.verifiedAddress = null;
     });
 
-    const res = await post(`/messages/${message.id}/approve`, { csrf, contentHash: hidden(page.body, 'contentHash') }, cookie);
+    const res = await post(`/messages/${message.id}/approve`, { csrf, contentHash: hidden(page.body, 'contentHash'), ...pressedLater(page.body) }, cookie);
 
     expect(res.headers.location).toBe(`/messages/${message.id}?notice=approve_address#result`);
     expect(await h.status(message.id)).toBe('pending_approval');
@@ -653,6 +669,7 @@ describe('a proven address on the review page, at approve and at confirmation (C
         approvalId: hidden(confirm.body, 'approvalId'),
         contentHash: hidden(confirm.body, 'contentHash'),
         idempotencyKey: hidden(confirm.body, 'idempotencyKey'),
+        ...pressedLater(confirm.body),
       },
       cookie,
     );
@@ -669,7 +686,7 @@ describe('a proven address on the review page, at approve and at confirmation (C
 describe('an opt-out or bounce recorded on a pipeline entry in the CRM (review finding M3)', () => {
   const TO = 'asha@northwind.example';
   const PERSON = 'person-asha';
-  const approveButton = (body: string) => /<button[^>]*>Approve this version<\/button>/.exec(body)?.[0] ?? '';
+  const approveButton = (body: string) => /<button[^>]*>Approve this version[^<]*<\/button>/.exec(body)?.[0] ?? '';
 
   it('the review page says why, links to the pipeline entry and disables Approve', async () => {
     const { cookie } = await login();
@@ -699,7 +716,7 @@ describe('an opt-out or bounce recorded on a pipeline entry in the CRM (review f
     const page = await get(`/messages/${message.id}`, cookie);
     h.crm.setOutcome(entry.id, 'OPT_OUT');
 
-    const res = await post(`/messages/${message.id}/approve`, { csrf, contentHash: hidden(page.body, 'contentHash') }, cookie);
+    const res = await post(`/messages/${message.id}/approve`, { csrf, contentHash: hidden(page.body, 'contentHash'), ...pressedLater(page.body) }, cookie);
 
     expect(res.headers.location).toBe(`/messages/${message.id}?notice=approve_outcome#result`);
     expect(await h.status(message.id)).toBe('pending_approval');
@@ -749,6 +766,7 @@ describe('an opt-out or bounce recorded on a pipeline entry in the CRM (review f
         approvalId: hidden(confirm.body, 'approvalId'),
         contentHash: hidden(confirm.body, 'contentHash'),
         idempotencyKey: hidden(confirm.body, 'idempotencyKey'),
+        ...pressedLater(confirm.body),
       },
       cookie,
     );
@@ -952,5 +970,118 @@ describe('connecting Gmail (OAuth return trip, mocked Google)', () => {
     expect(JSON.stringify((await h.admin.query('SELECT details FROM audit_event')).rows)).not.toContain('refresh-secret');
 
     await oauthApp.close();
+  });
+});
+
+// Review finding M3: a CRM page can open a sender page in a window of its own (on this machine through
+// /open?crm=ID, on the two-subdomain server directly, because the hosts are the same site) so that the
+// second click of a double click lands on Approve, Send now or Turn on. The page carries the time it was
+// shown, signed with the session's token; the server ignores a press that comes less than 1.5 seconds
+// after that. No script and no frame needed.
+describe('a press too soon after the page opened is ignored (M3)', () => {
+  const later = (ms: number) => {
+    h.clock.now = new Date(h.clock.now.getTime() + ms);
+  };
+
+  it('Approve: ignored within 1.5 seconds of the review page, accepted after', async () => {
+    const { cookie, csrf } = await signedIn();
+    const { message } = await h.pending();
+    const page = await get(`/messages/${message.id}`, cookie);
+    const form = { csrf, contentHash: hidden(page.body, 'contentHash'), shown: hidden(page.body, 'shown') };
+
+    later(400);
+    const early = await post(`/messages/${message.id}/approve`, form, cookie);
+    expect(early.statusCode).toBe(409);
+    expect(early.body).toContain('too soon after the page opened');
+    expect(early.body).toContain('Nothing was changed.');
+    expect(early.body).toContain(`href="/messages/${message.id}"`);
+    expect(await h.status(message.id)).toBe('pending_approval');
+
+    later(1_100);
+    const res = await post(`/messages/${message.id}/approve`, form, cookie);
+    expect(res.statusCode).toBe(303);
+    expect(await h.status(message.id)).toBe('approved');
+  });
+
+  it('Send now: ignored within 1.5 seconds of the confirmation page, nothing reserved or sent; accepted after', async () => {
+    await h.enableSending();
+    const { cookie, csrf } = await signedIn();
+    const { message } = await h.approved();
+    const confirm = await get(`/messages/${message.id}/send`, cookie);
+    const form = {
+      csrf,
+      approvalId: hidden(confirm.body, 'approvalId'),
+      contentHash: hidden(confirm.body, 'contentHash'),
+      idempotencyKey: hidden(confirm.body, 'idempotencyKey'),
+      shown: hidden(confirm.body, 'shown'),
+    };
+
+    later(300);
+    expect((await post(`/messages/${message.id}/send`, form, cookie)).statusCode).toBe(409);
+    expect(h.gmail.calls).toBe(0);
+    expect(await h.reservations(message.id)).toEqual([]);
+
+    later(1_500);
+    const sent = await post(`/messages/${message.id}/send`, form, cookie);
+    expect(sent.headers.location).toBe(`/messages/${message.id}?notice=sent#result`);
+    expect(h.gmail.calls).toBe(1);
+  });
+
+  it('Turn sending on: ignored within 1.5 seconds of its confirmation page; Stop all sending is never delayed', async () => {
+    const { cookie, csrf } = await signedIn();
+    const page = await get('/controls/sending-on', cookie);
+    const form = { csrf, enabled: 'true', shown: hidden(page.body, 'shown') };
+
+    expect((await post('/controls/sending', form, cookie)).statusCode).toBe(409);
+    expect((await h.service.settings()).sendingEnabled).toBe(false);
+
+    later(1_500);
+    expect((await post('/controls/sending', form, cookie)).statusCode).toBe(303);
+    expect((await h.service.settings()).sendingEnabled).toBe(true);
+
+    expect((await post('/controls/sending', { csrf, enabled: 'false' }, cookie)).statusCode).toBe(303);
+    expect((await h.service.settings()).sendingEnabled).toBe(false);
+  });
+
+  it('a press without the shown time, with a forged one, one from the future or one from another session is ignored', async () => {
+    await h.enableSending();
+    const { cookie, csrf } = await signedIn();
+    const other = await signedIn();
+    const { message } = await h.pending();
+    const page = await get(`/messages/${message.id}`, cookie);
+    const otherPage = await get(`/messages/${message.id}`, other.cookie);
+    const shown = hidden(page.body, 'shown');
+    const [at, mac] = shown.split('.') as [string, string];
+    later(5_000);
+
+    const forged = [
+      undefined,
+      '',
+      'not-a-time',
+      `${Number(at) - 60_000}.${mac}`,
+      `${at}.${'0'.repeat(mac.length)}`,
+      `${h.clock.now.getTime() + 60_000}.${mac}`,
+      hidden(otherPage.body, 'shown'),
+    ];
+
+    for (const value of forged) {
+      const form: Record<string, string> = { csrf, contentHash: message.contentHash, ...(value === undefined ? {} : { shown: value }) };
+      expect((await post(`/messages/${message.id}/approve`, form, cookie)).statusCode, String(value)).toBe(409);
+    }
+
+    expect(await h.status(message.id)).toBe('pending_approval');
+    expect((await post(`/messages/${message.id}/approve`, { csrf, contentHash: message.contentHash, shown }, cookie)).statusCode).toBe(303);
+  });
+
+  it('every page with Approve, Send now or Turn on carries a fresh shown time signed for this session', async () => {
+    await h.enableSending();
+    const { cookie } = await signedIn();
+    const { message } = await h.pending();
+    const first = hidden((await get(`/messages/${message.id}`, cookie)).body, 'shown');
+    later(1_000);
+    const second = hidden((await get(`/messages/${message.id}`, cookie)).body, 'shown');
+
+    expect(first).toMatch(/^\d{13}\.[A-Za-z0-9_-]{43}$/);
+    expect(Number(second.split('.')[0]) - Number(first.split('.')[0])).toBe(1_000);
   });
 });

@@ -44,7 +44,7 @@ export const sendConfirmPage = (m: SendConfirmModel): string => {
       This uses 1 of your 400 emails for ${m.monthLabel}.
       After sending: ${m.usedAfter} used, ${m.leftAfter} left. Today: ${m.todayAfter} of ${m.pace}.
     </section>
-    ${aiCheckNotice(m.evidence)}
+    ${aiCheckNotice(m.evidence, m)}
     ${m.warnings.length ? html`<section><h2>Before you send:</h2><ul>${m.warnings.map((w) => html`<li>${w}</li>`)}</ul></section>` : ''}
     ${m.blocker
       ? html`<div class="callout warning" role="alert"><span class="title">Something changed since you opened this page: ${m.blocker.replace(/\.$/, '')}. Nothing was sent.</span></div>
@@ -54,7 +54,11 @@ export const sendConfirmPage = (m: SendConfirmModel): string => {
           <input type="hidden" name="approvalId" value="${m.approvalId}">
           <input type="hidden" name="contentHash" value="${m.contentHash}">
           <input type="hidden" name="idempotencyKey" value="${m.idempotencyKey}">
-          <div class="actions">${guardedSubmit(m.shell, 'Send now', 'accent')}
+          <dl class="kv approve-what">
+            <dt>To</dt><dd id="send-to">${bodyWithMarkers(m.to)}</dd>
+            <dt>Subject</dt><dd id="send-subject">${m.subject === '' ? html`<span class="tertiary">No subject</span>` : bodyWithMarkers(m.subject)}</dd>
+          </dl>
+          <div class="actions">${guardedSubmit(m.shell, html`Send now to ${bodyWithMarkers(m.to)}`, 'accent', { arm: true, wrap: true, needs: ['send-to', 'send-subject'] })}
           <a class="button" href="/messages/${m.id}">Back to review</a></div>
         </form>`}`,
   );
@@ -73,15 +77,18 @@ export type ConfirmModel = {
   backLabel: string;
   backFirst?: boolean;
   fields?: SafeHtml;
+  /** Turn sending on (review finding M3): ignore a press that comes too soon after the page opened. */
+  arm?: boolean;
 };
 
 export const confirmPage = (m: ConfirmModel): string => {
   const back = html`<a class="button" href="${m.backHref}">${m.backLabel}</a>`;
-  const submit = guardedSubmit(m.shell, m.submitLabel, m.submitTone);
+  // Inside the frame the button also needs its question visible (review finding M1).
+  const submit = guardedSubmit(m.shell, m.submitLabel, m.submitTone, { arm: m.arm, needs: ['confirm-title'] });
 
   return page(
     m.shell,
-    html`<h1>${m.title}</h1><p>${m.text}</p>
+    html`<h1 id="confirm-title">${m.title}</h1><p>${m.text}</p>
     <form method="post" action="${m.action}">${hiddenCsrf(m.shell.csrf)}
       ${Object.entries(m.hidden).map(([name, value]) => html`<input type="hidden" name="${name}" value="${verbatim(value)}">`)}
       ${m.fields ?? ''}

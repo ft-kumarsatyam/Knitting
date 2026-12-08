@@ -1,4 +1,4 @@
-import { createHash, randomBytes, randomUUID } from 'node:crypto';
+import { createHash, createHmac, randomBytes, randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 
@@ -110,6 +110,24 @@ const PUBLIC_PATHS = new Set([
 const sha256 = (value: string): string => createHash('sha256').update(value).digest('hex');
 /** A login form token as randomToken() makes it (32 random bytes, base64url). */
 const LOGIN_TOKEN = /^[A-Za-z0-9_-]{43}$/;
+/**
+ * Review finding M3: a CRM page can open a sender page in a window of its own so that the second click of a
+ * double click lands on Approve, Send now or Turn on. Those forms carry the time the page was shown, signed
+ * with the session's CSRF token; a press less than ARM_MS after it is ignored. Works without scripts and
+ * without the frame, so also on the two-subdomain server where the CRM can open sender pages directly.
+ */
+const ARM_MS = 1_500;
+const SHOWN = /^(\d{13})\.([A-Za-z0-9_-]{43})$/;
+const shownMac = (csrf: string, at: number): string => createHmac('sha256', csrf).update(`shown|${at}`).digest('base64url');
+/** Where to look again after an ignored press: the page that showed the button. */
+const armedChange = (path: string, form: Record<string, string>): string | null => {
+  const message = /^\/messages\/([^/]+)\/(approve|send)$/.exec(path);
+
+  if (message) return message[2] === 'approve' ? `/messages/${message[1]}` : `/messages/${message[1]}/send`;
+  if (path === '/controls/sending' && formValue(form, 'enabled') === 'true') return '/controls/sending-on';
+
+  return null;
+};
 
 type Params = { id: string };
 
@@ -149,8 +167,22 @@ export const buildApp = async (deps: AppDeps): Promise<FastifyInstance> => {
   // "Do this in the sender's own tab" points at this page; after a post, at the section it belongs to.
   const ownTabPath = (request: FastifyRequest) =>
     request.method === 'GET' ? safeNext(request.url) : safeNext(`/${request.url.split('?')[0]!.split('/')[1] ?? ''}`);
-  const shell = (request: FastifyRequest, title: string, current: 'approvals' | 'controls' | 'suppression' | null, crumbs: { label: string; href?: string }[]) =>
-    shellFor(ctx, request.session!.csrfToken, title, current, crumbs, { embedded: request.framed, path: ownTabPath(request) });
+  const shell = (request: FastifyRequest, title: string, current: 'approvals' | 'controls' | 'suppression' | null, crumbs: { label: string; href?: string }[]) => {
+    const csrf = request.session!.csrfToken;
+    const at = clock().getTime();
+
+    return shellFor(ctx, csrf, title, current, crumbs, { embedded: request.framed, path: ownTabPath(request), shown: `${at}.${shownMac(csrf, at)}` });
+  };
+  /** Milliseconds since the page that holds this form was shown, or null when its shown time is missing or not ours. */
+  const shownAge = (request: FastifyRequest): number | null => {
+    const match = SHOWN.exec(formValue(request.form, 'shown'));
+
+    if (!match || !safeEqual(match[2]!, shownMac(request.session!.csrfToken, Number(match[1])))) return null;
+
+    const age = clock().getTime() - Number(match[1]);
+
+    return age >= 0 ? age : null;
+  };
   const frameCookie = (value: string, maxAgeSeconds: number) => serializeCookie(FRAME_COOKIE, value, { maxAgeSeconds, secure: true, frame: true });
   const pairCookie = (value: string, maxAgeSeconds: number) => serializeCookie(PAIR_COOKIE, value, { maxAgeSeconds, secure: true, frame: true });
 
@@ -269,6 +301,25 @@ export const buildApp = async (deps: AppDeps): Promise<FastifyInstance> => {
         403,
       );
     }
+
+    const again = armedChange(path, request.form);
+
+    if (again) {
+      const age = shownAge(request);
+
+      if (age === null || age < ARM_MS) {
+        return sendHtml(
+          reply,
+          messagePage(
+            await shell(request, 'Press again', null, [{ label: 'Approvals', href: '/' }]),
+            'That press was ignored',
+            'It came too soon after the page opened, or from a page Knitting cannot confirm it showed you. Nothing was changed. Read the page, then press again.',
+            [{ href: again, label: 'Back to the page' }],
+          ),
+          409,
+        );
+      }
+    }
   });
 
   app.setErrorHandler(async (error: Error & { statusCode?: number }, request, reply) => {
@@ -309,6 +360,10 @@ export const buildApp = async (deps: AppDeps): Promise<FastifyInstance> => {
   }
 
   app.get<{ Querystring: { crm?: string } }>('/open', async (request, reply) => {
+    // Review finding M2: inside a frame, this page's hop would count as the frame's own navigation and open
+    // the draft the CRM page chose. A framed load gets the entry page, which drops any choice.
+    if (isFramedRequest(request.headers)) return redirect(reply, '/embed');
+
     const crm = request.query.crm ?? '';
 
     if (!CRM_ID.test(crm)) return reply.code(400).send('Not a draft id.');
@@ -939,6 +994,7 @@ export const buildApp = async (deps: AppDeps): Promise<FastifyInstance> => {
         submitTone: 'accent',
         backHref: '/controls',
         backLabel: 'Back',
+        arm: true,
       }),
     ),
   );
@@ -978,6 +1034,9 @@ export const buildApp = async (deps: AppDeps): Promise<FastifyInstance> => {
   // Google's redirect back is a cross-site navigation, so the SameSite=Strict cookie is not sent.
   // This public page changes nothing; its same-origin hop to /oauth/google/finish carries the cookie.
   app.get<{ Querystring: { code?: string; state?: string; error?: string } }>('/oauth/google/callback', async (request, reply) => {
+    // Google never shows this inside a frame; a framed load is the CRM page's (review finding M2).
+    if (isFramedRequest(request.headers)) return redirect(reply, '/embed');
+
     const code = request.query.code ?? '';
     const state = request.query.state ?? '';
 

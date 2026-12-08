@@ -95,6 +95,14 @@ const field = (body: string, name: string): string => {
 
 const sha256 = (value: string): string => createHash('sha256').update(value).digest('hex');
 
+/** The page's shown time (review finding M3), with the clock moved past the 1.5 second delay. */
+const pressedLater = (body: string): { shown: string } => {
+  const shown = field(body, 'shown');
+  h.clock.now = new Date(h.clock.now.getTime() + 2_000);
+
+  return { shown };
+};
+
 /** The owner signs in inside the CRM frame: frame prompt, sign-in window, hand-over to the frame. */
 const signInFramed = async () => {
   const prompt = await get('/embed', FRAMED);
@@ -422,7 +430,8 @@ describe('clickjacking guard: changes made inside the frame need the uncovered-b
     expect(refused.body).toContain('own tab');
     expect(await h.status(message.id)).toBe('pending_approval');
 
-    const ok = await post(`/messages/${message.id}/approve`, { contentHash: message.contentHash, csrf: s.csrf, frame_guard: 'visible' }, headers);
+    const page = await get(`/messages/${message.id}`, headers);
+    const ok = await post(`/messages/${message.id}/approve`, { contentHash: message.contentHash, csrf: s.csrf, frame_guard: 'visible', ...pressedLater(page.body) }, headers);
     expect(ok.statusCode).toBe(303);
     expect(await h.status(message.id)).toBe('approved');
   });
@@ -430,8 +439,12 @@ describe('clickjacking guard: changes made inside the frame need the uncovered-b
   it('at the top level nothing changes: approve works without a guard mark', async () => {
     const s = await signInFramed();
     const { message } = await h.pending();
-    const top = await get('/', { ...TOP, cookie: s.topCookie });
-    const res = await post(`/messages/${message.id}/approve`, { contentHash: message.contentHash, csrf: field(top.body, 'csrf') }, { ...TOP, cookie: s.topCookie });
+    const top = await get(`/messages/${message.id}`, { ...TOP, cookie: s.topCookie });
+    const res = await post(
+      `/messages/${message.id}/approve`,
+      { contentHash: message.contentHash, csrf: field(top.body, 'csrf'), ...pressedLater(top.body) },
+      { ...TOP, cookie: s.topCookie },
+    );
 
     expect(res.statusCode).toBe(303);
     expect(await h.status(message.id)).toBe('approved');
@@ -444,7 +457,8 @@ describe('clickjacking guard: changes made inside the frame need the uncovered-b
     expect((await post('/controls/sending', { enabled: 'true', csrf: s.csrf }, headers)).statusCode).toBe(403);
     expect((await h.service.settings()).sendingEnabled).toBe(false);
 
-    expect((await post('/controls/sending', { enabled: 'true', csrf: s.csrf, frame_guard: 'visible' }, headers)).statusCode).toBe(303);
+    const turnOn = await get('/controls/sending-on', headers);
+    expect((await post('/controls/sending', { enabled: 'true', csrf: s.csrf, frame_guard: 'visible', ...pressedLater(turnOn.body) }, headers)).statusCode).toBe(303);
     expect((await h.service.settings()).sendingEnabled).toBe(true);
 
     expect((await post('/controls/sending', { enabled: 'false', csrf: s.csrf }, headers)).statusCode).toBe(303);
@@ -475,7 +489,8 @@ describe('clickjacking guard: changes made inside the frame need the uncovered-b
     expect((await h.service.listSuppression()).length).toBe(0);
     expect((await h.service.settings()).dailyLimit).toBe(10);
 
-    const sent = await post(guarded[0]![0], { ...guarded[0]![1], csrf: s.csrf, frame_guard: 'visible' }, headers);
+    const confirm = await get(guarded[0]![0], headers);
+    const sent = await post(guarded[0]![0], { ...guarded[0]![1], csrf: s.csrf, frame_guard: 'visible', ...pressedLater(confirm.body) }, headers);
     expect(sent.statusCode).toBe(303);
     expect(await h.status(message.id)).toBe('sent');
   });
@@ -494,7 +509,9 @@ describe('clickjacking guard: changes made inside the frame need the uncovered-b
 
     expect(framed.headers['content-security-policy']).toMatch(/script-src 'self'/);
     expect(framed.body).toContain('<script src="/static/frame.js"></script>');
-    expect(framed.body).toMatch(/<button class="button accent" type="submit" data-guard disabled>Approve this version<\/button>/);
+    expect(framed.body).toMatch(
+      /<button class="button accent wrap arm" type="submit" data-guard data-guard-needs="approve-to approve-subject" disabled>Approve this version for [^<]+<\/button>/,
+    );
     expect(framed.body).toContain('name="frame_guard" value=""');
     expect(framed.body).toContain(`href="/messages/${message.id}" target="_blank"`);
     expect(framed.body).not.toContain('class="sidebar"');
@@ -512,5 +529,64 @@ describe('clickjacking guard: changes made inside the frame need the uncovered-b
 
     expect(controls.body).toMatch(/<button class="button" type="submit">Stop all sending<\/button>/);
     expect(controls.body).toMatch(/<button class="button" type="submit" data-guard disabled>Save daily limit<\/button>/);
+  });
+});
+
+// Review finding M2: /open and the Google return page are public hop pages. Inside the frame, their
+// same-origin hop made the next load count as the frame's own, so the CRM page could choose the draft.
+describe('framed hop pages go to the entry page, never to a CRM-chosen draft (M2)', () => {
+  const CROSS_FRAME = { 'sec-fetch-dest': 'iframe', 'sec-fetch-site': 'cross-site' };
+
+  it('a framed /open?crm=ID goes to /embed and opens no draft, signed in or not', async () => {
+    const s = await signInFramed();
+    const draft = h.crm.add({});
+
+    for (const headers of [CROSS_FRAME, FRAMED, { ...CROSS_FRAME, cookie: s.frameCookie }, { ...FRAMED, cookie: s.frameCookie }]) {
+      const res = await get(`/open?crm=${draft.id}`, headers);
+
+      expect(res.statusCode).toBe(303);
+      expect(res.headers.location).toBe('/embed');
+      expect(res.body).not.toContain('review');
+    }
+
+    expect(await h.service.findByCrmId(draft.id)).toBeNull();
+  });
+
+  it('a framed Google return page goes to /embed and does not hop to finish', async () => {
+    const s = await signInFramed();
+
+    for (const headers of [CROSS_FRAME, { ...FRAMED, cookie: s.frameCookie }]) {
+      const res = await get('/oauth/google/callback?code=abc&state=def', headers);
+
+      expect(res.statusCode).toBe(303);
+      expect(res.headers.location).toBe('/embed');
+    }
+  });
+
+  it('also when the sender is not set up to be framed (the browser refuses the frame anyway)', async () => {
+    const res = await get('/open?crm=abc', CROSS_FRAME, plain);
+
+    expect(res.statusCode).toBe(303);
+    expect(res.headers.location).toBe('/embed');
+  });
+
+  it('at the top level both still show their hop page', async () => {
+    expect((await get('/open?crm=abc', TOP)).body).toContain('/review?crm=abc');
+    expect((await get('/oauth/google/callback?code=abc&state=def', TOP)).body).toContain('/oauth/google/finish?code=abc');
+  });
+});
+
+describe('inside the frame, the too-soon rule applies as well (M3)', () => {
+  it('a guarded Approve pressed within 1.5 seconds of the page is ignored', async () => {
+    const s = await signInFramed();
+    const { message } = await h.pending();
+    const headers = { ...FRAMED, cookie: s.frameCookie };
+    const page = await get(`/messages/${message.id}`, headers);
+    const form = { contentHash: message.contentHash, csrf: s.csrf, frame_guard: 'visible', shown: field(page.body, 'shown') };
+
+    expect((await post(`/messages/${message.id}/approve`, form, headers)).statusCode).toBe(409);
+    h.clock.now = new Date(h.clock.now.getTime() + 1_500);
+    expect((await post(`/messages/${message.id}/approve`, form, headers)).statusCode).toBe(303);
+    expect(await h.status(message.id)).toBe('approved');
   });
 });

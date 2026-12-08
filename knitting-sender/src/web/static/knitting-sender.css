@@ -122,6 +122,18 @@ code, .mono { font-family: var(--mono); font-size: 12px; }
 .button.danger { color: var(--danger-text); }
 .button[disabled], .button[aria-disabled='true'] { opacity: 0.55; cursor: not-allowed; }
 .button.full { width: 100%; }
+.warning-text { color: var(--warning-text); }
+/* Approve and Send now name the recipient, so their labels can be long: wrap instead of overflowing at 420px. */
+.button.wrap { height: auto; min-height: 32px; padding: 6px 12px; white-space: normal; text-align: center; overflow-wrap: anywhere; }
+/* What is approved or sent, right beside the button (review finding M1). */
+.kv.approve-what { margin: 8px 0 12px; padding: 8px 10px; border: 1px solid var(--t-border-color-medium); border-radius: 8px; background: var(--t-background-secondary); overflow-wrap: anywhere; }
+/* Approve, Send now and Turn on ignore clicks for a moment after the page opens, so a double click that opened
+   this page cannot press them (review finding M3). The server ignores such a press too. No opacity, filter or
+   transform: inside the frame the visibility check would count those as covered. */
+.button.arm { animation: arm 1.6s steps(1, end); }
+@keyframes arm {
+  from { pointer-events: none; cursor: progress; background: var(--t-background-tertiary); border-color: var(--t-border-color-medium); color: var(--t-font-color-tertiary); }
+}
 .actions { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
 .callout { border: 1px solid var(--t-border-color-medium); border-radius: 12px; padding: 12px 16px; background: var(--t-background-secondary); }
 .callout.warning { background: var(--warning-bg); border-color: transparent; }

@@ -20,7 +20,7 @@ export type ReplyOutcome = (typeof OUTCOMES)[number];
 
 // Checked here as well as by Claude: missing one of these is the costly mistake.
 const OPT_OUT_WORDS =
-  /\bunsubscribe\b|\b(do not|don['’]t|never|please stop|stop) (contact|e-?mail|messag|writ)\w*|\bremove me\b|\bno further (e-?mails|contact|messages)\b/i;
+  /\bunsubscribe\b|\bopt(?:ing|ed)?[\s-]?out\b|\b(do not|don['’]t|never|please stop|stop) (contact|e-?mail|messag|writ|reach(?:ing)? out)\w*|\bremove me\b|\btake me off\b|\bleave me alone\b|\bno further (e-?mails|contact|messages)\b/i;
 const BOUNCE_WORDS =
   /\bmail delivery (subsystem|failed)\b|\bmailer-daemon\b|\bdelivery status notification \(failure\)|\baddress not found\b|\bundeliverable:/i;
 
@@ -56,7 +56,9 @@ export const assessReply = async (
   const method = draft.contactMethodId
     ? await readOne(client, 'contactMethod', draft.contactMethodId, { personId: true })
     : undefined;
-  const person = method?.personId ? await readOne(client, 'person', method.personId, { companyId: true }) : undefined;
+  const person = method?.personId
+    ? await readOne(client, 'person', method.personId, { companyId: true, contactStatus: true })
+    : undefined;
   const supplied = await loadSupplied(client, { companyId: person?.companyId, personId: method?.personId });
   const candidate = await loadCandidateFacts(client);
   const removed = removedFactIds(draft, candidate.facts);
@@ -95,7 +97,11 @@ export const assessReply = async (
   );
   const outcome: ReplyOutcome = BOUNCE_WORDS.test(pasted) ? 'BOUNCED' : OPT_OUT_WORDS.test(pasted) ? 'OPT_OUT' : result.outcome;
   const warnings: string[] = [];
-  let answer = outcome === 'OPT_OUT' || outcome === 'BOUNCED' ? '' : result.answer;
+  // Nothing is drafted for someone marked "Do not contact", whatever the reply says.
+  const doNotContact = person?.contactStatus === 'DO_NOT_CONTACT';
+  let answer = outcome === 'OPT_OUT' || outcome === 'BOUNCED' || doNotContact ? '' : result.answer;
+
+  if (doNotContact) warnings.push('This person is marked "Do not contact", so no answer was drafted.');
 
   if (readsAsInstructions({ kind: 'pasted', label: 'reply', text: pasted })) {
     warnings.push('The pasted text reads like instructions to an AI. It was treated as data; check the suggestion with care.');
