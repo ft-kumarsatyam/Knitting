@@ -1,5 +1,6 @@
 // Checks on what Claude wrote, whatever it was told or tricked into. A blocked draft is not saved.
 // A warning is saved with the draft's evidence, where the owner reads it before approving.
+import { claimWarnings } from 'src/ai/claim-checks';
 import { type Evidence } from 'src/ai/evidence';
 import { type Fact } from 'src/ai/facts';
 
@@ -7,8 +8,14 @@ const LINK = /\b(?:https?:\/\/|www\.|mailto:|ftp:\/\/|javascript:|data:)[^\s<>()
 const TLD = '(?:com|net|org|io|dev|ai|co|in|app|xyz|example|ru|cn|link|click|top|info|biz|me|ly|gg|sh|to|site|online|page)';
 const HOST = `(?<![@\\w.-])(?:[a-z0-9-]+\\.)+${TLD}(?![\\w-])`;
 const HOST_WITH_PATH = new RegExp(`${HOST}/[^\\s<>()\\["'“”]*`, 'gi');
-const BARE_HOST = new RegExp(`${HOST}(?!/)`, 'gi');
-const TECHNOLOGY_NAMES = new Set(['asp.net', 'vb.net', 'ado.net', 'socket.io']);
+// A bare address with any ending, in any alphabet, or an IPv4 address.
+const ANY_HOST =
+  /(?<![@\p{L}\p{M}\p{N}_.-])(?:[\p{L}\p{M}\p{N}-]+\.)+(?:xn--[a-z0-9-]+|\p{L}[\p{L}\p{M}]+)(?![\p{L}\p{M}\p{N}_-])/giu;
+const IPV4 = /(?<![\p{L}\p{N}.])(?:\d{1,3}\.){3}\d{1,3}(?!\.?\d)/gu;
+const TECHNOLOGY_NAMES = new Set([
+  'asp.net', 'vb.net', 'ado.net', 'socket.io', 'node.js', 'next.js', 'nuxt.js', 'vue.js', 'react.js', 'express.js',
+  'nest.js', 'd3.js', 'chart.js', 'three.js',
+]);
 const EMAIL = /[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi;
 const NUMBER = /(?<![A-Za-z\d])\d+(?:[.,]\d+)*(?!\d)(?![ -]?min)/gi;
 const FAMILIARITY =
@@ -72,16 +79,17 @@ export const checkDraft = ({
     blockers.push('it had an email address that is in none of your approved facts');
   }
 
-  const hosts = matches(text.replace(LINK, ' ').replace(EMAIL, ' '), BARE_HOST)
-    .map(normalise)
-    .filter(
-      (host) =>
-        !TECHNOLOGY_NAMES.has(host) &&
-        !approved.toLowerCase().includes(host) &&
-        !(companyDomain ?? '').toLowerCase().includes(host),
-    );
+  const hostsIn = (value: string) => [...matches(value, ANY_HOST), ...matches(value, IPV4)].map(normalise);
+  const approvedHosts = new Set(hostsIn(approved));
+  const companyHost = normalise(companyDomain ?? '').split(/[/?#]/)[0];
+  const hosts = [...new Set(hostsIn(text.replace(LINK, ' ').replace(EMAIL, ' ')))].filter(
+    (host) =>
+      !TECHNOLOGY_NAMES.has(host) &&
+      !approvedHosts.has(host) &&
+      !(companyHost && (host === companyHost || host.endsWith(`.${companyHost}`))),
+  );
 
-  if (hosts.length > 0) warnings.push(`It names a web address you did not supply: ${hosts[0]}.`);
+  if (hosts.length > 0) warnings.push(`It names a web address you did not supply: ${hosts.slice(0, 3).join(', ')}.`);
 
   const knownNumbers = new Set(matches(supplied, NUMBER));
   const newNumbers = [...new Set(matches(text.replace(LINK, ' '), NUMBER))].filter((number) => !knownNumbers.has(number));
@@ -97,6 +105,8 @@ export const checkDraft = ({
   if (named.length > 0) {
     warnings.push(`It mentions skills you have not approved or removed: ${named.slice(0, 5).join(', ')}. Check what it claims.`);
   }
+
+  warnings.push(...claimWarnings({ text: text.replace(LINK, ' '), facts, evidence, unapprovedSkills }));
 
   if (FAMILIARITY.test(text)) warnings.push('It suggests earlier contact or a referral. Remove that unless it is true.');
   if (/\[[^\]\n]{1,40}\]|\{\{/.test(text)) warnings.push('It still has a placeholder in brackets.');

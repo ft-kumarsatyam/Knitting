@@ -20,6 +20,6 @@ describe('prompt versions', () => {
     expect({
       [RESEARCH_PROMPT_VERSION]: fingerprint(RESEARCH_SYSTEM, RESEARCH_SCHEMA),
       [DRAFT_PROMPT_VERSION]: fingerprint(DRAFT_SYSTEM, DRAFT_SCHEMA),
-    }).toEqual({ 'research-v1': 'ef0bf6896d7ebd32', 'draft-v1': '67ec27ca7cc168d5' });
+    }).toEqual({ 'research-v2': 'b6d8160deb163b12', 'draft-v2': '64f6521547161387' });
   });
 });
