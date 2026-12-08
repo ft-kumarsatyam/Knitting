@@ -11,5 +11,9 @@
       "Read(./local/.env)",
       "Read(./local/sender-db.env)"
     ]
+  },
+  "attribution": {
+    "commit": "",
+    "pr": ""
   }
 }
