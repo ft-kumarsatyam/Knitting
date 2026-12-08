@@ -135,6 +135,8 @@ const historyText = (event: HistoryEvent, testMode: boolean): string => {
         : d.reason === 'recipient_outcome'
           ? `Approval withdrawn: ${recipientOutcomeShort(d.outcome)}`
           : 'Approval withdrawn: draft changed in Knitting';
+    case 'approval.voided_by_restore':
+      return 'Approval withdrawn: restored from a backup';
     case 'message.rejected':
       return d.reason ? `Rejected: ${d.reason}` : 'Rejected';
     case 'message.cancelled':

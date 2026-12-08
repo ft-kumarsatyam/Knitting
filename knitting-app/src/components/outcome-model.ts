@@ -99,7 +99,7 @@ const noticeFor = (snapshot: OutcomeSnapshot, senderUrl: SenderUrl): Suppression
       ? 'Opt out: add the address to the suppression list in the sender.'
       : 'Bounced: add the address to the suppression list in the sender.',
     text:
-      `Knitting cannot do this for you. The outcome is only recorded here, and the sender can still email ${who} until it is on its suppression list. ` +
+      `Knitting cannot do this for you. While this outcome is recorded here, the sender refuses to email ${who}, but changing or deleting the record lifts that. Only the suppression list blocks the address for good. ` +
       `Open the suppression list, enter the address, choose the reason ${isOptOut ? 'Opt-out' : 'Bounce'} and press Add to suppression list.`,
     addresses: snapshot.addresses,
     reasonWord: isOptOut ? 'Opt-out' : 'Bounce',
