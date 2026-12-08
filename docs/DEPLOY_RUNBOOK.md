@@ -12,7 +12,15 @@
 | `sender.Dockerfile` | the sender on Node 24 |
 | `compose.rehearsal.yaml` | local rehearsal only |
 
-Production differs from your Mac: `NODE_ENV=production`; logic functions switched on (`LOGIC_FUNCTION_TYPE=LOCAL`); code interpreter and telemetry off; no mailbox can be connected in the CRM. The sender and its database listen on 127.0.0.1 inside a network they share with the proxy; only ports 80 and 443 are published.
+Production differs from your Mac: `NODE_ENV=production`; logic functions switched on (`LOGIC_FUNCTION_TYPE=LOCAL`); code interpreter and telemetry off; no mailbox can be connected in the CRM; CRM settings come only from these files (`IS_CONFIG_VARIABLES_IN_DB_ENABLED=false`), so the admin panel cannot change them.
+
+**Who can reach what**
+- Only ports 80 and 443 are published.
+- The sender and its database listen on 127.0.0.1 inside a network they share with the proxy. Every TCP login to the sender database needs its password, also from 127.0.0.1; only its own socket (backup, restore) does not.
+- The CRM database and Redis are on a second network with no way out. Only the CRM server and worker join it, so Redis has no password.
+- The `install-app` tool runs on the CRM's network, never on the proxy's.
+- The CRM site lets in `CRM_ALLOW_IPS` and this stack's own containers (`10.213.47.128/25`). The sender site lets in `SENDER_ALLOW_IPS` only.
+- Containers run with `no-new-privileges` and no Linux capabilities, except: both databases `CHOWN`, `DAC_OVERRIDE`, `FOWNER`, `SETGID`, `SETUID`; Redis `CHOWN`, `SETGID`, `SETUID`; proxy `NET_BIND_SERVICE`.
 
 ## What you need
 - A Linux server with at least **4 GB RAM** (the stack used about 2.1 GB idle), 2 GB swap, 2 CPUs, 20 GB disk, Docker Engine with the compose plugin, `git`, `openssl`.
@@ -22,7 +30,7 @@ Production differs from your Mac: `NODE_ENV=production`; logic functions switche
 ## First start
 1. Copy the committed code over (no secrets travel with it). On the Mac: `git bundle create /tmp/knitting.bundle HEAD main`, then `scp` it. On the server: `git clone knitting.bundle /opt/knitting`.
 2. `cd /opt/knitting && sudo ./deploy/knitting-prod.sh init` creates `/etc/knitting/` with random keys. Copy that folder into your password manager.
-3. Edit `/etc/knitting/deploy.env`: `CRM_DOMAIN`, `SENDER_DOMAIN`, and `CRM_ALLOW_IPS` and `SENDER_ALLOW_IPS` set to **your own** IP address (`x.x.x.x/32`). Empty means nobody can connect.
+3. Edit `/etc/knitting/deploy.env`: `CRM_DOMAIN`, `SENDER_DOMAIN`, and `CRM_ALLOW_IPS` and `SENDER_ALLOW_IPS` set to **your own** IP address (`x.x.x.x/32`). Empty means nobody can connect. If the server already uses `10.213.47.x`, also set `KNITTING_NET` (for example `10.213.48`).
 4. `sudo ./deploy/knitting-prod.sh build && sudo ./deploy/knitting-prod.sh up`
 5. **Sign up at `https://crm.your-domain` straight away.** The first visitor owns the workspace; the allow-list is what keeps others out until then. Then turn off the public invite link under Settings > Members.
 6. Create an API key (Settings > Developers, role Admin), then `sudo ./deploy/knitting-prod.sh install-app` and paste it.
@@ -36,7 +44,7 @@ Production differs from your Mac: `NODE_ENV=production`; logic functions switche
 Do this **instead of** the empty first start. **This exact move was not rehearsed.**
 1. On the Mac: `./local/knitting.sh backup`. Copy the backup folder and `~/.config/knitting/backup.key` to the server.
 2. On the server after `init` and `build`: `./local/restore.sh keys <folder> /root/keys` (with `KNITTING_BACKUP_KEY=<the Mac key>`). Copy `APP_SECRET` and `ENCRYPTION_KEY` into `/etc/knitting/crm.env` and `SENDER_ENCRYPTION_KEY` into `/etc/knitting/sender.env`, replacing the new ones. Delete `/root/keys`.
-3. `sudo KNITTING_BACKUP_KEY=<the Mac key> ./deploy/knitting-prod.sh restore <folder>`, then `up`. Continue at step 7 above (change the sender address, set a new sender password if the login is refused).
+3. `sudo KNITTING_BACKUP_KEY=<the Mac key> ./deploy/knitting-prod.sh restore <folder>`, then `up`. Continue at step 7 above (change the sender address, set a new sender password if the login is refused). The restore leaves sending off and withdraws every approval: reconcile as it prints, then turn sending on and approve again.
 
 ## Every day: backups and warnings
 Root's crontab:
@@ -59,19 +67,20 @@ Root's crontab:
 `build` records the version in `deploy.env` and keeps the one before as `KNITTING_TAG_PREVIOUS`. Do not prune old images.
 
 ## Rollback
-Database changes cannot be undone in place, so a rollback restores the pre-upgrade backup **into new volumes**. Nothing is deleted.
-1. `sudo ./deploy/knitting-prod.sh stop`
-2. In `/etc/knitting/deploy.env`: set `KNITTING_TAG` to the previous version and add or change `KNITTING_PROJECT=knitting-r1` (a name never used before).
-3. `sudo ./deploy/knitting-prod.sh restore /var/backups/knitting/knitting-<stamp>` (compares every table and file)
-4. `sudo ./deploy/knitting-prod.sh up`
+Database changes cannot be undone in place, so a rollback restores the pre-upgrade backup **into new volumes**. No data is deleted.
+1. While the old stack still runs: `sudo ./deploy/knitting-prod.sh since /var/backups/knitting/knitting-<stamp>`. Keep the list: the emails sent and the suppression entries added after that backup.
+2. `sudo ./deploy/knitting-prod.sh compose down`. This removes the containers and networks and keeps every volume. **Never add `-v`.** A stack that is only stopped keeps its network, and the new one needs the same addresses.
+3. In `/etc/knitting/deploy.env`: set `KNITTING_TAG` to the previous version and add or change `KNITTING_PROJECT=knitting-r1` (a name never used before).
+4. `sudo ./deploy/knitting-prod.sh restore /var/backups/knitting/knitting-<stamp>` (compares every table and file)
+5. `sudo ./deploy/knitting-prod.sh up`
 
-Records made after the backup are not in it. **Before sending again**, compare Gmail Sent with the sender: anything sent after the backup is unknown to the restored copy, its quota count is low, and an approved draft could be sent twice. Turn sending off first. The new proxy asks for new certificates. The old volumes (`knitting-prod_*`) stay until you remove them.
+Records made after the backup are not in it. The restored sender has **sending off** and no email approved, and the restore prints what it knows. **Before turning sending on:** check Gmail Sent after the backup time and reject drafts that already went out; add the suppression entries from step 1 again; count those emails against the 400 yourself, because the restored counter does not include them. The new proxy asks for new certificates. The old volumes (`knitting-prod_*`) stay until you remove them.
 
-The same four steps are the disaster recovery on a new server (after `init`, `build` and putting back the keys with `restore.sh keys`).
+Steps 3 to 5 are also the disaster recovery on a new server (after `init`, `build` and putting back the keys with `restore.sh keys`). There is no step 1 then: use Gmail (Sent, and replies asking to stop) to rebuild both lists.
 
 ## Risks to know
 - **The approval page can send email and is on the internet.** Keep `SENDER_ALLOW_IPS` narrow. It has one password, a lock after 5 failed sign-ins, and no second factor.
-- **Logic functions run on the CRM server without a sandbox.** They do not inherit the server's secrets, but they run as the same user. Install only the Knitting app.
+- **Treat an installed app as able to read everything the CRM server can. Install only the Knitting app.** Logic functions run as child processes of the CRM server and worker: same user, same container. Twenty 2.70.0 passes them a short list of environment variables (not the server's keys) and starts them under Node's permission model (files: only their own folders; no child processes). That is not a sandbox: network access is allowed, and so are native add-ons, which the permission model does not cover. On Linux a process of the same user can read the server's environment from `/proc`, and dropping capabilities does not stop that. So assume a hostile app can read `APP_SECRET`, `ENCRYPTION_KEY` and the database password, and from there the whole CRM database and uploaded files, including the Claude key. It can reach Redis (no password) and the internet. It cannot reach the sender's database or the sender's own port, and the sender site refuses the stack's addresses. (Read from the image's code; not tried with a hostile app.)
 - The CRM asks twenty-icons.com for company icons. To stop it: add `ALLOW_REQUESTS_TO_TWENTY_ICONS=false` to `crm.env` (not tried).
 - No mail server is configured, so a CRM password reset link appears in `logs server`, not in your inbox.
 - Changing the proxy's settings recreates it only. If the `edge` container is ever recreated by hand, run `up` so the sender rejoins its network.
@@ -85,6 +94,20 @@ This is not legal advice. The master plan requires a qualified review before a m
 - **Application exception:** `knitting-app` uses only Twenty's published interfaces, so it need not be AGPL. The sender is a separate program that only calls the CRM's API.
 - **Trademark** (`.github/TRADEMARK.md` upstream): the Twenty name and logo are not licensed. Run it under your own name (Knitting), do not suggest Twenty endorses it, and do not use "Twenty" in a product or domain name. Saying "built on Twenty" is allowed. Check that "Knitting" itself is free to use if you ever offer it to others.
 - Caddy (Apache-2.0), PostgreSQL, Redis 8 and Node are used unmodified.
+
+## Changed after the rehearsal (review fixes), not rehearsed
+The rehearsal below ran **before** these changes: sender database login rules, the two networks and fixed addresses, both allow-lists, dropped capabilities, `IS_CONFIG_VARIABLES_IN_DB_ENABLED=false`, `install-app` on the CRM's network, and what a restore does to the sender. **Rehearse the whole stack again before going live.**
+
+| Change | Checked how |
+|---|---|
+| Compose file | renders with `docker-compose config`, also with the rehearsal file; settings per service read back |
+| Config flag | the 2.70.0 image's code leaves out the database settings driver when the value is exactly `false`; not started |
+| Two networks | temporary Redis containers: one on both networks reached Redis, one on the front network only did not; container addresses came from `.128/25` |
+| Restore of the sender | `restore.sh server` and `since` on throwaway Postgres with made-up data |
+| Sender database login rules; dropped capabilities | **not run** (the test command was refused by the permission system) |
+| Caddyfile allow-lists; `install-app` on the new network; CRM and sender with the new limits | **not run** |
+
+To rehearse on a Mac, add `10.213.47.1/32` to both allow-lists: your own connections arrive from the stack's gateway, which is no longer trusted by itself.
 
 ## Rehearsal (2026-12-08, this Mac, arm64, committed code `a6d8d74`, app 0.7.3)
 Production stack on throwaway volumes, names `crm.knitting.test` and `send.knitting.test`, published on 127.0.0.1:8443 and 8480 only, certificates from Caddy's own authority, fake Gmail, made-up data. Your CRM was stopped for 12.5 minutes for memory and restarted healthy.

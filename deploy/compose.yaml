@@ -4,6 +4,9 @@ name: ${KNITTING_PROJECT:-knitting-prod}
 
 x-common: &common
   restart: unless-stopped
+  # No new privileges and no Linux capabilities, except those a service adds back below.
+  security_opt: ['no-new-privileges:true']
+  cap_drop: [ALL]
   logging:
     driver: json-file
     options: { max-size: '10m', max-file: '3' }
@@ -13,6 +16,11 @@ x-crm: &crm
   image: knitting-crm:${KNITTING_TAG:?run knitting-prod.sh build first}
   env_file: ['${KNITTING_SECRETS_DIR}/crm.env']
   volumes: ['crm-files:/app/packages/twenty-server/.local-storage']
+  networks: [front, back]
+
+# What the two Postgres images need to take ownership of their data folder and drop to the
+# postgres user.
+x-pg-caps: &pg-caps [CHOWN, DAC_OVERRIDE, FOWNER, SETGID, SETUID]
 
 x-crm-env: &crm-env
   NODE_ENV: production
@@ -25,6 +33,9 @@ x-crm-env: &crm-env
   CODE_INTERPRETER_TYPE: DISABLED
   # Only the Knitting sender may send mail.
   IS_IMAP_SMTP_CALDAV_ENABLED: 'false'
+  # Settings come from this file only, so the CRM admin panel cannot switch mail or code
+  # settings back on.
+  IS_CONFIG_VARIABLES_IN_DB_ENABLED: 'false'
   CLICKHOUSE_URL: ''
   SIGN_IN_PREFILLED: 'false'
   MARKETPLACE_CATALOG_SYNC_CRON_ENABLED: 'false'
@@ -43,7 +54,7 @@ services:
       - '${PUBLISH_IP:-0.0.0.0}:${HTTP_PORT:-80}:${HTTP_PORT:-80}'
       - '${PUBLISH_IP:-0.0.0.0}:${HTTPS_PORT:-443}:${HTTPS_PORT:-443}'
     networks:
-      default:
+      front:
         # The CRM calls its own public address; keep that inside this network.
         aliases: ['${CRM_DOMAIN:?set CRM_DOMAIN in deploy.env}']
 
@@ -51,12 +62,15 @@ services:
     <<: *common
     image: caddy:2-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0
     network_mode: service:edge
+    cap_add: [NET_BIND_SERVICE]
     environment:
       CRM_DOMAIN: ${CRM_DOMAIN}
       SENDER_DOMAIN: ${SENDER_DOMAIN:?set SENDER_DOMAIN in deploy.env}
       CRM_ALLOW_IPS: ${CRM_ALLOW_IPS:-}
-      SENDER_ALLOW_IPS: ${SENDER_ALLOW_IPS:-}
-      INTERNAL_RANGES: ${INTERNAL_RANGES:-private_ranges}
+      # No one at all when empty (no connection can come from the broadcast address).
+      SENDER_ALLOW_IPS: ${SENDER_ALLOW_IPS:-255.255.255.255/32}
+      # The addresses this stack's own containers get (see networks below). Not the gateway.
+      STACK_RANGE: ${KNITTING_NET:-10.213.47}.128/25
       HTTP_PORT: ${HTTP_PORT:-80}
       HTTPS_PORT: ${HTTPS_PORT:-443}
       CADDY_GLOBAL: ${CADDY_GLOBAL:-}
@@ -79,6 +93,8 @@ services:
       POSTGRES_USER: twenty
       POSTGRES_DB: default
     volumes: ['crm-db:/var/lib/postgresql']
+    cap_add: *pg-caps
+    networks: [back]
     stop_grace_period: 60s
     healthcheck:
       test: ['CMD', 'pg_isready', '-q', '-h', '127.0.0.1', '-U', 'twenty', '-d', 'default']
@@ -91,6 +107,9 @@ services:
     image: redis:8-alpine@sha256:87c61606a75b9881ae72965b6c1e3a6d676294877cad108035812c34b06b7434
     command: ['redis-server', '--maxmemory-policy', 'noeviction']
     volumes: ['redis-data:/data']
+    cap_add: [CHOWN, SETGID, SETUID]
+    # No password: only the CRM server, its worker and its database share this network.
+    networks: [back]
     healthcheck:
       test: ['CMD', 'redis-cli', 'ping']
       interval: 10s
@@ -134,7 +153,18 @@ services:
     env_file: ['${KNITTING_SECRETS_DIR}/sender-db.env']
     environment:
       PGPORT: '55440'
-    command: ['postgres', '-c', 'listen_addresses=127.0.0.1']
+    cap_add: *pg-caps
+    # The proxy and the sender share 127.0.0.1 with this database, and the image's own rules
+    # let anyone there in without a password. These replace them at every start, so old
+    # volumes are covered too: every TCP connection needs the password. The socket is inside
+    # this container only (backup and restore use it).
+    entrypoint:
+      - sh
+      - -c
+      - |
+        printf 'local all all trust\nhost all all all scram-sha-256\n' > /etc/knitting_pg_hba.conf
+        exec docker-entrypoint.sh "$$0" "$$@"
+    command: ['postgres', '-c', 'listen_addresses=127.0.0.1', '-c', 'hba_file=/etc/knitting_pg_hba.conf']
     volumes: ['sender-db:/var/lib/postgresql/data']
     depends_on: [edge]
     stop_grace_period: 60s
@@ -177,6 +207,8 @@ services:
     image: knitting-sender:${KNITTING_TAG}
     profiles: ['tools']
     network_mode: service:edge
+    security_opt: ['no-new-privileges:true']
+    cap_drop: [ALL]
     env_file:
       - ${KNITTING_SECRETS_DIR}/sender.env
       - ${KNITTING_SECRETS_DIR}/sender-db.env
@@ -191,6 +223,19 @@ services:
         printf 'SENDER_DB_PASSWORD=%s\nSENDER_ENCRYPTION_KEY=%s\n' "$$SENDER_DB_PASSWORD" "$$SENDER_ENCRYPTION_KEY" > /app/.env.local
         exec "$$0" "$$@"
     command: ['node', 'scripts/db-setup.ts']
+
+networks:
+  # The proxy, the sender and the CRM. The allow-list trusts only the container range here, so
+  # set KNITTING_NET in deploy.env if 10.213.47.x is already in use.
+  front:
+    ipam:
+      config:
+        - subnet: ${KNITTING_NET:-10.213.47}.0/24
+          ip_range: ${KNITTING_NET:-10.213.47}.128/25
+          gateway: ${KNITTING_NET:-10.213.47}.1
+  # The CRM database and Redis, with no way out. Only the server and the worker join both.
+  back:
+    internal: true
 
 volumes:
   crm-db:

@@ -146,6 +146,8 @@ Checked by devops (not the tester), 2026-12-08, on throwaway volumes on this Mac
 - [x] Licence duties for the modified build written down (AGPL source offer, trademark).
   - `DEPLOY_RUNBOOK.md` "Licence duties". Written, not reviewed; the source is not yet published (owner task).
 
+Review fixes made after this check (sender database logins, networks, allow-lists, dropped capabilities, config flag, restore) have **not** been rehearsed as a stack: see "Changed after the rehearsal" in `DEPLOY_RUNBOOK.md`.
+
 ## G8 Handoff
 - [x] A clean start from the written steps works.
   - The five-minute steps in `MORNING_REPORT.md`, run on 8 Dec on a copy of `knitting-sender` with no `node_modules`, no `.env.local` and its own empty database: `npm ci && npm run db:setup && npm run set-password`, `npm run demo:seed && npm start`, every click in headless Chrome, Ctrl+C (exit 0). Not run against the owner's `knitting-sender-db` (so the folder path and `docker start` line differ).

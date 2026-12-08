@@ -7,17 +7,18 @@
 }
 
 # Only the addresses in CRM_ALLOW_IPS may connect (0.0.0.0/0 opens it to everyone).
-# Containers on this host's own network are always allowed: the CRM calls itself.
+# This stack's own containers (STACK_RANGE) are also allowed: the CRM calls itself.
 {$CRM_DOMAIN} {
-	@denied not remote_ip {$INTERNAL_RANGES:private_ranges} {$CRM_ALLOW_IPS}
+	@denied not remote_ip {$STACK_RANGE} {$CRM_ALLOW_IPS}
 	respond @denied "Not allowed from this address." 403
 	header Strict-Transport-Security "max-age=31536000"
 	reverse_proxy server:3000
 }
 
-# The approval page can send email. Keep SENDER_ALLOW_IPS to your own address.
+# The approval page can send email. Keep SENDER_ALLOW_IPS to your own address. Nothing else is
+# trusted here, not even other containers.
 {$SENDER_DOMAIN} {
-	@denied not remote_ip {$INTERNAL_RANGES:private_ranges} {$SENDER_ALLOW_IPS}
+	@denied not remote_ip {$SENDER_ALLOW_IPS}
 	respond @denied "Not allowed from this address." 403
 	header Strict-Transport-Security "max-age=31536000"
 	reverse_proxy 127.0.0.1:3100

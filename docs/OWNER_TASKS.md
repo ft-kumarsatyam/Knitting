@@ -14,6 +14,13 @@ In order: urgent, before real use, before going live, optional cleanup. Agents a
 ## 2. Before real use
 
 ### 2a. Set up, in this order
+- [ ] Rebuild your local CRM once. It was built before the CRM admin panel was locked out of mail and code settings, it still has the code interpreter on, and it predates a licence fix in the branding step. In the project folder:
+  1. `./local/knitting.sh backup`, then `./local/knitting.sh stop`
+  2. `docker tag knitting-local:2.70.0 knitting-local:2.70.0-before` (keeps the old image)
+  3. `docker rm knitting` (the container only; your records stay in the volumes `knitting-db` and `knitting-files`. Never remove those.)
+  4. `docker build -t knitting-local:2.70.0 local && ./local/knitting.sh start`
+  5. Check: `docker logs knitting 2>&1 | grep -m1 "environment variables only"` prints a line. Sign in and open a record.
+  - You may have to sign in again, and background jobs still waiting are dropped. Anything you changed on the CRM's admin configuration page stops applying. This rebuild has not been tried.
 - [ ] Put Knitting into your CRM (it is not installed there yet): `./local/knitting.sh backup`, then sign in at http://localhost:2020 (or sign up), Settings > Developers: create an API key with the role Admin, then `./local/knitting.sh install-app` and paste it.
 - [ ] Fill in your candidate profile and mark which facts may be used in emails.
 - [ ] Set up the sender and your approval-page password. In a terminal: `cd knitting-sender && npm ci && npm run db:setup && npm run set-password` (asks for a login name and a password of 12 or more characters; nothing is shown as you type). Then `npm start` and open http://127.0.0.1:3100 (use 127.0.0.1, not localhost). Forgot it later? Run `npm run set-password` again.
@@ -72,6 +79,7 @@ Steps and file names are in `DEPLOY_RUNBOOK.md`.
 
 ## 4. Optional cleanup
 Removing these was not permitted to the agents. None holds your CRM data. Where a copy's Docker settings carry the same app keys as `local/.env`, it is better removed. Never remove `knitting`, `knitting-sender-db` or the `knitting-db`, `knitting-files` and `knitting-sender-db` volumes.
+- [ ] Remove the review-fix test leftovers (removal was refused by the permission system; made-up data only). Do this before any server rehearsal, because one network uses the stack's addresses: `docker stop knitting-g6n-redis knitting-g6n-both knitting-g6n-front-only knitting-g6src-crm knitting-g6src-sender knitting-g6dst-db-1 knitting-g6dst-sender-db-1; docker network rm knitting-g6n-front knitting-g6n-back; docker volume rm knitting-g6dst_crm-files` (the containers remove themselves when stopped)
 - [ ] Restore re-test (made-up data): `docker rm -v knitting-t-dr3-sender && docker volume rm knitting-t-dr3-db knitting-t-dr3-files knitting-t-dr3-sender`
 - [ ] Server rehearsal (stopped; made-up data and throwaway keys): `for p in knitting-t-prod knitting-t-prod-r1; do docker rm -v $(docker ps -aq --filter label=com.docker.compose.project=$p); docker volume rm $(docker volume ls -q --filter label=com.docker.compose.project=$p); docker network rm ${p}_default; done; docker rmi knitting-crm:202612080700 knitting-crm:rehearsal-u2 knitting-sender:202612080700 knitting-sender:rehearsal-u2` and delete the folder `~/.cache/knitting-rehearsal`. The images `twentycrm/twenty:v2.70.0`, `postgres:18-alpine`, `redis:8-alpine`, `caddy:2-alpine` and `node:24-alpine` (about 2.3 GB) were downloaded for this; keep them only if you want to rehearse again.
 - [ ] A stopped test copy (same app keys): `docker rm -v knitting-t-t9 && docker volume rm knitting-t-t9-db knitting-t-t9-files`
@@ -82,7 +90,6 @@ Removing these was not permitted to the agents. None holds your CRM data. Where 
 - [ ] M3 test copies (made-up data and a made-up Claude key, same app keys; two were upgraded to 0.8.0 for the final check): `for n in knitting-t-m3 knitting-t-m3-up knitting-t-m3-up072 knitting-t-m3-f072; do docker rm -v "$n" && docker volume rm "$n-db" "$n-files"; done; docker rm -v knitting-t-m3-senderdb` (the last one is the test sender's own database).
 - [ ] Final check copy (made-up data, same app keys): `docker rm -v knitting-t-m4-fresh && docker volume rm knitting-t-m4-fresh-db knitting-t-m4-fresh-files`
 - [ ] Older volumes with no command above, contents not checked: names starting `knitting-t-m1-`, `knitting-t-m2-`, `knitting-t-up-`, `knitting-t-up2-`. `docker volume ls` lists them; ask before removing if unsure.
-- [ ] Your local CRM image was built before a licence fix in the branding step. This is fine for development; ask Claude to rebuild it before relying on it for anything more.
 - [ ] Left from before the overnight run, only needed if you start another one: plug in the charger and leave the lid open and VS Code running; free disk space, ideally to 20 GB (25 GB was free on 8 Dec); reload VS Code and start a new Claude session so new agents and tools load.
 
 ## Good to know (no action)
