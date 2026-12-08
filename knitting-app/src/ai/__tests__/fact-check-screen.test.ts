@@ -80,7 +80,7 @@ describe('fact check panel', () => {
     const widgets = (draftPage.config as any).tabs[0].widgets;
     const titles = widgets.map((widget: any) => widget.title);
 
-    expect(titles.slice(titles.indexOf('Draft'))).toEqual(['Draft', 'Fact check', 'Fields']);
+    expect(titles.slice(titles.indexOf('Draft'))).toEqual(['Draft', 'Fact check', 'Reply helper', 'Fields']);
     expect(widgets.map((widget: any) => widget.position.index)).toEqual(widgets.map((_widget: any, at: number) => at));
     expect(widgets.find((widget: any) => widget.title === 'Fact check').configuration.frontComponentUniversalIdentifier).toBe(
       FACT_CHECK_COMPONENT_ID,

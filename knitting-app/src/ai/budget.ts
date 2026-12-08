@@ -6,7 +6,7 @@ import { readAll } from 'src/ai/crm';
 import { type AiSettings } from 'src/ai/settings';
 import { createRecord, type CrmClient, updateRecord } from 'src/discovery/crm';
 
-export type TaskType = 'RESEARCH' | 'DRAFT' | 'CHECK' | 'TRIAGE';
+export type TaskType = 'RESEARCH' | 'DRAFT' | 'CHECK' | 'TRIAGE' | 'REPLY' | 'INTERVIEW';
 
 // Refused before anything was sent to Claude.
 export class BudgetStopError extends Error {}

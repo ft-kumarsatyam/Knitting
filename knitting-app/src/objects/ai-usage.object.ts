@@ -36,6 +36,8 @@ export default defineObject({
         { id: 'f1da35eb-d5fa-427c-a199-62f20210b5f2', value: 'DRAFT', label: 'Draft', position: 1, color: 'turquoise' },
         { id: '3b0c6f3e-9c1a-4d0e-8a57-1f2b7c9d4e10', value: 'CHECK', label: 'Fact check', position: 2, color: 'blue' },
         { id: '3a5145f1-64e5-43ee-95bd-436b77f3ddd6', value: 'TRIAGE', label: 'Shortlist ranking', position: 3, color: 'gray' },
+        { id: '0c0b2a0e-6a8d-4f57-9a43-5d2f1e7b9c16', value: 'REPLY', label: 'Reply helper', position: 4, color: 'sky' },
+        { id: '0c0b2a0e-6a8d-4f57-9a43-5d2f1e7b9c17', value: 'INTERVIEW', label: 'Interview briefing', position: 5, color: 'purple' },
       ],
     },
     {

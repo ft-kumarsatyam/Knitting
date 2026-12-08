@@ -1,6 +1,6 @@
 import { definePageLayout, PageLayoutTabLayoutMode } from 'twenty-sdk/define';
 
-import { FACT_CHECK_COMPONENT_ID } from 'src/components/agent-ids';
+import { FACT_CHECK_COMPONENT_ID, REPLY_COMPONENT_ID } from 'src/components/agent-ids';
 import { DRAFT_OUTCOME_COMPONENT_ID } from 'src/components/screen-ids';
 import {
   DRAFT_EDITOR_COMPONENT_ID,
@@ -66,10 +66,20 @@ export default definePageLayout({
           },
         },
         {
+          universalIdentifier: '0c0b2a0e-6a8d-4f57-9a43-5d2f1e7b9c19',
+          title: 'Reply helper',
+          type: 'FRONT_COMPONENT',
+          position: { layoutMode: PageLayoutTabLayoutMode.VERTICAL_LIST, index: 4 },
+          configuration: {
+            configurationType: 'FRONT_COMPONENT',
+            frontComponentUniversalIdentifier: REPLY_COMPONENT_ID,
+          },
+        },
+        {
           universalIdentifier: '07f46fdc-210d-458b-bb1c-ac147412936e',
           title: 'Fields',
           type: 'FIELDS',
-          position: { layoutMode: PageLayoutTabLayoutMode.VERTICAL_LIST, index: 4 },
+          position: { layoutMode: PageLayoutTabLayoutMode.VERTICAL_LIST, index: 5 },
           configuration: {
             configurationType: 'FIELDS',
             viewUniversalIdentifier: VIEW_IDS['draft-record-fields'],

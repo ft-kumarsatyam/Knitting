@@ -7,6 +7,7 @@ import { guardAiClient, readAll } from 'src/ai/crm';
 import { createDraft, prepareDraft, saveDraft } from 'src/ai/draft';
 import { checkFacts } from 'src/ai/fact-check';
 import { redactKeys } from 'src/ai/redact';
+import { assessReply } from 'src/ai/reply';
 import { overrideScore, runResearch } from 'src/ai/research';
 import { type AiContext } from 'src/ai/run-task';
 import { latestRun, startShortlist, stepShortlist, stopShortlist } from 'src/ai/shortlist';
@@ -97,6 +98,8 @@ const handle = async (request: AiRouteRequest, dependencies: AiDependencies): Pr
       return saveDraft(client, request);
     case 'checkFacts':
       return checkFacts(context, request);
+    case 'assessReply':
+      return assessReply(context, request);
     case 'shortlistStatus':
       return { ...readShortlistSettings(dependencies.settings), run: await latestRun(context) };
     case 'shortlistStart':

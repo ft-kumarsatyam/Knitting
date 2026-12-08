@@ -24,6 +24,7 @@ const READS: Record<string, (client: any) => Promise<unknown>> = {
   'company-research.front-component.tsx': (client) => fetchResearch(client, 'company-id'),
   'draft-editor.front-component.tsx': (client) => fetchEditorDraft(client, 'draft-id'),
   'fact-check.front-component.tsx': (client) => fetchFactCheckDraft(client, 'draft-id'),
+  'reply-helper.front-component.tsx': (client) => fetchFactCheckDraft(client, 'draft-id'),
   // Reads everything through the AI route; src/ai/__tests__/shortlist.test.ts checks what it writes.
   'shortlist.front-component.tsx': async () => undefined,
   'discover.front-component.tsx': (client) => fetchRuns(client),

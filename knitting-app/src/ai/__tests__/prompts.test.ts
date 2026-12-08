@@ -13,6 +13,9 @@ import {
   TRIAGE_PROMPT_VERSION,
   TRIAGE_SCHEMA,
   TRIAGE_SYSTEM,
+  REPLY_PROMPT_VERSION,
+  REPLY_SCHEMA,
+  REPLY_SYSTEM,
   RESEARCH_PROMPT_VERSION,
   RESEARCH_SCHEMA,
   RESEARCH_SYSTEM,
@@ -28,6 +31,7 @@ describe('prompt versions', () => {
       [DRAFT_PROMPT_VERSION]: fingerprint(DRAFT_SYSTEM, DRAFT_SCHEMA),
       [FACT_CHECK_PROMPT_VERSION]: fingerprint(FACT_CHECK_SYSTEM, FACT_CHECK_SCHEMA),
       [TRIAGE_PROMPT_VERSION]: fingerprint(TRIAGE_SYSTEM, TRIAGE_SCHEMA),
-    }).toEqual({ 'research-v2': 'b6d8160deb163b12', 'draft-v2': '64f6521547161387', 'factcheck-v1': '34b1e1bc61ac2ab2', 'triage-v1': 'a6cfcde33555399a' });
+      [REPLY_PROMPT_VERSION]: fingerprint(REPLY_SYSTEM, REPLY_SCHEMA),
+    }).toEqual({ 'research-v2': 'b6d8160deb163b12', 'draft-v2': '64f6521547161387', 'factcheck-v1': '34b1e1bc61ac2ab2', 'triage-v1': 'a6cfcde33555399a', 'reply-v1': 'd5a24579352e13b3' });
   });
 });

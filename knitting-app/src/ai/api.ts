@@ -2,6 +2,7 @@
 import { type BudgetStatus } from 'src/ai/budget';
 import { type DraftInput, type DraftResult, type DraftText, type PreparedDraft } from 'src/ai/draft';
 import { type FactCheckResult } from 'src/ai/fact-check';
+import { type ReplyResult } from 'src/ai/reply';
 import { type ResearchInput, type ResearchResult } from 'src/ai/research';
 import { type ShortlistRun } from 'src/ai/shortlist';
 import { type ShortlistSettings } from 'src/ai/shortlist-settings';
@@ -25,6 +26,7 @@ export type AiRouteRequest =
   | ({ action: 'draft'; excludedFactIds: string[] } & DraftInput)
   | ({ action: 'saveDraft'; draftId: string; base: DraftText } & DraftText)
   | { action: 'checkFacts'; draftId: string }
+  | { action: 'assessReply'; draftId: string; replyText: string }
   | { action: 'shortlistStatus' }
   | { action: 'shortlistStart'; count?: number }
   | { action: 'shortlistStep'; runId: string }
@@ -55,6 +57,7 @@ export const createAiApi = (rest: RestPoster) => {
     saveDraft: (draftId: string, text: DraftText, base: DraftText) =>
       call<DraftText & { draftVersion: number }>({ action: 'saveDraft', draftId, base, ...text }),
     checkFacts: (draftId: string) => call<FactCheckResult>({ action: 'checkFacts', draftId }),
+    assessReply: (draftId: string, replyText: string) => call<ReplyResult>({ action: 'assessReply', draftId, replyText }),
     shortlistStatus: () => call<ShortlistSettings & { run?: ShortlistRun }>({ action: 'shortlistStatus' }),
     shortlistStart: (count?: number) => call<ShortlistRun>({ action: 'shortlistStart', count }),
     shortlistStep: (runId: string) => call<ShortlistRun>({ action: 'shortlistStep', runId }),
