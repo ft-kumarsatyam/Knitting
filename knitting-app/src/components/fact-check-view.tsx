@@ -1,5 +1,5 @@
 // The fact check beside a draft. It reads the same "Evidence" lines the sender shows at Approve.
-import { isEditable } from 'src/ai/draft';
+import { isEditable } from 'src/ai/editable';
 import { type FactState, readFactCheck } from 'src/ai/fact-lines';
 import { markHidden } from 'src/components/ai-screens';
 import { Button, color, Small, type StatusDisplay, StatusTag } from 'src/components/ui';

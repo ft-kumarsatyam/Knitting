@@ -1,4 +1,4 @@
-import { NOT_EDITABLE, EDITABLE_STATUSES } from 'src/ai/draft';
+import { NOT_EDITABLE, EDITABLE_STATUSES } from 'src/ai/editable';
 import { type FactSections } from 'src/ai/text-format';
 import { DRAFT_TEXT, type EditorDraft, markHidden, statusWord, wordCount } from 'src/components/ai-screens';
 import {

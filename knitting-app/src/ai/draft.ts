@@ -4,6 +4,7 @@ import { createHash } from 'node:crypto';
 
 import { readAll, readOne } from 'src/ai/crm';
 import { checkDraft } from 'src/ai/draft-checks';
+import { EDITABLE_STATUSES, isEditable, NOT_EDITABLE, SENT_MARKS } from 'src/ai/editable';
 import { block, describeEvidence, line, loadEvidence, readsAsInstructions, suspectDetails } from 'src/ai/evidence';
 import { type Fact, loadCandidateFacts } from 'src/ai/facts';
 import {
@@ -23,15 +24,7 @@ import { cleanBlock, cleanLine } from 'src/discovery/text';
 
 const MAX_TOKENS = 16_000;
 
-// Once the sender is sending or has finished with a message, its text is history.
-export const EDITABLE_STATUSES = ['DRAFT', 'PENDING_APPROVAL', 'APPROVED'];
-
-// A Gmail id or a sent time means it may have gone out, whatever the status copy says.
-const SENT_MARKS = { sentAt: true, gmailMessageId: true, gmailThreadId: true };
-
-export const isEditable = (message: any) =>
-  EDITABLE_STATUSES.includes(message.senderStatus ?? 'DRAFT') &&
-  !Object.keys(SENT_MARKS).some((mark) => message[mark]);
+export { EDITABLE_STATUSES, isEditable, NOT_EDITABLE };
 
 // Shown first among the warnings of every draft Claude writes.
 export const AI_NOTE =
@@ -53,9 +46,6 @@ export const removedFactIds = (
 
   return removedIds ?? facts.filter((fact) => removed.includes(fact.text)).map((fact) => fact.id);
 };
-
-export const NOT_EDITABLE =
-  'This draft can no longer be changed here: the sender is sending it or has finished with it. Make a new draft instead.';
 
 const DRAFT_FIELDS = {
   subject: true,
