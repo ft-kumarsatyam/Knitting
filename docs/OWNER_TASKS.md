@@ -71,6 +71,16 @@ Steps and file names are in `DEPLOY_RUNBOOK.md`.
 - [ ] Optional cleanup of the M2 retest copy (removing it was not permitted to the agent). Stopped, made-up data only; its Docker settings carry the same app keys as `local/.env`: `docker rm -v knitting-t-r3-try && docker volume rm knitting-t-r3-try-db knitting-t-r3-try-files`. The retest reused the other test copies and the two `knitting_sender_m2q` databases listed above.
 - [ ] Optional cleanup of the M3 test copies (removing them was not permitted to the agent). Stopped, made-up data and a made-up Claude key only; their Docker settings carry the same app keys as `local/.env`: `for n in knitting-t-m3 knitting-t-m3-up knitting-t-m3-up072 knitting-t-m3-f072; do docker rm -v "$n" && docker volume rm "$n-db" "$n-files"; done; docker rm -v knitting-t-m3-senderdb` (the last one is the test sender's own database; `knitting-sender-db` is yours, keep it).
 
+## Rebuild your CRM once (review fix, after this change is merged)
+- [ ] Your running CRM was built before the CRM admin panel was locked out of mail and code settings, and it still has the code interpreter on. In the project folder:
+  1. `./local/knitting.sh backup`, then `./local/knitting.sh stop`
+  2. `docker tag knitting-local:2.70.0 knitting-local:2.70.0-before` (keeps the old image)
+  3. `docker rm knitting` (the container only; your records stay in the volumes `knitting-db` and `knitting-files`. Never remove those.)
+  4. `docker build -t knitting-local:2.70.0 local && ./local/knitting.sh start`
+  5. Check: `docker logs knitting 2>&1 | grep -m1 "environment variables only"` prints a line. Sign in and open a record.
+  - You may have to sign in again, and background jobs still waiting are dropped. Anything you changed on the CRM's admin configuration page stops applying. This rebuild has not been tried.
+- [ ] Remove the review-fix test leftovers (removal was refused by the permission system; made-up data only). Do this before any server rehearsal, because one network uses the stack's addresses: `docker stop knitting-g6n-redis knitting-g6n-both knitting-g6n-front-only knitting-g6src-crm knitting-g6src-sender knitting-g6dst-db-1 knitting-g6dst-sender-db-1; docker network rm knitting-g6n-front knitting-g6n-back; docker volume rm knitting-g6dst_crm-files` (the containers remove themselves when stopped)
+
 ## Decisions waiting for you
 - [ ] Before using the Entrackr, Inc42 or TechCrunch sources, check each publisher's reuse terms. Knitting keeps only the headline, link, date and up to 200 characters, but the terms have not been read.
 - [ ] No job board, feed or careers page has been contacted yet. Treat the first run of each source as a test: compare a few results with the page itself before importing.

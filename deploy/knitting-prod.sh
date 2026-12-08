@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Knitting on a server. Guide: docs/DEPLOY_RUNBOOK.md
-# usage: knitting-prod.sh init|build|up|stop|status|logs|set-password|install-app|backup|restore|check
+# usage: knitting-prod.sh init|build|up|stop|status|logs|set-password|install-app|backup|since|restore|check
 set -euo pipefail
 HERE=$(cd "$(dirname "$0")" && pwd)
 REPO=$(dirname "$HERE")
@@ -59,6 +59,8 @@ SENDER_DOMAIN=send.example.com
 # Who may connect, as IPv4 ranges separated by spaces. Empty means nobody from outside.
 CRM_ALLOW_IPS=
 SENDER_ALLOW_IPS=
+# Only if 10.213.47.x is already used on the server: three other numbers for the stack's network.
+# KNITTING_NET=10.213.48
 EOF
     echo "Settings are in $SECRETS. Edit deploy.env, then: $0 build && $0 up"
     ;;
@@ -100,14 +102,15 @@ EOF
       printf 'Paste your API key (Settings > Developers), then Enter. It is not shown or saved: '
       stty -echo; read -r KNITTING_API_KEY; stty echo; echo
     fi
-    export TWENTY_API_KEY="$KNITTING_API_KEY" TWENTY_API_URL=http://127.0.0.1:2020
-    edge=$(dc ps -q edge)
-    [ -n "$edge" ] || die "Knitting is not running."
+    export TWENTY_API_KEY="$KNITTING_API_KEY" TWENTY_API_URL=http://server:3000
+    [ -n "$(dc ps -q server)" ] || die "Knitting is not running."
     # The production CRM image has no npm, which packaging needs. So the app tool runs in a
-    # short-lived Node container (the sender's base image) on the stack's inner network.
+    # short-lived Node container (the sender's base image) on the CRM's network. Never on the
+    # proxy's own network: the sender and its database listen on 127.0.0.1 there.
     node_image=$(sed -n 's/^FROM //p' "$HERE/sender.Dockerfile")
     tool="$(project)-app-tool"
-    docker run -d --rm --name "$tool" --network "container:$edge" "$node_image" sleep 3600 >/dev/null
+    docker run -d --rm --name "$tool" --network "$(project)_front" --security-opt no-new-privileges \
+      "$node_image" sleep 3600 >/dev/null
     trap 'docker stop -t 1 "$tool" >/dev/null; dc start worker >/dev/null 2>&1' EXIT # --rm removes it
     ca=()
     case "$(setting CADDY_GLOBAL)" in
@@ -137,6 +140,12 @@ EOF
       SENDER_DB_PORT=55440 KNITTING_BACKUP_DIR="$BACKUP_DIR" KNITTING_BACKUP_KEY="${KNITTING_BACKUP_KEY:-$SECRETS/backup.key}" \
       KNITTING_SECRET_FILES="$SECRETS/crm.env:$SECRETS/crm-db.env:$SECRETS/sender.env:$SECRETS/sender-db.env:$SECRETS/deploy.env" \
       "$REPO/local/backup.sh"
+    ;;
+  since)
+    # Run on the stack you are about to leave: what a restore of that backup would not know.
+    folder=${2:?usage: knitting-prod.sh since <backup folder>}
+    KNITTING_BACKUP_KEY="${KNITTING_BACKUP_KEY:-$SECRETS/backup.key}" \
+      "$REPO/local/restore.sh" since "$folder" "$(dc ps -q sender-db)"
     ;;
   restore)
     # Into a stack that has never started: use a new KNITTING_PROJECT. Existing data is never touched.

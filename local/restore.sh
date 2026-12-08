@@ -5,6 +5,8 @@
 #   ./local/restore.sh sender <backup folder> <new name>   container and volume <name>
 #   ./local/restore.sh keys   <backup folder> <new folder> the saved settings files
 #   ./local/restore.sh server <backup folder> <project>    used by deploy/knitting-prod.sh restore
+#   ./local/restore.sh since  <backup folder> <sender database container>  what the backup lacks
+# A restored sender has sending off and nothing approved, and prints what to reconcile.
 set -euo pipefail
 
 KEY=${KNITTING_BACKUP_KEY:-$HOME/.config/knitting/backup.key}
@@ -13,7 +15,7 @@ SENDER_DB_IMAGE=${SENDER_DB_IMAGE:-postgres:17-alpine}
 FILES=/app/packages/twenty-server/.local-storage
 
 die() { echo "RESTORE FAILED: $*" >&2; exit 1; }
-[ $# -eq 3 ] || { sed -n '4,7p' "$0"; exit 1; }
+[ $# -eq 3 ] || { sed -n '4,9p' "$0"; exit 1; }
 what=$1 src=${2%/} name=$3
 [ -s "$KEY" ] || die "no backup key at $KEY (set KNITTING_BACKUP_KEY)"
 [ -f "$src/SHA256SUMS" ] || die "$src is not a backup folder"
@@ -57,9 +59,66 @@ restore_files() { # volume
     echo "  $(find "$0" -type f | wc -l | tr -d " ") files compared"' "$FILES" || die "files differ"
 }
 
+# Runs a database tool as the administrator inside the container named in $box.
+admin() { docker exec -i "$box" sh -c 'exec "$0" -U "$POSTGRES_USER" "$@"' "$@"; }
+query() { admin psql -q -At -v ON_ERROR_STOP=1 -d knitting_sender "$@"; }
+
+# When the sender database in this backup was copied, for example 2026-12-08 10:00:00 UTC.
+backup_time() {
+  local at
+  at=$(decrypt "$src/sender-db.dump.enc" | docker exec -i "$box" pg_restore -l | sed -n 's/^; *Archive created at //p')
+  [ -n "$at" ] || die "cannot read when the backup was made"
+  echo "$at"
+}
+
+# A restored copy is older than what really happened: it may not know that an approved email
+# already went out, or that someone has since opted out. So nothing in it can send until the
+# owner has reconciled it: sending is turned off and every approval is withdrawn.
+make_sender_safe() {
+  query <<'SQL' || die "could not make the restored sender safe. DO NOT START THE SENDER on this copy."
+BEGIN;
+SET LOCAL search_path = sender, pg_catalog;
+SELECT set_config('knitting.actor', 'system', true) \g /dev/null
+UPDATE settings SET sending_enabled = false, sending_changed_at = now(), updated_at = now() WHERE id = 1;
+INSERT INTO audit_event (actor, action, details)
+  VALUES ('system', 'settings.sending_enabled', '{"enabled": false, "reason": "restored_from_backup"}');
+WITH withdrawn AS (UPDATE message SET status = 'pending_approval' WHERE status = 'approved' RETURNING id)
+INSERT INTO audit_event (actor, action, message_id, details)
+  SELECT 'system', 'approval.voided_by_restore', id, '{"reason": "restored_from_backup"}' FROM withdrawn;
+COMMIT;
+SQL
+}
+
+reconcile() { # backup time
+  echo
+  echo "SENDING IS OFF in the restored copy and no email is approved."
+  query -v at="$1" <<'SQL'
+SET search_path = sender, pg_catalog;
+SELECT 'Backup made: ' || :'at';
+SELECT 'Emails it records as sent: ' || count(*)
+       || coalesce(' (last ' || to_char(max(sent_at) AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI') || ' UTC)', '')
+  FROM message WHERE status IN ('sent', 'replied', 'bounced');
+SELECT 'This month it counts ' || coalesce(sum(accepted + reserved), 0) || ' of 400'
+  FROM monthly_quota WHERE month_key = to_char(now() AT TIME ZONE 'Asia/Kolkata', 'YYYY-MM');
+SELECT 'Result unknown or interrupted: ' || count(*) FROM message WHERE status IN ('sending', 'unknown');
+SELECT 'Waiting for approval: ' || count(*) FROM message WHERE status = 'pending_approval';
+SELECT 'Suppression entries it has: ' || count(*)
+       || coalesce(' (newest ' || to_char(max(created_at) AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI') || ' UTC)', '')
+  FROM suppression;
+SQL
+  cat <<EOF
+Reconcile before you turn sending on:
+1. In Gmail Sent, look at everything after the backup time. This copy does not know those
+   emails: reject their drafts, and count them against the 400 yourself.
+2. Add again every opt-out, complaint and bounce received after the backup time.
+If the database you are replacing still runs, this lists both:
+   ./local/restore.sh since $src <its container>
+EOF
+}
+
 load_sender() { # running, empty database container
-  local box=$1
-  admin() { docker exec -i "$box" sh -c 'exec "$0" -U "$POSTGRES_USER" "$@"' "$@"; }
+  box=$1
+  local taken
   # Roles are server-wide and not part of a database dump. db:setup sets their passwords afterwards.
   admin psql -q -v ON_ERROR_STOP=1 -d postgres <<'SQL'
 CREATE ROLE knitting_sender_service NOLOGIN;
@@ -69,10 +128,15 @@ SELECT 'CREATE DATABASE knitting_sender' WHERE NOT EXISTS (SELECT 1 FROM pg_data
 REVOKE ALL ON DATABASE knitting_sender FROM PUBLIC;
 GRANT CONNECT ON DATABASE knitting_sender TO knitting_sender_app;
 SQL
-  decrypt "$src/sender-db.dump.enc" | admin pg_restore -d knitting_sender --exit-on-error --no-owner
+  # All or nothing, so a failed load cannot leave a half copy that is able to send.
+  decrypt "$src/sender-db.dump.enc" | admin pg_restore -d knitting_sender --single-transaction --no-owner
   echo "$count_live" | admin psql -q -At -d knitting_sender > "$tmp/live"
+  # Counted first, changed second: the comparison is with the backup as it was.
+  make_sender_safe
   decrypt "$src/sender-db.dump.enc" | docker exec -i "$box" pg_restore -a -f - | awk "$count_dump" > "$tmp/dump"
   compare "$tmp/dump" "$tmp/live"
+  taken=$(backup_time)
+  reconcile "$taken"
 }
 
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/knitting-restore.XXXXXX" 2>/dev/null || mktemp -d /tmp/knitting-restore.XXXXXX)
@@ -137,6 +201,22 @@ case "$what" in
     restore_files "${name}_crm-files"
     echo "Sender database into $name-sender-db-1..."
     load_sender "$name-sender-db-1"
+    ;;
+  since)
+    box=$name # only read: nothing in it is changed
+    taken=$(backup_time)
+    echo "In $box since the backup of $taken:"
+    query -v at="$taken" <<'SQL'
+SET default_transaction_read_only = on;
+SET search_path = sender, pg_catalog;
+SELECT 'Emails sent or possibly sent: ' || count(*)
+  FROM send_reservation WHERE state <> 'released' AND coalesce(closed_at, created_at) > :'at'::timestamptz;
+SELECT '  ' || to_char(r.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI') || ' UTC  ' || m.to_address || '  ' || m.status
+  FROM send_reservation r JOIN message m ON m.id = r.message_id
+ WHERE r.state <> 'released' AND coalesce(r.closed_at, r.created_at) > :'at'::timestamptz ORDER BY r.created_at;
+SELECT 'Suppression entries added: ' || count(*) FROM suppression WHERE created_at > :'at'::timestamptz;
+SELECT '  ' || email || '  ' || reason FROM suppression WHERE created_at > :'at'::timestamptz ORDER BY created_at;
+SQL
     ;;
   keys)
     [ ! -e "$name" ] || die "$name already exists"

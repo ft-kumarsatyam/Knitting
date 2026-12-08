@@ -133,6 +133,8 @@ Checked by devops (not the tester), 2026-12-08, on throwaway volumes on this Mac
 - [x] Licence duties for the modified build written down (AGPL source offer, trademark).
   - `DEPLOY_RUNBOOK.md` "Licence duties". Written, not reviewed; the source is not yet published (owner task).
 
+Review fixes made after this check (sender database logins, networks, allow-lists, dropped capabilities, config flag, restore) have **not** been rehearsed as a stack: see "Changed after the rehearsal" in `DEPLOY_RUNBOOK.md`.
+
 ## G8 Handoff
 - [ ] A clean start from the written steps works.
 - [ ] `OWNER_TASKS.md` names every value and where it goes.
