@@ -2,6 +2,8 @@
 
 The tester fills in evidence (command and result, or screenshot path). A box is ticked only with evidence. A gate that fails blocks the work that depends on it.
 
+**M3 test: 2026-12-08 06:03 to 06:49 IST. Commit `44b2561` (app 0.7.2): M3 passes on a fake Claude.** The first build tried, `3072a6b` (app 0.7.0), **did not install**, new or as an upgrade (M3-1 below). On 0.7.2: new install and upgrade from 0.6.3 work and keep every record, and the no-key state, research, score override, drafting with facts removed, budget alert and stop, and an AI draft sent through the fake Gmail behave. Open: T26 to T33 below; none lets anything be sent without approval or spend past the stop. **No real Claude call was made**, so what a real model writes, and whether the real API accepts this request, are untested. Details: "M3 test" below. Screenshots are in `docs/screenshots/m3/`.
+
 **M2 retest: 2026-12-08 05:25 to 06:05 IST, commit `0a90b5a` (app 0.6.3, sender migrations 001 to 004). Result: M2 passes**, with one problem in how the tests run: `npm run test:integration` in one go stops one test short on the CRM's own limit of 100 API requests a minute (T24); each of its two files passes whole when run alone. T14, T15, T16, T17 and T12 are closed. Focused retest: see "M2 retest" below; items not listed there keep the earlier evidence. Every web source, mirror, address checker and Gmail was faked; no live site, provider or Google was contacted. The test browser blocked all outside requests. Screenshots are in `docs/screenshots/m2-retest/`.
 
 **M2 first test: 2026-12-08 04:10 to 05:15 IST, commit `cd60514` (app 0.6.2). Result then: M2 did not pass.** Discovery, imports, duplicates, the Overview, the sidebar and upgrades work on throwaway copies, and the M1 flow still works. It does not pass because an address that was never checked can still show `VALID` and the sender then accepts it (T14; reviewer's three medium findings, `CONTRACT.md` section 3a is not in the tested build). Mirror copies of the forbidden sites are also fetched (T15). Fixes exist on `fix/m2-app` and `fix/m2-sender`; they are not merged and were **not tested**. Merge them, then retest. Every web source, feed and checker was faked: no live site, provider, Gmail or Google was contacted, apart from the CRM's own company icon lookups at twenty-icons.com from the test browser (made-up domains). Screenshots are in `docs/screenshots/m2/`.
@@ -50,8 +52,13 @@ The tester fills in evidence (command and result, or screenshot path). A box is 
 - Also: the discovery route refuses the Admin and sender API keys for list, preview, import, run and verify ("Discovery can only be used by a signed-in person, not with an API key.", HTTP 200 with `ok: false`); no credentials 403, bad token 401; nothing was created. `HUNTER_API_KEY` and `REACHER_SECRET` are password fields, masked after saving, absent from the page and the API reply (`settings-checker-variables-masked.png`).
 
 ## G4 AI
-- [ ] Drafts use only approved facts and supplied evidence; injection samples have no effect.
-- [ ] Budget hard stop works. AI code cannot approve or send.
+- [ ] Drafts use only approved facts and supplied evidence; injection samples have no effect. **Partly: only Knitting's side is shown.** A real model's behaviour needs the owner's key.
+  - Seen in the requests the fake received: only facts marked "Approved for outreach", removed facts absent, no email address, no tools, the API key in the header only. 24 requests on 0.7.2, all to `api.anthropic.com` resolved inside the test container.
+  - An injected line in a job posting and in pasted text was named in a warning. Hostile answers: an unsupplied link, an email address and a "Re:" subject are refused and nothing is saved; extra fields (recipient, sender status, "send") are ignored; uncited scores become 0 and uncited signals are dropped.
+  - Not a guarantee: an invented claim with none of the known wordings is still saved. Every AI draft says so, in the CRM and in the sender.
+- [x] Budget hard stop works. AI code cannot approve or send.
+  - Live on the throwaway CRM, limits 70 and 90: alert at $71.01 with research still allowed; at $89.50 a task that could cost $0.80 is refused with no call; past $90 the buttons are off and the route refuses; deleting usage rows holding $19.19 changed nothing; a row at 30 Nov 23:59 IST is not counted, one at 1 Dec 00:01 IST is.
+  - The route refuses an API key (also Admin), no token and a bad token. A sent draft cannot be redrafted or saved. Approving and sending exist only in the sender. The CRM itself would not stop AI code writing a draft's status: only the check inside Knitting does (known limit, `OWNER_TASKS.md`).
 
 ## G5 Screens
 - [ ] Each screen checked in a browser: light and dark, keyboard only, narrow width, long text. **M1 screens: no failure found.** The box stays open because later screens do not exist yet and the gaps below were not tested. Headless Chrome; narrow means 390px only.
@@ -79,6 +86,16 @@ The tester fills in evidence (command and result, or screenshot path). A box is 
 | Discover: load error | pass | not tested | pass | light: contrast (T19) |
 | Overview | pass | row reached and opened | pass | light tags and dark "Open approvals" link: contrast; `label-content-name-mismatch` on run rows (T19) |
 | New list and board views | light only | not tested | not tested | not run |
+
+  M3 screens (app 0.7.2, headless Chrome). axe on the panel area only.
+
+| Screen | Light, dark | Keyboard only | Narrow 390px | axe |
+|---|---|---|---|---|
+| Company, "Knitting" tab (research, score, override, fact picker) | pass | pass: override, choose contact and facts, create draft; focus drops after some steps (T30) | no sideways scroll; score row names break mid-word (T31) | light: green "Apply" tag 4.35 (as T19); dark clean |
+| Draft record, "Draft" panel (edit, preview, facts, redraft) | pass | pass: edit, Cmd+Enter saves, discard, preview, remove a fact, redraft | pass | clean |
+
+  - Also seen: no key, empty company, load error with "Try again", "already an unsent draft" with "Open it", changed-elsewhere warning keeping typed text, approved and sent states, long and markup text shown as text.
+  - If the app's panels cannot load (their requests aborted in the test browser), both show a raw "FrontComponent error" and the "Review in the sender" link goes too. The body field is hidden from the record's field list, so the CRM shows only a cut-off line of it in the Timeline. The sender shows it whole, and "Body" can be added as a column in the Drafts list (T26; `widget-failed-record.png`).
 
   - M2 long and hostile text: no sideways overflow, no dialog or script; hidden bidi characters are removed on import. With the discovery route forced to fail, the screen says "Could not load discovery" with "Try again". Focus drops to the page body when a Discover step opens (T20).
 
@@ -112,6 +129,28 @@ The tester fills in evidence (command and result, or screenshot path). A box is 
 - [ ] Report lists passed, failed and untested items.
 
 ---
+
+## M3 test (2026-12-08, `44b2561`, app 0.7.2)
+
+Throwaway CRMs only. Claude was a stand-in inside the test container: `api.anthropic.com` pointed at it, a test certificate, a made-up key typed into the app settings, and the container's internet route removed (outbound `ENETUNREACH`). Sender: a copy identical to the code on main, with its own throwaway Postgres container, the real CRM client, the limited "Knitting sender" key and the fake Gmail.
+
+| Check | Result |
+|---|---|
+| M3-1: 0.7.0 (`3072a6b`) new and upgrade | **failed**: `[fieldMetadata] Label must not contain a comma (state)` and `[viewField] Field metadata not found` (label "Failed, not charged", `ai-usage.object.ts`). The upgrade changed nothing (5487 values). Typecheck and 528 tests passed. Fixed in 0.7.2 |
+| App typecheck and unit tests, 0.7.2 | passed: 656 tests in 30 files |
+| Sender typecheck and tests | passed: 476 tests, one run (code unchanged since `0a90b5a`) |
+| New install, 0.7.2 | passed (75 s, one expected retry while a new workspace builds). Three build warnings: deprecated widget positions on the draft page |
+| Upgrade 0.6.3 to 0.7.2 | passed: 259 records, 5377 values, 0 differences, no field removed; added `companyResearch`, `aiUsage`. The old copy was a copy of an earlier test CRM's volumes |
+| No key | passed: clear message with the settings path, buttons off, facts and evidence still previewed, no request, no usage or research record |
+| Key setting | passed: shown as `sk-********` after saving, not in the page |
+| Research and score | passed: 24+20+15+11+8 = 78 added by Knitting, uncited claims dropped, injected posting named, cost $0.024 recorded, same input again costs nothing |
+| Override | passed: 150 refused; 55 with a reason shown beside Claude's 78 |
+| Draft with two facts removed | passed: removed facts not in the request, listed as removed, stay out on redraft |
+| Failing answers | passed: 401, 429 and 400 recorded at $0; 500 and a dropped connection keep the worst case ($0.78) as "Cost unknown"; one call each, no retry; refusal, cut-off and unreadable answers save nothing; fallback priced per model; an edit made while Claude was writing is kept |
+| AI notice and warnings | passed in both: at the top of the CRM panel; on the sender review page only under "Evidence", below the email and the Approve button (T27) (`ai-notice-crm.png`, `ai-notice-sender.png`) |
+| AI draft to fake Gmail | passed: approve; edit in the CRM after approval: not sent, approval withdrawn; approve again, send once; CRM shows Sent with time and Gmail ids; no notice, evidence or removed fact in the email |
+
+Not tested: a real Claude call or key (the model id, the `server-side-fallback-2026-07-01` header and `fallbacks` are only checked against the SDK); whether a real model follows the prompt; a changed or invalid limit in the app settings (unit tests only); research with a link pasted; `test:integration` at 0.7.x; the sender's 20-run repeat and live section 14 cases; Safari, Firefox, a headed browser, a screen reader, widths between 390 and 1440; the M2 screens again on 0.7.2.
 
 ## M2 retest (2026-12-08, `0a90b5a`, app 0.6.3)
 
@@ -193,6 +232,8 @@ Ctrl+C on a real `npm start` with a browser open, three rounds (one with a silen
 
 ## Master plan section 14 concurrency cases
 
+At `44b2561` the sender code is unchanged since `0a90b5a`; its 476 tests, which hold these cases, passed once. The 20-run and live results below are from `0a90b5a` and were not repeated.
+
 All pass in the automated suite (20 runs, `0a90b5a`) and again over HTTP against the running sender, real CRM client and limited key (M2 retest). The live script's test addresses now carry a checked address, as 0.6.3 requires.
 
 | Case | Live result |
@@ -220,7 +261,7 @@ Rechecked on 0.6.2. `node knitting-app/src/roles/sender-role.ts` ran twice clean
 
 ## Master plan section 16
 
-As of `0a90b5a`.
+As of `44b2561`. Only the AI, approval and test rows were rechecked; the others stand from `0a90b5a`.
 
 | Item | Result |
 |---|---|
@@ -228,7 +269,7 @@ As of `0a90b5a`.
 | Company, person, job and campaign workflows | failed: incomplete. Companies, people and jobs can be added or imported and seen in the CRM; campaign and pipeline links were only exercised by integration test |
 | Discovery sources and contact provenance visible | passed, on fake responses and hand-written samples only. No real source contacted |
 | Unverified contacts cannot be sent to | passed (T14 retest; T23 is about the origin label, a recorded check is still required) |
-| Claude research and drafts with usage tracking | failed: not on main (M3 is on an unmerged branch, not tested); real calls need the owner's key |
+| Claude research and drafts with usage tracking | passed on a fake Claude (app 0.7.2); real calls not testable without the owner |
 | Gmail OAuth is secure | not testable without the owner (mocked Google tests pass) |
 | Every email requires human approval | passed |
 | 400 per month enforced by the database and concurrency-tested | passed |
@@ -236,13 +277,21 @@ As of `0a90b5a`.
 | Global kill switch | passed |
 | Opt-outs and suppression | passed (exact address live; address variants by `address-variants.test.ts`) |
 | No automatic sending or follow-up | passed |
-| Tests and documentation updated | failed in one respect: `test:integration` does not pass in one run (T24) |
+| Tests and documentation updated | failed in one respect: `test:integration` does not pass in one run (T24, not rerun at 0.7.2) |
 | Licence and deployment implications documented | failed: incomplete. Licence notes in `KNITTING_REPOSITORY_AUDIT.md`; deployment write-up (G7) not done |
 
 ## Open defects
 
 | Id | Severity | Defect | Owner |
 |---|---|---|---|
+| T26 | medium | If the draft panel cannot load, the body cannot be read on the CRM record (hidden from the field list; one cut-off Timeline line). With all panels failing, the "Review in the sender" link is gone too. Suggest showing the body field in the list below the panel. | frontend |
+| T27 | medium | The sender review page shows "written by AI" and the warnings only at the bottom, under "Evidence", not beside the email or the Approve button, so a draft can be approved without seeing them. | frontend (sender) |
+| T28 | low | If an API error message repeats the key, the screen hides it but the AI task record's "Note" stores it as text. Only seen with the fake; the real API is not known to repeat keys. | ai |
+| T29 | low | "Kept out of redrafts: project:<id>, ..." with raw ids shows in "Facts used" on the record and on the sender review page. | ai |
+| T30 | low | Keyboard focus drops to the page body after "Override score", "Save override", "Choose facts" and "Discard changes". | frontend |
+| T31 | low | At 390px the score table splits row names mid-word ("relevanc / e"). | frontend |
+| T32 | low | Near the stop, five tasks started together are all refused although one would fit, and the message counts the others' holds as spent ($90.99 when $88.60 was). Fails safe. | ai |
+| T33 | low | A research answer with nothing backed saves score 0 but keeps Claude's "Apply" and its reason ("Score 100." from the hostile fake). | ai |
 | T23 | low | A contact method made without choosing "Discovery source" is saved as "Other" (the field's default, `contact-method.object.ts`), and the sender counts that as a stated origin, so after a recorded check it can be sent to. CONTRACT 3a says an origin the owner did not state is treated as a guess. A guessed address typed straight into the CRM is only caught if the owner marks it. | integrations |
 | T24 | low | `npm run test:integration` fails in one run: its 10 tests make more than the CRM's default 100 API requests a minute per key, and one test (a different one each time) fails with `RATE_LIMITED`. Each file passes alone. | integrations |
 | T25 | low | `knitting.sh install-app` cannot be run twice for the same app version: publishing stops with "version must be higher than the currently deployed version". Its advice "run this again" after a failed install would hit the same stop (inferred from the script order, not reproduced that way). | devops |

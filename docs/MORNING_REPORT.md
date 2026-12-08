@@ -1,33 +1,40 @@
 # Morning report
 
-> **Update 06:05:** milestones 1 and 2 pass. Milestone 3 (AI research and drafts) is merged and its 528 tests pass, but it has not been installed or tried in a browser yet; review and testing are running.
+> **Milestone 3 (AI) passes with a fake Claude, app 0.7.2.** No real Claude call has been made. Two things are worth fixing before you rely on it (below).
 
-Updated 2026-12-08 06:05 IST. **Milestone 1 passes. Milestone 2 passes** (tested at app 0.6.3). Both were tested on your Mac with fakes: no real email has been sent and no real job board, feed or checker has been contacted. Details: `ACCEPTANCE.md`.
+Updated 2026-12-08 06:50 IST by the tester. Milestones 1, 2 and 3 were tested on your Mac with fakes: no real email, Claude call, job board, feed or checker. Details: `ACCEPTANCE.md`.
 
-One thing is not clean: the command `npm run test:integration` stops one test short when run in one go, because the CRM allows 100 requests a minute. Every test passes when its two files run one at a time. No test gave a wrong result. It is still to be fixed (T24).
+Your CRM is running again (health check passed). It was stopped from about 06:04 to 06:48 for testing and its data was not changed. Backup taken first: `local/backups/knitting-20261208-060413.sql.gz`. It has no Knitting app installed at the moment, so `install-app` there is a first install.
 
-## Built and committed
-- Sender service (`knitting-sender/`): review, approve, send with a **fake** Gmail, limits, kill switch. 476 tests pass, 20 runs in a row.
-- CRM app 0.6.3: draft panel and views, Discover screen (add by hand, CSV and LinkedIn export import, job boards, careers pages, funding feeds), simpler sidebar, Overview. 421 unit tests pass; 10 integration tests (see above).
-- Milestone 3 (AI) is on a separate branch, not merged and not tested.
+## What works (milestone 3, on throwaway copies)
+- New install of 0.7.2, and upgrade from 0.6.3 with 259 records and 5377 values unchanged.
+- Without a key: a clear message, buttons off, nothing sent or spent.
+- Company "Knitting" tab: research, lead score with sources, your own score with a reason.
+- Drafting with facts you remove: they are not sent to Claude and stay out of redrafts. The draft editor works by keyboard, in dark mode and on a narrow screen.
+- Budget: warning at $70, hard stop at $90; deleting usage records frees nothing.
+- An AI draft goes through the sender to the fake Gmail; editing it after approval withdraws the approval. The "written by AI" notice and warnings show in the CRM and the sender.
 
-## Works (tested on throwaway copies)
-- An address that was never checked cannot be approved or sent: also after a rename, a rename during a check, or a guess. A check you record by hand fills "Verified address" by itself and can then be sent.
-- Draft in the CRM, review, approve, send through the fake Gmail, status back in the CRM. All sending limits.
-- Preview before import, duplicates, re-import adds nothing, source and evidence on each record, clear reasons when a source fails.
-- LinkedIn, Crunchbase and the Y Combinator directory are not fetched, also through pasted links, redirects and mirror sites on Knitting's list.
-- Upgrade from 0.6.2 with no record changed. Ctrl+C during a send now waits up to 5 seconds for the result, otherwise marks it "unknown" and never resends it.
+## What to fix first
+- In the sender, the AI notice and warnings are at the bottom of the page, well below the Approve button (T27). **Scroll down and read them before you approve.**
+- If the draft panel ever fails to load, the CRM record does not show the body (T26). The sender does.
 
-## Before you use 0.6.3 on your own CRM
-- Addresses already marked Valid cannot be sent to until you check them again and set "Verified at" to now. This was tried and works.
-- On an address you type into the CRM yourself, set "Discovery source". If you leave it, it says "Other" and Knitting does not treat it as a guess (T23).
+Smaller ones: T28 to T33 in `ACCEPTANCE.md`. Older ones still open: the integration test command stops one test short on the CRM's request limit (T24); "Other" as the default address origin (T23).
 
-## Not right yet
-The test command (T24) and "Other" as the default origin (T23). Overview rows open unfiltered lists; some coloured text is faint; some run counts read oddly ("1 found · 3 new"); the screen runs one source at a time; `install-app` cannot be repeated for the same version (T25). Full list: `ACCEPTANCE.md`, "Open defects".
+## Failed on the way
+App 0.7.0 did not install (a comma in an option label; the unit tests could not see it). Fixed in 0.7.2.
 
 ## Untested
-- Real sources, Hunter, Reacher, real Gmail and Google sign-in, a real server. Safari and Firefox. Screen readers. Very large CSV files.
-- Your own CRM was not changed and the new app version was not installed on it. It was stopped for about 35 minutes for testing and is running again (health check passed). Backup taken first: `local/backups/knitting-20261208-052820.sql.gz`.
+- A real Claude key: whether the real service accepts the request, and what a real model writes. Treat your first research and first draft as a test.
+- `test:integration` on 0.7.2; the Try M2 and Try M1 steps on 0.7.2; the milestone 2 screens on 0.7.2.
+- Real sources, Hunter, Reacher, real Gmail and Google sign-in, a real server. Safari and Firefox. Screen readers.
+
+## Try M3 (AI screens, no key)
+Uses the separate copy from "Try M2" below: do its steps 1 to 5 first. Then about a minute.
+1. **Companies** > **Northwind Labs** > the **Knitting** tab.
+2. You should see "Not researched yet", a note that Claude is not set up and where to add the key, **Research this company** switched off, and "AI spend this month: $0.00".
+3. Under **Draft an email**, the contact list marks Asha "(not Valid)": Claude only drafts to checked addresses.
+
+How tested: the same screen on a new copy with a made-up company, not on the Try M2 records.
 
 ## Try M2 (discovery)
 About fifteen minutes, in a separate copy. Your CRM data is not touched. Do not press "New run" on a real job board: that contacts the real site.
@@ -43,7 +50,7 @@ About fifteen minutes, in a separate copy. Your CRM data is not touched. Do not 
    ```
    The first start takes a few minutes.
 2. Open http://localhost:2020 and sign up with a made-up email and password. Then the gear icon (Settings) > Developers > Create API key (any name, role Admin, Save) and copy the key.
-3. `KNITTING_NAME=knitting-try ./local/knitting.sh install-app` and paste the key.
+3. `KNITTING_NAME=knitting-try ./local/knitting.sh install-app` and paste the key (installs 0.7.2).
 4. **Discover** > **Add by hand**: Link `https://www.linkedin.com/in/asha-example`, Company name `Northwind Labs`, First name `Asha`, Last name `Rao`, Email `asha@northwind.example`. Leave "Where the address came from" at "Not stated" (it is then saved as a guess). **Preview** ("1 found · 1 new"), then **Import 1 record** ("Added: 1 company, 1 person, 1 address.").
 5. **Back to Discover** > **Import a CSV file**, paste these three lines, **Next: match columns**, **Preview import** ("2 found · 1 new · 1 already in Knitting"), **Import 1 record**:
    ```
@@ -59,9 +66,9 @@ About fifteen minutes, in a separate copy. Your CRM data is not touched. Do not 
    KNITTING_NAME=knitting-try ./local/knitting.sh stop
    ./local/knitting.sh start
    ```
-   Remove the copy when you are done (it uses the same app keys as your CRM): `docker rm -v knitting-try && docker volume rm knitting-try-db knitting-try-files`.
+   Do "Try M3" first if you want it. Remove the copy when you are done (it uses the same app keys as your CRM): `docker rm -v knitting-try && docker volume rm knitting-try-db knitting-try-files`.
 
-How tested: steps 2 to 7 in headless Chrome on a new copy with a different name (the step 4 preview line was not captured this time; it was in the first M2 test), plus its start, install and stop, and your CRM's backup, stop and start. The removal command could not be run: removing containers is not permitted to the test agent.
+How tested (at 0.6.3, not repeated on 0.7.2): steps 2 to 7 in headless Chrome on a new copy with a different name (the step 4 preview line was not captured this time; it was in the first M2 test), plus its start, install and stop, and your CRM's backup, stop and start. The removal command could not be run: removing containers is not permitted to the test agent.
 
 ## Try M1 (review and send)
 About five minutes. Everything is fake and your CRM is not touched. The fake sends do count in this month's numbers on your sender.
@@ -89,7 +96,10 @@ About five minutes. Everything is fake and your CRM is not touched. The fake sen
 9. **Approvals** > **Lee Chen**: **Approve this version** is off and the page says the address is Unverified. **Approvals** > **Sam Patel**: also off, because the address is a pattern guess, although it reads Valid.
 10. **Sending controls** > **Stop all sending**. Then Ctrl+C in the first terminal.
 
-How tested: all ten steps on this version, on a copy of the sender with its own emptied database, in headless Chrome.
+How tested (earlier, on the same sender code, not repeated this time): all ten steps, on a copy of the sender with its own emptied database, in headless Chrome.
 
-## Your tasks
-See `OWNER_TASKS.md`. New: one more stopped test copy to remove when convenient. Nothing is needed to try the fake versions.
+## Your next task
+See `OWNER_TASKS.md`. When you want real AI: add your Claude API key there (check the API credit first, leave auto-reload off). Also there: optional removal of this run's stopped test copies. Nothing is needed to try the fake versions.
+
+## Blocked commands during the run (please read)
+Claude's permission system refused a few agent commands. Most were deleting test files or containers; those leftovers are listed in `OWNER_TASKS.md`. One was different: during milestone 3 testing, a combined command that would have used your `local/sender-db.env` to create test databases, set a password and make a key was refused as "Undermining Oversight". The tester did not repeat it. It started its own throwaway database instead, and ran the password, role and key steps one at a time against throwaway copies only. It reports your sender database and env file were not touched.

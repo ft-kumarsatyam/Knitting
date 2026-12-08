@@ -25,7 +25,8 @@ The lead updates this after every agent finishes, so a new session can continue 
 | M3 | reviewer | done: nothing critical or high; 3 medium (untrusted text outside evidence, invented claims can be saved, one shared app role) | | G4 stays unticked | |
 | M3 | ai fixes | merged (0.7.1) | see git log | G4 | |
 | M3 | install blocker (comma in a label) | lead fixed in 0.7.2 with a guard test; 656 tests pass; install not yet proven | see git log | | |
-| M3 | tester | running, asked to retest install at 0.7.2 | | G4 | |
+| M3 | tester | **M3 passes on a fake Claude** (0.7.2, install and upgrade proven) | see git log | G4 partly: real-model behaviour needs a key | Open: T24, T26 body hidden if the draft panel fails (medium), T27 AI warnings far below Approve (medium), T28 to T33 low. |
+| M4 | devops (production files, restore test, T25), backend (T27), ai (T26, T28, T29) | running | | G7 | Then screens for outcomes and analytics, G5, G6, G8. |
 | M2 | reviewer (sender changes) | done: 423 tests pass; nothing critical, high or medium | | G2 still passes | For M4 backend: L-A suppression remove page should show and post the listed entry and audit it; L-D block or warn on 'not sent' when a Gmail id is stored; stop-race note. L-B does not affect the owner's database (002 applied while empty). |
 | M1 leftovers | devops (T9) | fixed for `knitting.sh stop` (tested on a throwaway) | next commit | | Plain `docker stop` and a reboot are still affected. Use `knitting.sh stop` (with KNITTING_NAME for copies). Leftover `knitting-t-t9`: removal was denied to the agent, so it is in OWNER_TASKS. |
 | M1 leftovers | backend (T10, T12) | fixed; 423 tests pass (lead re-ran) | next commit | | Ctrl+C not yet tried on a real `npm start`: tester to confirm. |
