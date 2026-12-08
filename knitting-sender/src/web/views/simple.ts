@@ -59,11 +59,15 @@ export const finishingPage = (target: string): string =>
     html`<meta http-equiv="refresh" content="0;url=${target}">`,
   );
 
-export const messagePage = (shell: Shell, title: string, text: string, links: { href: string; label: string }[] = []): string =>
+export const messagePage = (shell: Shell, title: string, text: string, links: { href: string; label: string; newTab?: boolean }[] = []): string =>
   page(
     shell,
     html`<h1>${title}</h1><p class="secondary">${text}</p>
-    <div class="actions">${links.map((link) => html`<a class="button" href="${link.href}">${link.label}</a>`)}</div>`,
+    <div class="actions">${links.map((link) =>
+      link.newTab
+        ? html`<a class="button" href="${link.href}" target="_blank" rel="noopener">${link.label}</a>`
+        : html`<a class="button" href="${link.href}">${link.label}</a>`,
+    )}</div>`,
   );
 
 export const notFoundPage = (shell: Shell): string =>

@@ -1,6 +1,6 @@
 import { SUPPRESSION_WORDS } from '../format.ts';
 import { html, marked } from '../html.ts';
-import { hiddenCsrf, page, type Shell } from './layout.ts';
+import { guardedSubmit, hiddenCsrf, page, plainSubmit, type Shell } from './layout.ts';
 
 export type ControlsModel = {
   shell: Shell;
@@ -33,7 +33,7 @@ export const controlsPage = (m: ControlsModel): string =>
         ${m.sendingEnabled
           ? html`<p><span aria-hidden="true">✓</span> Sending is on${m.sendingSince ? ` since ${m.sendingSince}` : ''}</p>
             <form method="post" action="/controls/sending">${hiddenCsrf(m.shell.csrf)}<input type="hidden" name="enabled" value="false">
-            <button class="button" type="submit">Stop all sending</button></form>`
+            ${plainSubmit('Stop all sending', 'outline')}</form>`
           : html`<p><span aria-hidden="true">✕</span> Sending is off</p>
             <p><a class="button accent" href="/controls/sending-on">Turn sending on</a></p>`}
       </section>
@@ -52,7 +52,7 @@ export const controlsPage = (m: ControlsModel): string =>
             <p id="limit-help" class="small tertiary">Lower is safer for deliverability. Today: ${m.todayUsed} used.</p>
             ${m.dailyError ? html`<p id="limit-error" class="small error-text">${m.dailyError}</p>` : ''}
           </div>
-          <button class="button" type="submit">Save daily limit</button>
+          ${guardedSubmit(m.shell, 'Save daily limit', 'outline')}
         </form>
       </section>
       <section aria-labelledby="gmail-h">
@@ -64,7 +64,9 @@ export const controlsPage = (m: ControlsModel): string =>
               <p><a class="button danger" href="/controls/gmail/disconnect">Disconnect Gmail</a></p>`
             : html`<p>Not connected. Connecting a mailbox is an owner task (OWNER_TASKS.md).</p>
               ${m.gmail.canConnect
-                ? html`<form method="post" action="/controls/gmail/connect">${hiddenCsrf(m.shell.csrf)}<button class="button" type="submit">Connect Gmail (send only)</button></form>`
+                ? m.shell.embedded
+                  ? html`<p class="small">Google's sign-in cannot open inside Knitting. <a href="/controls" target="_blank" rel="noopener">Connect Gmail in the sender's own tab ↗</a></p>`
+                  : html`<form method="post" action="/controls/gmail/connect">${hiddenCsrf(m.shell.csrf)}<button class="button" type="submit">Connect Gmail (send only)</button></form>`
                 : ''}`}
         ${m.gmail.mode === 'google' && m.gmail.error ? html`<p class="error-text">${m.gmail.error}</p>` : ''}
       </section>
@@ -99,7 +101,7 @@ export const suppressionPage = (m: SuppressionModel): string =>
           <option value="bounce">Bounce</option><option value="manual" selected>Manual</option></select></div>
         <div class="field"><label for="note">Note (optional)</label><input id="note" name="note" type="text" maxlength="500"></div>
         ${m.error ? html`<p class="error-text small">${m.error}</p>` : ''}
-        <button class="button" type="submit">Add to suppression list</button>
+        ${guardedSubmit(m.shell, 'Add to suppression list', 'outline')}
       </form>
     </section>`,
     { notice: m.notice },

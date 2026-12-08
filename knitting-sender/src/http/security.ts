@@ -1,17 +1,9 @@
 import type { FastifyReply, FastifyRequest } from 'fastify';
 
-/** Headers on every response. No scripts at all; styles only from this origin. */
-export const SECURITY_HEADERS: Record<string, string> = {
-  'content-security-policy':
-    "default-src 'none'; style-src 'self'; img-src 'self'; form-action 'self' https://accounts.google.com; frame-ancestors 'none'; base-uri 'none'",
-  'x-content-type-options': 'nosniff',
-  'x-frame-options': 'DENY',
-  // same-origin (not no-referrer) so browsers still send Origin on form posts.
-  'referrer-policy': 'same-origin',
-  'cache-control': 'no-store',
-  'cross-origin-opener-policy': 'same-origin',
-  'cross-origin-resource-policy': 'same-origin',
-};
+import { securityHeaders } from './frame.ts';
+
+/** Headers on every top-level response: no scripts at all, styles only from this origin, never framed. */
+export const SECURITY_HEADERS: Record<string, string> = securityHeaders({ frameAncestor: null, scripts: false, opener: false });
 
 export const parseCookies = (header: string | undefined): Record<string, string> => {
   const cookies: Record<string, string> = {};
@@ -25,18 +17,25 @@ export const parseCookies = (header: string | undefined): Record<string, string>
   return cookies;
 };
 
+/**
+ * Default: HttpOnly, SameSite=Strict, host-only.
+ * `frame`: for the session inside the CRM frame. A Strict cookie is never stored in a cross-site frame
+ * (localhost:2020 framing 127.0.0.1:3100), so it is SameSite=None, which needs Secure (browsers accept
+ * Secure on http://127.0.0.1), and Partitioned: kept only under the CRM's top-level site, so another
+ * site that frames or calls the sender never gets it, and it survives third-party cookie blocking.
+ */
 export const serializeCookie = (
   name: string,
   value: string,
-  options: { maxAgeSeconds: number; secure: boolean },
+  options: { maxAgeSeconds: number; secure: boolean; frame?: boolean },
 ): string =>
   [
     `${name}=${value}`,
     'Path=/',
     'HttpOnly',
-    'SameSite=Strict',
+    ...(options.frame ? ['SameSite=None', 'Partitioned'] : ['SameSite=Strict']),
     `Max-Age=${options.maxAgeSeconds}`,
-    ...(options.secure ? ['Secure'] : []),
+    ...(options.secure || options.frame ? ['Secure'] : []),
   ].join('; ');
 
 export const appendCookie = (reply: FastifyReply, cookie: string): void => {

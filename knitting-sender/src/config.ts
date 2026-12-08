@@ -2,6 +2,7 @@ import { resolve } from 'node:path';
 
 import { adminConnectionFromEnv, readEnvFile, type ConnectionSettings } from './db/env-file.ts';
 import { ADMIN_ENV_FILE, APP_DATABASE, APP_DB_ROLE, LOCAL_ENV_FILE, SENDER_ROOT } from './db/paths.ts';
+import { parseFrameAncestor } from './http/frame.ts';
 
 /**
  * Settings come from knitting-sender/.env.local (git-ignored), overridden by the
@@ -12,6 +13,8 @@ export type Config = {
   port: number;
   allowedHosts: string[];
   cookieSecure: boolean;
+  /** SENDER_FRAME_ANCESTOR: the one CRM origin that may show the sender inside its page, or null (never framed). */
+  frameAncestor: string | null;
   fromAddress: string;
   crm:
     | { mode: 'fake'; file: string }
@@ -71,6 +74,7 @@ export const loadConfig = (
     port,
     allowedHosts: (env.SENDER_ALLOWED_HOSTS ?? `127.0.0.1:${port}`).split(',').map((h) => h.trim()).filter(Boolean),
     cookieSecure: env.SENDER_COOKIE_SECURE === 'true',
+    frameAncestor: parseFrameAncestor(env.SENDER_FRAME_ANCESTOR),
     fromAddress: fromAddress.trim().toLowerCase(),
     crm:
       crmMode === 'twenty'

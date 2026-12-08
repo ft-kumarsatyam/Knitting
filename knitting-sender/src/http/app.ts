@@ -1,4 +1,4 @@
-import { randomBytes, randomUUID } from 'node:crypto';
+import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 
@@ -32,8 +32,10 @@ import { confirmPage, sendConfirmPage } from '../web/views/confirm.ts';
 import { controlsPage, suppressionPage, type ControlsModel } from '../web/views/controls.ts';
 import { queuePage } from '../web/views/queue.ts';
 import { reviewPage } from '../web/views/review.ts';
+import { frameHopPage, framePromptPage, handoffPage, signInWindowPage, type SignInWindowModel } from '../web/views/embed.ts';
 import { badHostPage, databaseErrorPage, finishingPage, forbiddenPage, loginPage, messagePage, notFoundPage, openingPage } from '../web/views/simple.ts';
-import { appendCookie, formValue, parseCookies, safeNext, sameOrigin, SECURITY_HEADERS, serializeCookie } from './security.ts';
+import { isFramedRequest, securityHeaders } from './frame.ts';
+import { appendCookie, formValue, parseCookies, safeNext, sameOrigin, serializeCookie } from './security.ts';
 import {
   blockerText,
   buildChecks,
@@ -53,6 +55,8 @@ declare module 'fastify' {
   interface FastifyRequest {
     session: Session | null;
     form: Record<string, string>;
+    /** Loaded in a frame of the configured CRM origin (docs/SINGLE_SCREEN_DESIGN.md). */
+    framed: boolean;
   }
 }
 
@@ -62,6 +66,8 @@ export type AppSettings = {
   cookieSecure: boolean;
   crmPublicUrl: string;
   fakeOutboxPath: string;
+  /** SENDER_FRAME_ANCESTOR: the one CRM origin allowed to show the sender in a frame. Unset: never framed. */
+  frameAncestor?: string | null;
   /** Only when GMAIL_MODE=google and the OAuth client is configured. */
   oauth?: { config: OAuthConfig; store: DbCredentialStore; fetch?: typeof globalThis.fetch };
 };
@@ -74,13 +80,34 @@ export type AppDeps = {
   settings: AppSettings;
 };
 
-const CSS = readFileSync(resolve(import.meta.dirname, '../web/static/knitting-sender.css'), 'utf8');
+const STATIC = resolve(import.meta.dirname, '../web/static');
+const CSS = readFileSync(resolve(STATIC, 'knitting-sender.css'), 'utf8');
+const SCRIPTS: Record<string, string> = {
+  '/static/frame.js': readFileSync(resolve(STATIC, 'frame.js'), 'utf8'),
+  '/static/sign-in-window.js': readFileSync(resolve(STATIC, 'sign-in-window.js'), 'utf8'),
+};
+/** Cookies for the session inside the CRM frame (partitioned) and for the sign-in hand-over to it. */
+export const FRAME_COOKIE = 'knitting_sender_frame';
+export const PAIR_COOKIE = 'knitting_sender_pair';
+const PAIR_ID = /^[0-9a-f]{64}$/;
+const HANDOFF_MS = 2 * 60_000;
+const PAIR_MAX_AGE_SECONDS = 15 * 60;
+/** Posts from inside the frame that only stop or leave, so they need no uncovered-button check. */
+const UNGUARDED_FRAME_POSTS = new Set(['/logout', '/embed/session']);
+/** Never from inside the frame: the password, and Google's sign-in (Google refuses to be framed). */
+const NEVER_FRAMED_POSTS = new Set(['/login', '/embed/sign-in', '/controls/gmail/connect']);
+/** Posts that work before a session exists; each has its own token check. */
+const NO_SESSION_CSRF = new Set(['/login', '/embed/sign-in', '/embed/session']);
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const CRM_ID = /^[A-Za-z0-9-]{1,100}$/;
 // Browsers fetch icons and robots.txt on their own, with no session. Keeping them
 // public (and cookie-free) stops them redirecting to /login (T1).
 const BROWSER_PROBES = ['/favicon.ico', '/apple-touch-icon.png', '/apple-touch-icon-precomposed.png'];
-const PUBLIC_PATHS = new Set(['/login', '/open', '/oauth/google/callback', '/static/knitting-sender.css', '/healthz', '/robots.txt', ...BROWSER_PROBES]);
+const PUBLIC_PATHS = new Set([
+  '/login', '/open', '/oauth/google/callback', '/static/knitting-sender.css', '/healthz', '/robots.txt', ...BROWSER_PROBES,
+  '/embed', '/embed/sign-in', '/embed/session', '/embed/ready', ...Object.keys(SCRIPTS),
+]);
+const sha256 = (value: string): string => createHash('sha256').update(value).digest('hex');
 /** A login form token as randomToken() makes it (32 random bytes, base64url). */
 const LOGIN_TOKEN = /^[A-Za-z0-9_-]{43}$/;
 
@@ -104,6 +131,7 @@ export const buildApp = async (deps: AppDeps): Promise<FastifyInstance> => {
   app.decorate('loginLimiter', new LoginLimiter(clock));
   app.decorateRequest('session', null);
   app.decorateRequest('form', null as unknown as Record<string, string>);
+  app.decorateRequest('framed', false);
 
   // Form posts only. JSON and anything else get 415.
   app.removeAllContentTypeParsers();
@@ -118,34 +146,93 @@ export const buildApp = async (deps: AppDeps): Promise<FastifyInstance> => {
   const sendHtml = (reply: FastifyReply, body: string, status = 200) =>
     reply.code(status).type('text/html; charset=utf-8').send(body);
   const redirect = (reply: FastifyReply, location: string) => reply.code(303).header('location', location).send();
+  // "Do this in the sender's own tab" points at this page; after a post, at the section it belongs to.
+  const ownTabPath = (request: FastifyRequest) =>
+    request.method === 'GET' ? safeNext(request.url) : safeNext(`/${request.url.split('?')[0]!.split('/')[1] ?? ''}`);
   const shell = (request: FastifyRequest, title: string, current: 'approvals' | 'controls' | 'suppression' | null, crumbs: { label: string; href?: string }[]) =>
-    shellFor(ctx, request.session!.csrfToken, title, current, crumbs);
+    shellFor(ctx, request.session!.csrfToken, title, current, crumbs, { embedded: request.framed, path: ownTabPath(request) });
+  const frameCookie = (value: string, maxAgeSeconds: number) => serializeCookie(FRAME_COOKIE, value, { maxAgeSeconds, secure: true, frame: true });
+  const pairCookie = (value: string, maxAgeSeconds: number) => serializeCookie(PAIR_COOKIE, value, { maxAgeSeconds, secure: true, frame: true });
+
+  /** The browser marks a request started by one of the sender's own pages as same-origin; page scripts cannot change it. */
+  const sameOriginFetch = (request: FastifyRequest) => request.headers['sec-fetch-site'] === 'same-origin';
+
+  /**
+   * The owner's session: the sender's own cookie, or (only when framing is set up) the frame's partitioned one.
+   * The frame cookie is SameSite=None, so the CRM page could send it with requests it starts itself; it counts
+   * only for requests the sender's own pages make, except on the entry pages, which change nothing.
+   */
+  const findSession = async (request: FastifyRequest, entry = false): Promise<Session | null> => {
+    const cookies = parseCookies(request.headers.cookie);
+    const main = await loadSession(db, cookies[SESSION_COOKIE], clock);
+
+    if (main || !settings.frameAncestor || !(entry || sameOriginFetch(request))) return main;
+
+    return loadSession(db, cookies[FRAME_COOKIE], clock);
+  };
+
+  // One-time hand-over tokens from the sign-in window to the frame. In memory: a restart only means signing in again.
+  const handoffs = new Map<string, { pairId: string; login: string; expiresAt: number }>();
+  const issueHandoff = (pairId: string, login: string): string => {
+    const now = clock().getTime();
+
+    for (const [token, entry] of handoffs) if (entry.expiresAt <= now) handoffs.delete(token);
+    if (handoffs.size >= 100) handoffs.delete(handoffs.keys().next().value!);
+
+    const token = randomToken();
+    handoffs.set(token, { pairId, login, expiresAt: now + HANDOFF_MS });
+
+    return token;
+  };
   const owner = (request: FastifyRequest) => request.session!.login;
   const syncSoon = () => {
     service.syncCrm().catch((error: Error) => logger.warn('crm write-back failed', { error: error.message }));
   };
 
   app.addHook('onRequest', async (request, reply) => {
-    for (const [name, value] of Object.entries(SECURITY_HEADERS)) reply.header(name, value);
+    const path = request.url.split('?')[0]!;
+    const framedByBrowser = isFramedRequest(request.headers);
+    // Framed pages are allowed only for the configured CRM origin; the sign-in window never.
+    const signInWindow = path === '/embed/sign-in';
+    request.framed = framedByBrowser && Boolean(settings.frameAncestor);
+    const headers = securityHeaders({
+      frameAncestor: request.framed && !signInWindow ? settings.frameAncestor! : null,
+      scripts: request.framed || signInWindow,
+      opener: signInWindow && !framedByBrowser,
+    });
+
+    for (const [name, value] of Object.entries(headers)) reply.header(name, value);
 
     if (!settings.allowedHosts.includes(String(request.headers.host ?? ''))) {
       return reply.code(400).type('text/plain; charset=utf-8').send(badHostPage());
     }
 
+    // Only the sender's own origin may post. The CRM origin that frames the sender is not on this list.
     if (request.method === 'POST' && !sameOrigin(request, allowedOrigins)) {
       return sendHtml(reply, forbiddenPage(), 403);
     }
 
-    const path = request.url.split('?')[0]!;
+    if (request.method === 'POST' && framedByBrowser && NEVER_FRAMED_POSTS.has(path)) {
+      return sendHtml(reply, forbiddenPage(), 403);
+    }
 
     if (PUBLIC_PATHS.has(path)) return;
 
-    const token = parseCookies(request.headers.cookie)[SESSION_COOKIE];
-    request.session = await loadSession(db, token, clock);
+    const cookies = parseCookies(request.headers.cookie);
+    request.session = await findSession(request);
+
+    // Inside the frame, only the frame's own navigation counts as signed in, never a load the CRM page started.
+    if (request.framed && !sameOriginFetch(request)) request.session = null;
 
     if (!request.session) {
+      const ended = Boolean(cookies[SESSION_COOKIE] || (settings.frameAncestor && cookies[FRAME_COOKIE]));
+
+      if (request.framed) {
+        return redirect(reply, request.method === 'GET' ? `/embed?next=${encodeURIComponent(safeNext(request.url))}` : '/embed');
+      }
+
       if (request.method === 'GET') {
-        return redirect(reply, `/login?next=${encodeURIComponent(safeNext(request.url))}${token ? '&ended=1' : ''}`);
+        return redirect(reply, `/login?next=${encodeURIComponent(safeNext(request.url))}${ended ? '&ended=1' : ''}`);
       }
 
       return redirect(reply, '/login?ended=1');
@@ -156,12 +243,31 @@ export const buildApp = async (deps: AppDeps): Promise<FastifyInstance> => {
   app.addHook('preHandler', async (request, reply) => {
     request.form = (request.body as Record<string, string> | undefined) ?? {};
 
-    if (request.method !== 'POST' || request.url === '/login') return;
+    const path = request.url.split('?')[0]!;
+
+    if (request.method !== 'POST' || NO_SESSION_CSRF.has(path)) return;
 
     const token = formValue(request.form, 'csrf');
 
     if (!request.session || !token || !safeEqual(token, request.session.csrfToken)) {
       return sendHtml(reply, forbiddenPage(), 403);
+    }
+
+    // Clickjacking guard (docs/SINGLE_SCREEN_DESIGN.md): inside the frame, a change counts only when it
+    // comes from a button frame.js saw fully visible and uncovered. Stopping sending and signing out are instant.
+    const stopsSending = path === '/controls/sending' && formValue(request.form, 'enabled') === 'false';
+
+    if (request.framed && !UNGUARDED_FRAME_POSTS.has(path) && !stopsSending && formValue(request.form, 'frame_guard') !== 'visible') {
+      return sendHtml(
+        reply,
+        messagePage(
+          await shell(request, 'Use the sender tab', null, [{ label: 'Approvals', href: '/' }]),
+          'Do this in the sender\'s own tab',
+          'Inside Knitting, a change is accepted only from a button the browser confirmed was not covered. Nothing was changed.',
+          [{ href: ownTabPath(request), label: 'Open the sender in its own tab ↗', newTab: true }],
+        ),
+        403,
+      );
     }
   });
 
@@ -191,6 +297,10 @@ export const buildApp = async (deps: AppDeps): Promise<FastifyInstance> => {
   // ------------------------------------------------------------------ public
 
   app.get('/static/knitting-sender.css', async (_request, reply) => reply.type('text/css; charset=utf-8').send(CSS));
+
+  for (const [path, body] of Object.entries(SCRIPTS)) {
+    app.get(path, async (_request, reply) => reply.type('text/javascript; charset=utf-8').send(body));
+  }
   app.get('/healthz', async (_request, reply) => reply.type('text/plain').send('ok'));
   app.get('/robots.txt', async (_request, reply) => reply.type('text/plain; charset=utf-8').send('User-agent: *\nDisallow: /\n'));
 
@@ -222,38 +332,61 @@ export const buildApp = async (deps: AppDeps): Promise<FastifyInstance> => {
     return sendHtml(reply, loginPage({ loginCsrf, next, ...extra }), status);
   };
 
-  app.get<{ Querystring: { next?: string; ended?: string } }>('/login', async (request, reply) =>
-    renderLogin(request, reply, safeNext(request.query.next), { sessionEnded: request.query.ended === '1' }),
-  );
+  app.get<{ Querystring: { next?: string; ended?: string } }>('/login', async (request, reply) => {
+    // The password is never typed inside the CRM page: the frame shows the sign-in window prompt instead.
+    if (request.framed) return redirect(reply, `/embed?next=${encodeURIComponent(safeNext(request.query.next))}`);
 
-  app.post('/login', async (request, reply) => {
-    const form = request.form;
-    const next = safeNext(form.next);
-    const cookieToken = parseCookies(request.headers.cookie)[LOGIN_COOKIE] ?? '';
-    const formToken = formValue(form, 'login_csrf');
+    return renderLogin(request, reply, safeNext(request.query.next), { sessionEnded: request.query.ended === '1' });
+  });
 
-    if (!cookieToken || !formToken || !safeEqual(cookieToken, formToken)) return sendHtml(reply, forbiddenPage(), 403);
+  type SignInResult = { ok: true; login: string } | { ok: false; status: number; error: 'locked' | 'no_owner' | 'wrong'; lockedMinutes?: number };
 
+  /** The password check shared by /login and the sign-in window. The caller has checked the login form token. */
+  const checkPassword = async (password: string, where: string): Promise<SignInResult> => {
     // Counted now, before any await and before the slow hash, so parallel attempts cannot slip past the limit.
     const attempt = app.loginLimiter.begin();
 
-    if (!attempt.ok) return renderLogin(request, reply, next, { error: 'locked', lockedMinutes: attempt.lockedMinutes }, 429);
+    if (!attempt.ok) return { ok: false, status: 429, error: 'locked', lockedMinutes: attempt.lockedMinutes };
 
     const account = await getOwner(db);
 
-    if (!account) return renderLogin(request, reply, next, { error: 'no_owner' }, 503);
+    if (!account) return { ok: false, status: 503, error: 'no_owner' };
 
-    if (!(await verifyPassword(formValue(form, 'password'), account.passwordHash))) {
-      await service.recordEvent('owner', 'session.sign_in_failed');
+    if (!(await verifyPassword(password, account.passwordHash))) {
+      await service.recordEvent('owner', 'session.sign_in_failed', where === 'login' ? {} : { where });
 
-      return renderLogin(request, reply, next, { error: 'wrong' }, 401);
+      return { ok: false, status: 401, error: 'wrong' };
     }
 
     app.loginLimiter.succeeded();
-    const session = await createSession(db, account.login, clock);
+
+    return { ok: true, login: account.login };
+  };
+
+  const loginTokenMatches = (request: FastifyRequest): boolean => {
+    const cookieToken = parseCookies(request.headers.cookie)[LOGIN_COOKIE] ?? '';
+    const formToken = formValue(request.form, 'login_csrf');
+
+    return Boolean(cookieToken && formToken && safeEqual(cookieToken, formToken));
+  };
+
+  const startSession = async (reply: FastifyReply, login: string, where: string) => {
+    const session = await createSession(db, login, clock);
     appendCookie(reply, serializeCookie(SESSION_COOKIE, session.token, { maxAgeSeconds: session.maxAgeSeconds, secure: settings.cookieSecure }));
     appendCookie(reply, serializeCookie(LOGIN_COOKIE, '', { maxAgeSeconds: 0, secure: settings.cookieSecure }));
-    await service.recordEvent('owner', 'session.signed_in', { by: account.login });
+    await service.recordEvent('owner', 'session.signed_in', where === 'login' ? { by: login } : { by: login, where });
+  };
+
+  app.post('/login', async (request, reply) => {
+    const next = safeNext(request.form.next);
+
+    if (!loginTokenMatches(request)) return sendHtml(reply, forbiddenPage(), 403);
+
+    const result = await checkPassword(formValue(request.form, 'password'), 'login');
+
+    if (!result.ok) return renderLogin(request, reply, next, { error: result.error, lockedMinutes: result.lockedMinutes }, result.status);
+
+    await startSession(reply, result.login, 'login');
 
     return redirect(reply, next);
   });
@@ -262,7 +395,112 @@ export const buildApp = async (deps: AppDeps): Promise<FastifyInstance> => {
     await destroySession(db, request.session!.tokenHash);
     appendCookie(reply, serializeCookie(SESSION_COOKIE, '', { maxAgeSeconds: 0, secure: settings.cookieSecure }));
 
-    return redirect(reply, '/login');
+    if (settings.frameAncestor) appendCookie(reply, frameCookie('', 0));
+
+    return redirect(reply, request.framed ? '/embed' : '/login');
+  });
+
+  // ------------------------------------------------------------------ inside the CRM page (docs/SINGLE_SCREEN_DESIGN.md)
+
+  /** The frame, signed out: a prompt to sign in in the sender's own window, with a new pairing secret. */
+  const renderFramePrompt = (reply: FastifyReply, next: string, cookieBlocked = false) => {
+    const nonce = randomToken();
+    appendCookie(reply, pairCookie(nonce, PAIR_MAX_AGE_SECONDS));
+
+    return sendHtml(reply, framePromptPage({ pairId: sha256(nonce), next, cookieBlocked }));
+  };
+
+  /**
+   * Entry pages. When the CRM page loads them (cross-site), any next address is dropped and a signed-in
+   * frame hops to the queue with a fresh navigation of its own, so later requests are same-origin.
+   */
+  const embedEntry = async (request: FastifyRequest<{ Querystring: { next?: string } }>, reply: FastifyReply, cookieBlocked: boolean) => {
+    if (!request.framed) return redirect(reply, '/');
+
+    const own = sameOriginFetch(request);
+    const next = own ? safeNext(request.query.next) : '/';
+
+    if (await findSession(request, true)) return own ? redirect(reply, next) : sendHtml(reply, frameHopPage(next));
+
+    return renderFramePrompt(reply, next, cookieBlocked);
+  };
+
+  app.get<{ Querystring: { next?: string } }>('/embed', async (request, reply) => embedEntry(request, reply, false));
+  app.get<{ Querystring: { next?: string } }>('/embed/ready', async (request, reply) => embedEntry(request, reply, true));
+
+  const renderSignInWindow = async (
+    request: FastifyRequest,
+    reply: FastifyReply,
+    pairId: string,
+    extra: Partial<SignInWindowModel> = {},
+    status = 200,
+  ) => {
+    const existing = parseCookies(request.headers.cookie)[LOGIN_COOKIE] ?? '';
+    const loginCsrf = LOGIN_TOKEN.test(existing) ? existing : randomToken();
+    appendCookie(reply, serializeCookie(LOGIN_COOKIE, loginCsrf, { maxAgeSeconds: 3600, secure: settings.cookieSecure }));
+
+    return sendHtml(reply, signInWindowPage({ loginCsrf, pairId, crmOrigin: settings.frameAncestor ?? '', ...extra }), status);
+  };
+
+  // The sender's own top-level window. Never framed (frame-ancestors 'none'); it keeps its opener so it
+  // can hand the session to the frame that opened it.
+  app.get<{ Querystring: { pair?: string } }>('/embed/sign-in', async (request, reply) => {
+    if (isFramedRequest(request.headers)) {
+      return reply.code(403).type('text/plain; charset=utf-8').send('The sender sign-in window cannot be shown inside another page.');
+    }
+    if (!settings.frameAncestor) return reply.code(404).type('text/plain; charset=utf-8').send('Showing the sender inside Knitting is not set up.');
+
+    const pairId = request.query.pair ?? '';
+
+    if (!PAIR_ID.test(pairId)) return reply.code(400).type('text/plain; charset=utf-8').send('Not a sign-in request. Press Sign in inside Knitting again.');
+
+    const session = await loadSession(db, parseCookies(request.headers.cookie)[SESSION_COOKIE], clock);
+
+    if (session) return sendHtml(reply, handoffPage(issueHandoff(pairId, session.login)));
+
+    return renderSignInWindow(request, reply, pairId);
+  });
+
+  app.post('/embed/sign-in', async (request, reply) => {
+    if (!settings.frameAncestor) return reply.code(404).type('text/plain; charset=utf-8').send('Showing the sender inside Knitting is not set up.');
+
+    const pairId = formValue(request.form, 'pair');
+
+    if (!PAIR_ID.test(pairId)) return reply.code(400).type('text/plain; charset=utf-8').send('Not a sign-in request. Press Sign in inside Knitting again.');
+    if (!loginTokenMatches(request)) return sendHtml(reply, forbiddenPage(), 403);
+
+    const result = await checkPassword(formValue(request.form, 'password'), 'sign-in window');
+
+    if (!result.ok) return renderSignInWindow(request, reply, pairId, { error: result.error, lockedMinutes: result.lockedMinutes }, result.status);
+
+    await startSession(reply, result.login, 'sign-in window');
+
+    // Rendered here, not redirected: the window must keep its opener (every hop is checked for COOP).
+    return sendHtml(reply, handoffPage(issueHandoff(pairId, result.login)));
+  });
+
+  // The frame trades the one-time token, plus its own pairing secret, for a session of its own.
+  app.post('/embed/session', async (request, reply) => {
+    if (!request.framed) return sendHtml(reply, forbiddenPage(), 403);
+
+    const token = formValue(request.form, 'handoff');
+    const nonce = parseCookies(request.headers.cookie)[PAIR_COOKIE] ?? '';
+    const entry = handoffs.get(token);
+
+    if (entry && entry.expiresAt <= clock().getTime()) handoffs.delete(token);
+    if (!entry || entry.expiresAt <= clock().getTime() || !LOGIN_TOKEN.test(nonce) || !safeEqual(entry.pairId, sha256(nonce))) {
+      return sendHtml(reply, forbiddenPage(), 403);
+    }
+
+    handoffs.delete(token);
+    const session = await createSession(db, entry.login, clock);
+    appendCookie(reply, frameCookie(session.token, session.maxAgeSeconds));
+    appendCookie(reply, pairCookie('', 0));
+    await service.recordEvent('owner', 'session.frame_signed_in', { by: entry.login, crm: settings.frameAncestor });
+
+    const next = safeNext(request.form.next);
+
+    return redirect(reply, `/embed/ready${next === '/' ? '' : `?next=${encodeURIComponent(next)}`}`);
   });
 
   // ------------------------------------------------------------------ queue and review

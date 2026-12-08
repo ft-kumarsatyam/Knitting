@@ -19,3 +19,7 @@ export const PIPELINE_ENTRY_RECORD_PAGE_ID = '8f2243bf-ffb2-4769-b807-60cdd89300
 export const PIPELINE_ENTRY_FIELDS_VIEW_ID = '236b4f68-0dff-4d64-965a-cc256335716b';
 export const ANALYTICS_PAGE_ID = 'e86638e8-b403-4d96-bbc2-cbd29b142869';
 export const ANALYTICS_COMPONENT_ID = '5350050c-bc96-4e5e-89e7-bbaaa50279b7';
+
+// Single screen: the sender's pages inside one CRM page (docs/SINGLE_SCREEN_DESIGN.md).
+export const APPROVALS_PAGE_ID = '39a23bde-a71e-46b2-82e2-3c59815548f9';
+export const APPROVALS_HEADER_COMPONENT_ID = 'a08bc21c-ed99-4076-8d84-1880e2cae86d';
