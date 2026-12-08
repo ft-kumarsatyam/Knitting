@@ -11,3 +11,11 @@ export const M2_VIEW_IDS = {
   'companies-discovered': '72012d19-acbb-42dd-858f-20b5e19d4136',
   'people-discovered': 'feb73106-5833-491a-889e-ab6fedbbe1f5',
 };
+
+// M4 screens: outcomes and analytics.
+export const DRAFT_OUTCOME_COMPONENT_ID = '6b3b3d6d-a547-4d29-8244-45c78106937f';
+export const PIPELINE_OUTCOME_COMPONENT_ID = '4cc32569-9cdc-4421-9fa7-ab129810d9d4';
+export const PIPELINE_ENTRY_RECORD_PAGE_ID = '8f2243bf-ffb2-4769-b807-60cdd893002f';
+export const PIPELINE_ENTRY_FIELDS_VIEW_ID = '236b4f68-0dff-4d64-965a-cc256335716b';
+export const ANALYTICS_PAGE_ID = 'e86638e8-b403-4d96-bbc2-cbd29b142869';
+export const ANALYTICS_COMPONENT_ID = '5350050c-bc96-4e5e-89e7-bbaaa50279b7';

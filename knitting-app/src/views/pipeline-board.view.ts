@@ -16,6 +16,7 @@ export default defineView({
     { universalIdentifier: '362da718-1d3e-4b75-b658-14bd4d372a3c', fieldMetadataUniversalIdentifier: FIELD_IDS.campaignContact.company, position: 2, isVisible: true, size: 180 },
     { universalIdentifier: 'e79e438e-8683-45f8-a8f0-59e11c3e979b', fieldMetadataUniversalIdentifier: FIELD_IDS.campaignContact.jobOpening, position: 3, isVisible: true, size: 180 },
     { universalIdentifier: '24e0c0ec-5f03-4e5d-8eb5-49366b63e3ce', fieldMetadataUniversalIdentifier: FIELD_IDS.campaignContact.leadScore, position: 4, isVisible: true, size: 180 },
+    { universalIdentifier: '38b0f106-399e-488e-ae25-7fbf70150f09', fieldMetadataUniversalIdentifier: FIELD_IDS.campaignContact.outcome, position: 5, isVisible: true, size: 180 },
   ],
   groups: [
     { universalIdentifier: '04edc81a-f04c-4156-82d5-f41ea47bef41', fieldValue: 'RESEARCHING', position: 0, isVisible: true },

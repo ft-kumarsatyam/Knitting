@@ -1,5 +1,6 @@
 import { definePageLayout, PageLayoutTabLayoutMode } from 'twenty-sdk/define';
 
+import { DRAFT_OUTCOME_COMPONENT_ID } from 'src/components/screen-ids';
 import {
   DRAFT_EDITOR_COMPONENT_ID,
   DRAFT_RECORD_PAGE_ID,
@@ -32,12 +33,22 @@ export default definePageLayout({
             frontComponentUniversalIdentifier: REVIEW_AND_SEND_COMPONENT_ID,
           },
         },
+        {
+          universalIdentifier: '8dcc4e64-aa3c-4cde-83d3-6e794fb80d9f',
+          title: 'Outcome',
+          type: 'FRONT_COMPONENT',
+          position: { layoutMode: PageLayoutTabLayoutMode.VERTICAL_LIST, index: 1 },
+          configuration: {
+            configurationType: 'FRONT_COMPONENT',
+            frontComponentUniversalIdentifier: DRAFT_OUTCOME_COMPONENT_ID,
+          },
+        },
         // Replaces the native body field, which saves on Enter (DESIGN_SPEC 4.7).
         {
           universalIdentifier: 'b8f4c1a2-6d37-4a59-8e10-2c9a5f7d4e68',
           title: 'Draft',
           type: 'FRONT_COMPONENT',
-          position: { layoutMode: PageLayoutTabLayoutMode.VERTICAL_LIST, index: 1 },
+          position: { layoutMode: PageLayoutTabLayoutMode.VERTICAL_LIST, index: 2 },
           configuration: {
             configurationType: 'FRONT_COMPONENT',
             frontComponentUniversalIdentifier: DRAFT_EDITOR_COMPONENT_ID,
@@ -47,7 +58,7 @@ export default definePageLayout({
           universalIdentifier: '07f46fdc-210d-458b-bb1c-ac147412936e',
           title: 'Fields',
           type: 'FIELDS',
-          position: { layoutMode: PageLayoutTabLayoutMode.VERTICAL_LIST, index: 2 },
+          position: { layoutMode: PageLayoutTabLayoutMode.VERTICAL_LIST, index: 3 },
           configuration: {
             configurationType: 'FIELDS',
             viewUniversalIdentifier: VIEW_IDS['draft-record-fields'],

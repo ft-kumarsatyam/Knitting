@@ -4,7 +4,9 @@ import { STANDARD_OBJECT_UNIVERSAL_IDENTIFIERS } from 'twenty-sdk/define';
 import { describe, expect, it } from 'vitest';
 
 import { fetchEditorDraft, fetchResearch } from 'src/components/ai-screens';
+import { fetchAnalytics } from 'src/components/analytics-model';
 import { fetchRuns } from 'src/components/discover-model';
+import { fetchDraftOutcome, fetchEntryOutcome } from 'src/components/outcome-model';
 import { fetchOverviewExtras } from 'src/components/overview-extras';
 import { fetchDraft } from 'src/components/review-and-send';
 import { OBJECT_IDS } from 'src/constants/universal-identifiers';
@@ -14,6 +16,9 @@ import { fetchOverview } from 'src/utils/fetch-overview';
 // What each front component asks the CRM for. Panels run with the application role.
 // Discover's other calls go through the discovery route, which runs with the same role.
 const READS: Record<string, (client: any) => Promise<unknown>> = {
+  'analytics.front-component.tsx': (client) => fetchAnalytics(client, 'THIS_MONTH', new Date()),
+  'draft-outcome.front-component.tsx': (client) => fetchDraftOutcome(client, 'draft-id'),
+  'pipeline-outcome.front-component.tsx': (client) => fetchEntryOutcome(client, 'entry-id'),
   // These two also call the AI route; src/ai/__tests__/interface.test.ts checks what it reads and writes.
   'company-research.front-component.tsx': (client) => fetchResearch(client, 'company-id'),
   'draft-editor.front-component.tsx': (client) => fetchEditorDraft(client, 'draft-id'),
@@ -23,6 +28,8 @@ const READS: Record<string, (client: any) => Promise<unknown>> = {
 };
 
 const OBJECT_BY_QUERY_NAME: Record<string, string> = {
+  aiUsages: OBJECT_IDS.aiUsage,
+  campaignContact: OBJECT_IDS.campaignContact,
   campaignContacts: OBJECT_IDS.campaignContact,
   candidateSkills: OBJECT_IDS.candidateSkill,
   companies: STANDARD_OBJECT_UNIVERSAL_IDENTIFIERS.company.universalIdentifier,
@@ -33,6 +40,8 @@ const OBJECT_BY_QUERY_NAME: Record<string, string> = {
   discoverySources: OBJECT_IDS.discoverySource,
   jobOpenings: OBJECT_IDS.jobOpening,
   outreachMessage: OBJECT_IDS.outreachMessage,
+  outreachMessages: OBJECT_IDS.outreachMessage,
+  people: STANDARD_OBJECT_UNIVERSAL_IDENTIFIERS.person.universalIdentifier,
 };
 
 const recordQueries = async (read: (client: any) => Promise<unknown>) => {
