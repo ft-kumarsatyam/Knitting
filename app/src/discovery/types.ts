@@ -7,7 +7,7 @@ export const BOARD_KINDS = ['GREENHOUSE', 'LEVER', 'ASHBY'] as const;
 
 export type FeedKind = (typeof FEED_KINDS)[number];
 export type BoardKind = (typeof BOARD_KINDS)[number];
-export type SourceKind = BoardKind | FeedKind | 'CAREERS_PAGE' | 'HACKER_NEWS';
+export type SourceKind = BoardKind | FeedKind | 'CAREERS_PAGE' | 'HACKER_NEWS' | 'REMOTE_OK' | 'REMOTIVE' | 'HIMALAYAS' | 'JOBICY' | 'ARBEITNOW' | 'YC_DIRECTORY';
 export type Origin = SourceKind | 'MANUAL' | 'CSV';
 
 export const REMOTE_POLICIES = ['UNKNOWN', 'REMOTE', 'HYBRID', 'ONSITE'] as const;
@@ -56,6 +56,8 @@ export type JobDraft = {
   atsProvider?: string;
   externalKey?: string;
   postedAt?: string;
+  // Only when the source states when the listing ends.
+  expiresAt?: string;
 };
 
 export type FundingDraft = {
@@ -242,4 +244,6 @@ export type SourceStatus = {
   lastRunAt?: string;
   lastMessage?: string;
   retryAfterAt?: string;
+  // The owner turned on automatic checking.
+  scheduled?: boolean;
 };

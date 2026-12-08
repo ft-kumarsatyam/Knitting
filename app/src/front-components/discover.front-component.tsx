@@ -419,6 +419,15 @@ const Discover = () => {
 
             if (several.length > 0) setStep({ kind: 'run-form', setup: false, several, form: newRunForm(), errors: {} });
           }}
+          onSchedule={(source, on) => {
+            api
+              .setSchedule(source.kind, source.recordId, on)
+              .then(() => api.listSources())
+              .then(
+                (data) => setSources({ kind: 'ready', data }),
+                (reason) => snackbar(`Could not change automatic checking: ${errorText(reason)}`, 'error'),
+              );
+          }}
           onAddByHand={() => setStep({ kind: 'manual', form: EMPTY_MANUAL_FORM, errors: {} })}
           onImportCsv={() => setStep({ kind: 'csv-file', pasted: '', reading: false })}
           onAddSource={() => setStep({ kind: 'run-form', setup: true, form: newRunForm(), errors: {} })}

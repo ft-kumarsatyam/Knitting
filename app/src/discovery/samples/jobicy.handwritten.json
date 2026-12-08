@@ -1,0 +1,8 @@
+{
+  "jobs": [
+    { "id": 31, "url": "https://jobicy.com/jobs/31-backend-engineer", "jobTitle": "Backend Engineer", "companyName": "Umbrella", "jobType": ["Full-Time"], "jobGeo": "Canada,  USA", "pubDate": "2026-12-07T06:16:05+00:00", "expiryDate": "2027-01-07T23:59:59+00:00", "salaryMin": 248000, "salaryMax": 372000, "salaryCurrency": "PLN", "salaryPeriod": "yearly", "jobDescription": "<p>Go.</p>" },
+    { "id": 32, "url": "https://jobicy.com/jobs/32-software-engineer", "jobTitle": "Software Engineer", "companyName": "Acme", "jobType": ["Full-Time", "Contract"], "jobGeo": "Anywhere", "expiryDate": null, "jobDescription": "" },
+    { "id": 33, "url": "https://jobicy.com/jobs/33-qa-engineer", "jobTitle": "QA Engineer", "companyName": "Initech", "expiryDate": "2026-12-01T23:59:59+00:00" },
+    { "id": 34, "url": "https://jobicy.com/jobs/34-commissioning", "jobTitle": "Commissioning II", "companyName": "Hooli" }
+  ]
+}

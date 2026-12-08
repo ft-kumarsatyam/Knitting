@@ -20,10 +20,15 @@ import {
   type SourceRequest,
   type SourceStatus,
 } from 'src/discovery/api';
+import { decodeYcFilters, describeYcFilters, encodeYcFilters, YC_DEFAULTS } from 'src/discovery/yc-filters';
 
 export const DISCOVER_TEXT = {
   title: 'Discover',
-  subtitle: 'Find companies and jobs from public sources and your own files. New records are created only when you import.',
+  subtitle:
+    'Find companies and jobs from public sources and your own files. New records are created when you import, or by sources you set to check automatically.',
+  scheduleLabel: 'Check automatically',
+  scheduleNote:
+    '“Check automatically” looks at that source every 6 hours or so and adds new engineering jobs, companies and published addresses without asking you. Possible duplicates are left out. The Y Combinator directory is looked at once a day, at most 200 new companies at a time.',
   runNote:
     'Running a source records the run and the source’s status, and updates “last checked” and the listing state of jobs you already saved from it. New records are created only when you import.',
   previewNote: 'Previewing saves nothing. Records are created only when you import.',
@@ -100,6 +105,8 @@ const BOARD_KINDS: SourceKind[] = ['GREENHOUSE', 'LEVER', 'ASHBY'];
 
 export const isBoard = (kind: SourceKind) => BOARD_KINDS.includes(kind);
 export const needsHandle = (kind: SourceKind) => isBoard(kind) || kind === 'CAREERS_PAGE';
+// Funding feeds and the YC directory list companies; every other source lists jobs.
+export const findsJobs = (kind: SourceKind) => !['ENTRACKR', 'INC42', 'TECHCRUNCH', 'YC_DIRECTORY'].includes(kind);
 
 export const SOURCE_STATUS: Record<'Ready' | 'NotSetUp' | 'Off' | 'Error', StatusDisplay> = {
   Ready: { word: 'Ready', glyph: '✓', tone: 'green' },
@@ -153,7 +160,10 @@ export const describeSource = (source: SourceStatus, now: Date): SourceRowModel 
     key: sourceKey(source),
     source,
     title: source.name,
-    handle: source.handle,
+    handle:
+      source.kind === 'YC_DIRECTORY' && source.handle
+        ? describeYcFilters(decodeYcFilters(source.handle) ?? YC_DEFAULTS)
+        : source.handle,
     finds: source.finds,
     limits: source.limits,
     lastRun: formatDate(source.lastRunAt),
@@ -216,9 +226,15 @@ export type RunForm = {
   onsite: boolean;
   postedWithin: '7' | '14' | '30' | 'any';
   limit: string;
+  // Y Combinator directory only.
+  ycMinSize: string;
+  ycMaxSize: string;
+  ycCountry: string;
+  ycRemoteOnly: boolean;
+  ycHiringOnly: boolean;
 };
 
-export type RunFormErrors = Partial<Record<'handle' | 'companyName' | 'limit', string>>;
+export type RunFormErrors = Partial<Record<'handle' | 'companyName' | 'limit' | 'ycMinSize', string>>;
 
 export const SETUP_KINDS: { value: SourceKind; label: string }[] = [
   { value: 'GREENHOUSE', label: 'Greenhouse job board' },
@@ -251,7 +267,29 @@ export const newRunForm = (source?: SourceStatus): RunForm => ({
   onsite: false,
   postedWithin: 'any',
   limit: '50',
+  ...ycFields(source),
 });
+
+const ycFields = (source?: SourceStatus) => {
+  const filters = (source?.kind === 'YC_DIRECTORY' && decodeYcFilters(source.handle)) || YC_DEFAULTS;
+
+  return {
+    ycMinSize: String(filters.minSize),
+    ycMaxSize: String(filters.maxSize),
+    ycCountry: filters.country,
+    ycRemoteOnly: filters.remoteOnly,
+    ycHiringOnly: filters.hiringOnly,
+  };
+};
+
+const ycHandle = (form: RunForm) =>
+  encodeYcFilters({
+    minSize: Number(form.ycMinSize.trim()),
+    maxSize: Number(form.ycMaxSize.trim()),
+    country: form.ycCountry,
+    remoteOnly: form.ycRemoteOnly,
+    hiringOnly: form.ycHiringOnly,
+  });
 
 const list = (value: string) =>
   value
@@ -307,6 +345,8 @@ export const buildSeveralRequest = (form: RunForm, sources: SourceStatus[]): Run
   if (limit) return { ok: false, errors: { limit } };
 
   const requests = sources.map((source): SourceRequest => {
+    // A saved directory source keeps its filters.
+    if (source.kind === 'YC_DIRECTORY' && source.handle) return { kind: source.kind, handle: source.handle };
     if (!needsHandle(source.kind)) return { kind: source.kind };
 
     const companyName = savedCompany(source);
@@ -319,7 +359,7 @@ export const buildSeveralRequest = (form: RunForm, sources: SourceStatus[]): Run
     };
   });
 
-  return { ok: true, sources: requests, criteria: criteriaOf(form, sources.some((source) => needsHandle(source.kind))) };
+  return { ok: true, sources: requests, criteria: criteriaOf(form, sources.some((source) => findsJobs(source.kind))) };
 };
 
 export const buildRunRequest = (form: RunForm): RunRequest => {
@@ -339,9 +379,15 @@ export const buildRunRequest = (form: RunForm): RunRequest => {
 
   if (limit) errors.limit = limit;
 
+  if (form.kind === 'YC_DIRECTORY' && !decodeYcFilters(ycHandle(form))) {
+    errors.ycMinSize = 'Enter two whole numbers, the first no larger than the second.';
+  }
+
   if (Object.keys(errors).length > 0) return { ok: false, errors };
 
   const source: SourceRequest = { kind: form.kind };
+
+  if (form.kind === 'YC_DIRECTORY') source.handle = ycHandle(form);
 
   if (needsHandle(form.kind)) {
     source.handle = handle;
@@ -349,7 +395,7 @@ export const buildRunRequest = (form: RunForm): RunRequest => {
     if (companyName) source.companyName = companyName;
   }
 
-  return { ok: true, sources: [source], criteria: criteriaOf(form, needsHandle(form.kind)) };
+  return { ok: true, sources: [source], criteria: criteriaOf(form, findsJobs(form.kind)) };
 };
 
 // ---- Run results

@@ -72,6 +72,8 @@ def check_url(url):
     parts = urlsplit(url)
     if parts.scheme not in ("http", "https") or not parts.hostname:
         raise Refused("not a web address")
+    if parts.port not in (None, 80, 443):
+        raise Refused("unusual port")
     if any(under(host_of(url), d) for d in NEVER):
         raise Refused("this site's terms do not allow fetching")
     for info in socket.getaddrinfo(parts.hostname, parts.port or 443):
@@ -541,7 +543,7 @@ def main(argv=None):
     parser.add_argument("--remote-boards", action="store_true", help="read RemoteOK and Remotive")
     parser.add_argument("--obscura", default=shutil.which("obscura") or str(here / ".bin" / "obscura"),
                         help="path to the Obscura browser, used for pages that need JavaScript")
-    parser.add_argument("--render", choices=("auto", "always", "never"), default="auto")
+    parser.add_argument("--render", choices=("auto", "always", "never"), default="never")
     args = parser.parse_args(argv)
     for url in args.add:
         if not url.startswith(("http://", "https://")):

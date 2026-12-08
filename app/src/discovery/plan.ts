@@ -465,7 +465,7 @@ export const planImport = (
 
     if (candidate.job && (job.state === 'none' || job.state === 'possible')) {
       const { title, url, location, remotePolicy, employmentType, salaryRange } = candidate.job;
-      const { description, atsProvider, externalKey, postedAt } = candidate.job;
+      const { description, atsProvider, externalKey, postedAt, expiresAt } = candidate.job;
       const id = newId();
 
       adds.push('job');
@@ -486,6 +486,7 @@ export const planImport = (
             atsProvider,
             externalKey,
             postedAt,
+            expiresAt,
             listingState: FETCHED(candidate) ? 'ACTIVE' : 'UNKNOWN',
             firstSeenAt: provenance.retrievedAt,
             lastCheckedAt: provenance.retrievedAt,

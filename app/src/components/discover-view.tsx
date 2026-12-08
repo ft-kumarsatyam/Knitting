@@ -7,6 +7,7 @@ import {
   type CsvTable,
   describeSource,
   DISCOVER_TEXT,
+  findsJobs,
   EMAIL_ORIGIN_OPTIONS,
   EMPLOYMENT_TYPE_OPTIONS,
   formatDate,
@@ -143,6 +144,7 @@ export type DiscoverHomeProps = {
   chosen?: ReadonlySet<string>;
   onChoose?: (key: string, checked: boolean) => void;
   onRunChosen?: () => void;
+  onSchedule?: (source: SourceStatus, on: boolean) => void;
   onAddByHand: () => void;
   onImportCsv: () => void;
   onAddSource: () => void;
@@ -191,6 +193,14 @@ const SourceRows = ({ props, sources }: { props: DiscoverHomeProps; sources: Sou
         >
           <Meta parts={[`Finds ${model.finds.toLowerCase()}`, model.handle && model.handle !== model.title ? model.handle : undefined, model.lastRun && `Last run ${model.lastRun}`]} />
           <Small>{model.limits}</Small>
+          {props.onSchedule && runnableSources([source]).length > 0 && (
+            <Checkbox
+              id={`schedule-${model.key}`}
+              label={`${DISCOVER_TEXT.scheduleLabel}: ${model.title}`}
+              checked={source.scheduled ?? false}
+              onChange={(on) => props.onSchedule!(source, on)}
+            />
+          )}
           {model.lastLine && (
             <p style={{ margin: 0, fontSize: 12, lineHeight: '18px', color: model.status.tone === 'red' ? color.text : color.secondary }}>
               {model.lastLine}
@@ -256,7 +266,7 @@ export const DiscoverHome = (props: DiscoverHomeProps) => {
 
       <Section
         title="Sources"
-        description="Public feeds and job boards Knitting can read. LinkedIn, Crunchbase and the Y Combinator directory are never fetched."
+        description="Public feeds and job boards Knitting can read. LinkedIn, Crunchbase and ycombinator.com pages are never fetched; the Y Combinator list comes from an unofficial copy."
         actions={
           sources.kind === 'ready' ? (
             <>
@@ -273,6 +283,7 @@ export const DiscoverHome = (props: DiscoverHomeProps) => {
       >
         {sources.kind === 'loading' && <SkeletonRows rows={4} label="Loading sources" />}
         {sources.kind === 'error' && <ErrorMessage message={`Could not load discovery: ${sources.message}`} onRetry={props.onRetrySources} />}
+        {sources.kind === 'ready' && props.onSchedule && <Small>{DISCOVER_TEXT.scheduleNote}</Small>}
         {sources.kind === 'ready' && <SourceRows props={props} sources={sources.data} />}
       </Section>
 
@@ -327,7 +338,7 @@ export type RunFormViewProps = {
 
 export const RunFormView = ({ form, sourceName, setup, several, savedCompany, errors, busy, error, onChange, onPreview, onBack }: RunFormViewProps) => {
   const set = <TKey extends keyof RunForm>(key: TKey, value: RunForm[TKey]) => onChange({ ...form, [key]: value });
-  const jobs = several ? several.some((source) => needsHandle(source.kind)) : needsHandle(form.kind);
+  const jobs = several ? several.some((source) => findsJobs(source.kind)) : findsJobs(form.kind);
   const title = setup ? 'Add a source' : `New run · ${sourceName}`;
 
   return (
@@ -344,7 +355,7 @@ export const RunFormView = ({ form, sourceName, setup, several, savedCompany, er
         </Section>
       )}
 
-      {jobs && !several && (
+      {needsHandle(form.kind) && !several && (
         <Section title="Source">
           <FormGrid>
             {setup && (
@@ -385,6 +396,40 @@ export const RunFormView = ({ form, sourceName, setup, several, savedCompany, er
       )}
 
       <Section title="What to keep">
+        {form.kind === 'YC_DIRECTORY' && !several && (
+          <>
+            <FormGrid>
+              <TextField
+                id="run-yc-min"
+                label="Smallest team"
+                value={form.ycMinSize}
+                onChange={(value) => set('ycMinSize', value)}
+                type="number"
+                inputMode="numeric"
+                error={errors.ycMinSize}
+              />
+              <TextField
+                id="run-yc-max"
+                label="Largest team"
+                value={form.ycMaxSize}
+                onChange={(value) => set('ycMaxSize', value)}
+                type="number"
+                inputMode="numeric"
+              />
+              <TextField
+                id="run-yc-country"
+                label="Country"
+                description="As the directory writes it. Leave empty for any country."
+                value={form.ycCountry}
+                onChange={(value) => set('ycCountry', value)}
+              />
+            </FormGrid>
+            <FieldGroup legend="Only companies the directory marks as">
+              <Checkbox id="run-yc-remote" label="Remote" checked={form.ycRemoteOnly} onChange={(value) => set('ycRemoteOnly', value)} />
+              <Checkbox id="run-yc-hiring" label="Hiring" checked={form.ycHiringOnly} onChange={(value) => set('ycHiringOnly', value)} />
+            </FieldGroup>
+          </>
+        )}
         <FormGrid>
           {jobs && (
             <TextField
@@ -397,14 +442,16 @@ export const RunFormView = ({ form, sourceName, setup, several, savedCompany, er
               autoFocus={form.saved}
             />
           )}
-          <SelectField
-            id="run-posted"
-            label="Posted within"
-            description="Results without a date are kept."
-            value={form.postedWithin}
-            options={POSTED_WITHIN_OPTIONS}
-            onChange={(value) => set('postedWithin', value)}
-          />
+          {(several || form.kind !== 'YC_DIRECTORY') && (
+            <SelectField
+              id="run-posted"
+              label="Posted within"
+              description="Results without a date are kept."
+              value={form.postedWithin}
+              options={POSTED_WITHIN_OPTIONS}
+              onChange={(value) => set('postedWithin', value)}
+            />
+          )}
           <TextField
             id="run-limit"
             label="At most"
@@ -445,7 +492,9 @@ export const RunFormView = ({ form, sourceName, setup, several, savedCompany, er
             </FieldGroup>
           </>
         )}
-        {!jobs && <Small>Funding feeds list companies, not jobs, so only the date and the number of results apply.</Small>}
+        {!jobs && form.kind !== 'YC_DIRECTORY' && (
+          <Small>Funding feeds list companies, not jobs, so only the date and the number of results apply.</Small>
+        )}
       </Section>
 
       {busy && <Busy text={`Asking ${sourceName}. This can take up to a minute.`} />}

@@ -7,7 +7,7 @@ import { csvCandidates } from 'src/discovery/csv';
 import { type Fetcher } from 'src/discovery/http/fetcher';
 import { importCandidates, previewCandidates, recordImportRun } from 'src/discovery/import';
 import { manualCandidate } from 'src/discovery/manual';
-import { listSources, runSources } from 'src/discovery/run';
+import { listSources, runSources, setSchedule } from 'src/discovery/run';
 import { addGreenhousePay } from 'src/discovery/sources/greenhouse';
 import { cleanLine } from 'src/discovery/text';
 
@@ -28,6 +28,8 @@ const handle = async (request: DiscoveryRequest, dependencies: RequestDependenci
       return previewCandidates(client, [manualCandidate(request.input, now())]);
     case 'previewCsv':
       return previewCandidates(client, csvCandidates(request.input, now()));
+    case 'setSchedule':
+      return setSchedule(client, request);
     case 'run':
       return runSources({ client, fetcher, now }, request);
     case 'import': {

@@ -130,6 +130,7 @@ export const FIELD_IDS = {
     campaignEntries: 'd576d6da-ce3c-41ca-aaf2-0514b8bdcacf',
     postedAt: 'd938a0eb-a4b9-40cf-bc8f-e9fd0d85110e',
     externalKey: '3e0d0e08-ddde-411e-9c8b-8e92c9cb8526',
+    expiresAt: 'a352766b-7bd9-4f18-a5ce-76b2c7574b5e',
   },
   contactMethod: {
     name: 'da919b4e-9473-43bd-9821-edd4585293ff',
@@ -219,6 +220,8 @@ export const FIELD_IDS = {
     lastMessage: 'a0e5a5fa-9b55-4f86-a3b7-582289960bc5',
     lastFoundCount: '52a6f56c-829b-45a4-b240-db7a2deebfc0',
     retryAfterAt: '74bc38f8-bdca-4931-a6d6-b06b87a0cb47',
+    runOnSchedule: '92bdf579-a938-4ec8-965c-352ce10244a7',
+    runningSince: '32e0ac73-0465-489e-b8e2-9d54f3786be4',
     company: '2b93a235-c45e-4b6b-987a-de698fe22be2',
   },
   discoveryRun: {

@@ -12,7 +12,7 @@ import {
 } from 'src/discovery/types';
 import { webLink } from 'src/discovery/urls';
 
-const ORIGINS: string[] = [...BOARD_KINDS, ...FEED_KINDS, 'CAREERS_PAGE', 'HACKER_NEWS', 'MANUAL', 'CSV'];
+const ORIGINS: string[] = [...BOARD_KINDS, ...FEED_KINDS, 'CAREERS_PAGE', 'HACKER_NEWS', 'REMOTE_OK', 'REMOTIVE', 'HIMALAYAS', 'JOBICY', 'ARBEITNOW', 'YC_DIRECTORY', 'MANUAL', 'CSV'];
 
 export const EVIDENCE_LENGTH = 300;
 
@@ -100,6 +100,7 @@ export const sanitizeCandidate = (input: Candidate): { candidate: Candidate; pro
         atsProvider: optional(raw.job.atsProvider, 60),
         externalKey: optional(raw.job.externalKey, 500),
         postedAt: toIsoDate(raw.job.postedAt),
+        expiresAt: toIsoDate(raw.job.expiresAt),
       });
     }
   }

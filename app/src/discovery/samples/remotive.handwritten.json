@@ -1,0 +1,9 @@
+{
+  "0-legal-notice": "Link back and mention Remotive.",
+  "job-count": 3,
+  "jobs": [
+    { "id": 21, "url": "https://remotive.com/remote-jobs/software-development/frontend-developer-21", "title": "Frontend Developer", "company_name": "Umbrella", "job_type": "full_time", "publication_date": "2026-12-06T01:10:52", "candidate_required_location": "Europe", "salary": "$85k - $155k", "description": "<p>React.</p>" },
+    { "id": 22, "url": "https://remotive.com/remote-jobs/software-development/software-engineer-22", "title": "Software Engineer", "company_name": "Acme", "job_type": "freelance", "candidate_required_location": "Worldwide", "salary": "", "description": "" },
+    { "id": 23, "url": "https://remotive.com/remote-jobs/writing/copywriter-23", "title": "Copywriter", "company_name": "Hooli" }
+  ]
+}

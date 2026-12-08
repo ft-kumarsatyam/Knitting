@@ -54,10 +54,12 @@ Work the list from the top. The score always shows which signals it counted.
 
 | Source | Gives | Method | State |
 |---|---|---|---|
-| Y Combinator directory | companies, size, remote, hiring | `yc-oss` daily file (community, not YC) | Built |
+| Y Combinator directory | companies, size, remote, hiring | `yc-oss` daily file (community, not YC) | Built in scraper and app (companies only); app source never run in a CRM |
 | Hacker News "Who is hiring" | openings, often a contact | public Algolia API | Built |
 | Company websites | openings, published inboxes | polite fetch, obeys robots.txt | Built |
 | Greenhouse, Lever, Ashby | openings | their public APIs | Built |
+| Remote OK, Remotive | remote engineering openings | their public APIs, with link back and source name | Built in app; never run in a CRM |
+| Himalayas, Jobicy, Arbeitnow | engineering openings (Arbeitnow: mostly Germany, not only remote) | their public APIs, with link back and source name | Built in app; never run in a CRM |
 | SEC Form D | US raises: amount, date, officers' names | SEC EDGAR | To build |
 | TechCrunch, Inc42, Entrackr | funding news | RSS feeds, already in the CRM app | Built in app; reuse terms unchecked |
 | Company news and blog pages | latest round, in the company's words | Obscura | To build |

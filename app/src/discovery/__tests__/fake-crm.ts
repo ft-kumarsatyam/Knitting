@@ -26,6 +26,7 @@ const matches = (record: any, filter: any): boolean =>
     if (field === 'and') return condition.every((entry: any) => matches(record, entry));
     if ('eq' in condition) return record[field] === condition.eq;
     if ('in' in condition) return condition.in.includes(record[field]);
+    if ('lt' in condition) return Boolean(record[field]) && record[field] < condition.lt;
     if ('startsWith' in condition) return String(record[field] ?? '').startsWith(condition.startsWith);
     if (condition.is === 'NULL') return record[field] === undefined || record[field] === null;
     if (condition.is === 'NOT_NULL') return record[field] !== undefined && record[field] !== null;

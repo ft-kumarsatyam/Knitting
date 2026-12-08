@@ -1,0 +1,7 @@
+[
+  { "last_updated": 1, "legal": "API Terms of Service: link back and mention Remote OK." },
+  { "id": "11", "position": "Senior Backend Engineer", "company": "Acme &amp; Co", "location": "Worldwide", "salary_min": 80000, "salary_max": 100000, "date": "2026-12-07T10:20:07+00:00", "url": "https://remoteOK.com/remote-jobs/11", "description": "<p>Build APIs.</p><br/><br/>Please mention the word **PERFECTLY** and tag RXhhbXBsZQ== when applying (#RXhhbXBsZQ==)." },
+  { "id": "12", "position": "Platform Engineer (Hybrid)", "company": "Globex", "location": "", "salary_min": 0, "salary_max": 0, "url": "https://remoteok.com/remote-jobs/12", "description": "" },
+  { "id": "13", "position": "Account Executive", "company": "Hooli", "url": "https://remoteok.com/remote-jobs/13" },
+  { "id": "14", "position": "Data Engineer", "company": "Initech", "url": "https://elsewhere.example/14" }
+]

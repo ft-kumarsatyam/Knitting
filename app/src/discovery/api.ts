@@ -15,6 +15,7 @@ import {
   type PreviewResult,
   type RunCriteria,
   type RunResult,
+  type SourceKind,
   type SourceRequest,
   type SourceStatus,
 } from 'src/discovery/types';
@@ -32,6 +33,7 @@ export type DiscoveryRequest =
   | { action: 'listSources' }
   | { action: 'previewManual'; input: ManualInput }
   | { action: 'previewCsv'; input: CsvInput }
+  | { action: 'setSchedule'; kind: SourceKind; recordId?: string; on: boolean }
   | { action: 'run'; sources: SourceRequest[]; criteria?: RunCriteria }
   | { action: 'import'; candidates: Candidate[]; fileName?: string; runId?: string }
   | { action: 'verifyEmail'; contactMethodId: string };
@@ -53,6 +55,8 @@ export const createDiscoveryApi = (rest: RestPoster) => {
     listSources: () => call<SourceStatus[]>({ action: 'listSources' }),
     previewManual: (input: ManualInput) => call<PreviewResult>({ action: 'previewManual', input }),
     previewCsv: (input: CsvInput) => call<PreviewResult>({ action: 'previewCsv', input }),
+    setSchedule: (kind: SourceKind, recordId: string | undefined, on: boolean) =>
+      call<{ recordId: string }>({ action: 'setSchedule', kind, recordId, on }),
     runSources: (sources: SourceRequest[], criteria?: RunCriteria) =>
       call<RunResult>({ action: 'run', sources, criteria }),
     // Large files are sent in parts. Pass the file name for a CSV import so it is listed with the runs.

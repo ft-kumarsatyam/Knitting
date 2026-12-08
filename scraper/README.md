@@ -33,9 +33,10 @@ The jobs file says what each location line states: yes, maybe, no or not stated.
 before relying on it.
 
 ## Pages that need JavaScript
-Install Obscura's standard build (not a `-stealth` file) as `.bin/obscura`. The collector then
-renders a page only when the plain request was allowed but came back nearly empty
-(`--render always` renders every web page). It never uses stealth mode.
+Off by default. `--render auto` uses `.bin/obscura` (the standard build, not a `-stealth` file) for
+pages that came back nearly empty. It runs the site's own JavaScript with no check on which
+addresses that code contacts, including services on this computer, so use it only for sites you
+trust. It never uses stealth mode.
 
 ## Use your own list as well
 1. Add one line per company to `companies.csv` (`company,website,careers_url`).
@@ -56,7 +57,7 @@ add rows; importing a file again does not duplicate records.
     journalctl -u knitting-scrape          # what each run did
 
 ## What it will not do
-- No LinkedIn or other sites whose terms forbid fetching, no logins, no JavaScript pages.
+- No LinkedIn or other sites whose terms forbid fetching, no logins, no stealth mode.
 - No guessed addresses. Only careers-type inboxes and shared inboxes (careers, hr, founders, hello, team) and
   addresses shown beside a person's name.
 - Imported addresses are unverified, so Knitting will not send to them until you check them.

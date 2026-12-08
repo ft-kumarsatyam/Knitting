@@ -1,0 +1,178 @@
+[
+ {
+  "id": 1,
+  "name": "Alphaco",
+  "slug": "alphaco",
+  "website": "https://alphaco.example",
+  "status": "Active",
+  "team_size": 20,
+  "regions": [
+   "United States of America",
+   "America / Canada"
+  ],
+  "all_locations": "Austin, TX, USA",
+  "batch": "Winter 2024",
+  "isHiring": false,
+  "one_liner": "Makes example things.",
+  "url": "https://www.ycombinator.com/companies/alphaco"
+ },
+ {
+  "id": 2,
+  "name": "Bravoco",
+  "slug": "bravoco",
+  "website": "https://bravoco.example",
+  "status": "Active",
+  "team_size": 20,
+  "regions": [
+   "United States of America",
+   "Remote",
+   "Fully Remote"
+  ],
+  "all_locations": "Austin, TX, USA",
+  "batch": "Winter 2024",
+  "isHiring": true,
+  "one_liner": "Makes example things.",
+  "url": "https://www.ycombinator.com/companies/bravoco"
+ },
+ {
+  "id": 3,
+  "name": "Toosmall",
+  "slug": "toosmall",
+  "website": "https://toosmall.example",
+  "status": "Active",
+  "team_size": 10,
+  "regions": [
+   "United States of America",
+   "America / Canada"
+  ],
+  "all_locations": "Austin, TX, USA",
+  "batch": "Winter 2024",
+  "isHiring": false,
+  "one_liner": "Makes example things.",
+  "url": "https://www.ycombinator.com/companies/toosmall"
+ },
+ {
+  "id": 4,
+  "name": "Toobig",
+  "slug": "toobig",
+  "website": "https://toobig.example",
+  "status": "Active",
+  "team_size": 51,
+  "regions": [
+   "United States of America",
+   "America / Canada"
+  ],
+  "all_locations": "Austin, TX, USA",
+  "batch": "Winter 2024",
+  "isHiring": false,
+  "one_liner": "Makes example things.",
+  "url": "https://www.ycombinator.com/companies/toobig"
+ },
+ {
+  "id": 5,
+  "name": "Nosize",
+  "slug": "nosize",
+  "website": "https://nosize.example",
+  "status": "Active",
+  "team_size": null,
+  "regions": [
+   "United States of America",
+   "America / Canada"
+  ],
+  "all_locations": "Austin, TX, USA",
+  "batch": "Winter 2024",
+  "isHiring": false,
+  "one_liner": "Makes example things.",
+  "url": "https://www.ycombinator.com/companies/nosize"
+ },
+ {
+  "id": 6,
+  "name": "Elsewhere",
+  "slug": "elsewhere",
+  "website": "https://elsewhere.example",
+  "status": "Active",
+  "team_size": 20,
+  "regions": [
+   "India"
+  ],
+  "all_locations": "Austin, TX, USA",
+  "batch": "Winter 2024",
+  "isHiring": false,
+  "one_liner": "Makes example things.",
+  "url": "https://www.ycombinator.com/companies/elsewhere"
+ },
+ {
+  "id": 7,
+  "name": "Gone",
+  "slug": "gone",
+  "website": "https://gone.example",
+  "status": "Inactive",
+  "team_size": 20,
+  "regions": [
+   "United States of America",
+   "America / Canada"
+  ],
+  "all_locations": "Austin, TX, USA",
+  "batch": "Winter 2024",
+  "isHiring": false,
+  "one_liner": "Makes example things.",
+  "url": "https://www.ycombinator.com/companies/gone"
+ },
+ {
+  "id": 8,
+  "name": "Nosite",
+  "slug": "nosite",
+  "website": "",
+  "status": "Active",
+  "team_size": 20,
+  "regions": [
+   "United States of America",
+   "America / Canada"
+  ],
+  "all_locations": "Austin, TX, USA",
+  "batch": "Winter 2024",
+  "isHiring": false,
+  "one_liner": "Makes example things.",
+  "url": "https://www.ycombinator.com/companies/nosite"
+ },
+ {
+  "id": 9,
+  "name": "Edgeco",
+  "slug": "edgeco",
+  "website": "https://edgeco.example",
+  "status": "Active",
+  "team_size": 11,
+  "regions": [
+   "United States of America",
+   "America / Canada"
+  ],
+  "all_locations": "",
+  "batch": "",
+  "isHiring": false,
+  "one_liner": "",
+  "url": ""
+ },
+ {
+  "id": 10,
+  "name": "Fiftyco",
+  "slug": "fiftyco",
+  "website": "https://fiftyco.example",
+  "status": "Active",
+  "team_size": 50,
+  "regions": [
+   "United States of America",
+   "America / Canada"
+  ],
+  "all_locations": "Austin, TX, USA",
+  "batch": "Winter 2024",
+  "isHiring": false,
+  "one_liner": "Makes example things.",
+  "url": "https://www.ycombinator.com/companies/fiftyco",
+  "founders": [
+   {
+    "name": "Invented Person",
+    "email": "person@fiftyco.example"
+   }
+  ]
+ }
+]

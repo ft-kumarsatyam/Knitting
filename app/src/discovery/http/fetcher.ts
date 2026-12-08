@@ -36,7 +36,7 @@ export class SourceError extends Error {
 export type Page = { url: string; body: string };
 
 export type Fetcher = {
-  get: (url: string, options?: { obeyRobots?: boolean; accept?: string }) => Promise<Page>;
+  get: (url: string, options?: { obeyRobots?: boolean; accept?: string; maxBytes?: number }) => Promise<Page>;
 };
 
 const MAX_REDIRECTS = 4;
@@ -114,7 +114,7 @@ export const createFetcher = ({
   const timeLeft = () => deadline - now().getTime();
   const outOfTime = (host: string) => new SourceError('out of time', `Not enough time was left to ask ${host}.`);
 
-  const send = async (url: URL, accept: string): Promise<TransportResponse> => {
+  const send = async (url: URL, accept: string, maxBytes = MAX_BYTES): Promise<TransportResponse> => {
     const known = refused.get(url.hostname);
 
     if (known) throw known;
@@ -130,7 +130,7 @@ export const createFetcher = ({
         const response = await transport(url, {
           headers: { ...HEADERS, Accept: accept },
           timeoutMs: Math.min(TIMEOUT_MS, timeLeft()),
-          maxBytes: MAX_BYTES,
+          maxBytes,
         });
 
         // One more try for a server fault. A refusal (4xx) is final.
@@ -167,13 +167,14 @@ export const createFetcher = ({
     start: string,
     accept: string,
     beforeHop: (url: URL) => Promise<void>,
+    maxBytes?: number,
   ): Promise<{ url: URL; response: TransportResponse }> => {
     let url = checkUrl(start);
 
     for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
       await beforeHop(url);
 
-      const response = await send(url, accept);
+      const response = await send(url, accept, maxBytes);
       const target = redirectTarget(response, url);
 
       if (!target) return { url, response };
@@ -226,8 +227,8 @@ export const createFetcher = ({
   };
 
   return {
-    get: async (start, { obeyRobots = true, accept = 'text/html,application/xhtml+xml' } = {}) => {
-      const { url, response } = await follow(start, accept, obeyRobots ? assertAllowed : async () => {});
+    get: async (start, { obeyRobots = true, accept = 'text/html,application/xhtml+xml', maxBytes } = {}) => {
+      const { url, response } = await follow(start, accept, obeyRobots ? assertAllowed : async () => {}, maxBytes);
 
       if (response.status !== 200) {
         const error = refusal(response.status, response.headers, url.hostname, now());

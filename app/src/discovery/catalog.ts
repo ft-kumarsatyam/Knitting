@@ -27,6 +27,12 @@ const BOARD_POLICY = policy(
 );
 const FEED_POLICY = policy('public RSS feed, following robots.txt', 'headline, link, short excerpt, company name, amount, round, date');
 
+// All ask for a link back and their name as the source; they are asked only a few times a day.
+const remotePolicy = (access: string): SourcePolicy => ({
+  ...policy(access, 'company name, role title, location, employment type, stated pay, description, link and date'),
+  rateLimit: 'at most once every 6 hours',
+});
+
 export const SOURCE_CATALOG: SourceDefinition[] = [
   {
     kind: 'GREENHOUSE',
@@ -62,6 +68,55 @@ export const SOURCE_CATALOG: SourceDefinition[] = [
       'public HN Search (Algolia) API',
       'company name and website, role title, location, employment type, post text, link and date, email addresses written in the post',
     ),
+  },
+  {
+    kind: 'REMOTE_OK',
+    name: 'Remote OK',
+    finds: 'Jobs',
+    limits: 'Source: Remote OK. Engineering roles only; every row links back to Remote OK. Pay as listed there, currency not stated.',
+    policy: remotePolicy('Remote OK public API'),
+  },
+  {
+    kind: 'REMOTIVE',
+    name: 'Remotive',
+    finds: 'Jobs',
+    limits: 'Source: Remotive. Engineering roles only; every row links back to Remotive. Its listings are a day behind.',
+    policy: remotePolicy('Remotive public API'),
+  },
+  {
+    kind: 'HIMALAYAS',
+    name: 'Himalayas',
+    finds: 'Jobs',
+    limits: 'Source: Himalayas. Newest 20 matches for "engineer"; apply through the Himalayas link. Countries and time zones as listed.',
+    policy: remotePolicy('Himalayas public API'),
+  },
+  {
+    kind: 'JOBICY',
+    name: 'Jobicy',
+    finds: 'Jobs',
+    limits: 'Source: Jobicy. Engineering roles from the last 7 days; every row links back to Jobicy. Eligible places as listed.',
+    policy: remotePolicy('Jobicy public API'),
+  },
+  {
+    kind: 'ARBEITNOW',
+    name: 'Arbeitnow',
+    finds: 'Jobs',
+    limits: 'Source: Arbeitnow. Mostly Germany, remote and on-site. Engineering titles in English only. Personal, non-commercial use.',
+    policy: remotePolicy('Arbeitnow public API'),
+  },
+  {
+    kind: 'YC_DIRECTORY',
+    name: 'Y Combinator directory',
+    finds: 'Companies',
+    limits:
+      'An unofficial copy (yc-oss), not run by Y Combinator. Companies only: no people or contact details. Active companies with a website; 11-50 people in the United States unless you choose otherwise.',
+    policy: {
+      ...policy(
+        'yc-oss public JSON file; ycombinator.com is never opened',
+        'company name, website, directory link, team size, locations, batch, stated remote and hiring, one-line summary',
+      ),
+      rateLimit: 'at most once a day',
+    },
   },
 ];
 

@@ -1,0 +1,8 @@
+{
+  "data": [
+    { "slug": "sw-architect-1", "company_name": "Beispiel GmbH", "title": "SW-Architect (m/w/x)", "remote": false, "url": "https://www.arbeitnow.com/jobs/companies/beispiel/sw-architect-1", "job_types": ["berufserfahren"], "location": "Berlin", "created_at": 1796000000, "description": "<p>Java.</p>" },
+    { "slug": "backend-developer-2", "company_name": "Muster AG", "title": "Backend Developer", "remote": true, "url": "https://www.arbeitnow.com/jobs/companies/muster/backend-developer-2", "job_types": ["Praktikum", "internship"], "location": "Munich", "created_at": 1796000000, "description": "" },
+    { "slug": "assistenz-3", "company_name": "Muster AG", "title": "Projektassistenz", "remote": false, "url": "https://www.arbeitnow.com/jobs/companies/muster/assistenz-3", "location": "Berlin" }
+  ],
+  "meta": { "terms": "Link back." }
+}

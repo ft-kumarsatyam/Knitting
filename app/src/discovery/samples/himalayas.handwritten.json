@@ -1,0 +1,9 @@
+{
+  "jobs": [
+    { "title": "Backend Engineer", "companyName": "Acme", "employmentType": "Contractor", "minSalary": 1200, "maxSalary": 3500, "salaryPeriod": "monthly", "currency": "USD", "locationRestrictions": ["Colombia", "Peru"], "timezoneRestrictions": [-5], "pubDate": 1796000000, "expiryDate": 1803000000, "applicationLink": "https://himalayas.app/companies/acme/jobs/backend-engineer?utm_source=api", "guid": "https://himalayas.app/companies/acme/jobs/backend-engineer", "description": "<p>Build APIs.</p>" },
+    { "title": "Software Engineer", "companyName": "Globex", "employmentType": "Other", "minSalary": null, "maxSalary": null, "salaryPeriod": "annual", "currency": null, "locationRestrictions": [], "timezoneRestrictions": [], "expiryDate": 1803000000, "applicationLink": "https://himalayas.app/companies/globex/jobs/software-engineer", "guid": "https://himalayas.app/companies/globex/jobs/software-engineer", "description": "" },
+    { "title": "Data Engineer", "companyName": "Initech", "expiryDate": 1796000000, "applicationLink": "https://himalayas.app/companies/initech/jobs/data-engineer", "guid": "https://himalayas.app/companies/initech/jobs/data-engineer" },
+    { "title": "Platform Engineer", "companyName": "Hooli", "applicationLink": "https://elsewhere.example/apply", "guid": "https://himalayas.app/companies/hooli/jobs/platform-engineer" },
+    { "title": "Account Executive", "companyName": "Hooli", "applicationLink": "https://himalayas.app/companies/hooli/jobs/ae", "guid": "https://himalayas.app/companies/hooli/jobs/ae" }
+  ]
+}

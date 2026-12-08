@@ -148,6 +148,13 @@ export default defineObject({
       description: 'Empty unless the source states it',
     },
     {
+      universalIdentifier: ID.expiresAt,
+      name: 'expiresAt',
+      type: FieldType.DATE_TIME,
+      label: 'Listing ends',
+      description: 'Empty unless the source states it',
+    },
+    {
       universalIdentifier: ID.externalKey,
       name: 'externalKey',
       type: FieldType.TEXT,

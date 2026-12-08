@@ -60,7 +60,7 @@ const SENTENCE = /\b(we|our|us|you|your|join|help|build|building|are|is|who|hire
 // A bracket after a title that is about place, pay or terms, not part of the title.
 const ASIDE = /\s*\((?=[^()]*(?:remote|on[\s-]?site|hybrid|[$€£₹]|\d|full[\s-]?time|part[\s-]?time|contract|visa|usa?\b|eu\b))[^()]*\)\s*$/i;
 
-const isRole = (text: string) => {
+export const isRole = (text: string) => {
   const stated = text.replace(PRODUCT_WORDS, ' ');
 
   return (ROLE_NOUN.test(stated) || ENGINEERING_LEAD.test(stated)) && !NOT_ENGINEERING.test(stated);
