@@ -1,2 +1,4 @@
 .env
 backups
+sender-db.env
+logs

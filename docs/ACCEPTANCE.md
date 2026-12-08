@@ -114,14 +114,24 @@ The tester fills in evidence (command and result, or screenshot path). A box is 
 - [ ] Dependency audit run; high findings fixed or explained.
 
 ## G7 Production readiness (prepared and rehearsed locally, not deployed)
-- [ ] Uses production CRM images and `NODE_ENV=production`, not the development image.
-- [ ] Logic functions work with the production setting (they are disabled by default).
-- [ ] TLS reverse proxy, only needed ports open, secrets outside the repository.
-- [ ] The Knitting name and theme from `local/` also apply to the production images.
-- [ ] Health checks, restart policy, log rotation, disk-space and failed-backup warnings.
-- [ ] Encrypted backups of both databases and files; a restore into empty volumes verified.
-- [ ] Upgrade and rollback runbook tried once.
-- [ ] Licence duties for the modified build written down (AGPL source offer, trademark).
+Checked by devops (not the tester), 2026-12-08, on throwaway volumes on this Mac, code `a6d8d74` (app 0.7.3), fake Gmail, made-up data. Steps and the full list of what was not rehearsed: `DEPLOY_RUNBOOK.md`.
+
+- [x] Uses production CRM images and `NODE_ENV=production`, not the development image.
+  - `twentycrm/twenty:v2.70.0` pinned by digest; in the running server `NODE_ENV=production`, user 1000.
+- [x] Logic functions work with the production setting (they are disabled by default).
+  - With `LOGIC_FUNCTION_TYPE=LOCAL`: the contact-method trigger put two unbacked Valid addresses back to Unverified; `/s/knitting/discovery` answered `ok: true` to a signed-in user. AI route not called.
+- [x] TLS reverse proxy, only needed ports open, secrets outside the repository.
+  - Caddy: certificate verified, HTTP redirects, address not on the allow-list 403; published ports 127.0.0.1:8480 and 8443 only; sender and its database listen on 127.0.0.1; keys in a mode-700 folder outside the repository. Own certificate authority only: Let's Encrypt, ports 80 and 443 and a real outside address were not tried.
+- [ ] The Knitting name and theme from `local/` also apply to the production images. **Partly: not looked at in a browser.**
+  - Page title "Knitting" and `knitting.css` linked and served by the production image.
+- [x] Health checks, restart policy, log rotation, disk-space and failed-backup warnings.
+  - All services healthy; proxy restart and a sender process exit recovered; `restart: unless-stopped`, 3 logs of 10 MB; `knitting-prod.sh check` was silent when healthy and reported low disk and a failed backup. Delivering the warning needs the owner's `ALERT_COMMAND`; cron and a server reboot not tried.
+- [x] Encrypted backups of both databases and files; a restore into empty volumes verified.
+  - This Mac: the owner's CRM 125 tables, 3153 rows, 167 files identical and the copy booted healthy; sender database 20 rows, and 240 rows of test data, identical. Production stack: restored and used (sign-in, records, send history). `BACKUP_AND_RESTORE.md`.
+- [x] Upgrade and rollback runbook tried once.
+  - New image version of the same Twenty release applied with `up`; rollback by restore into new volumes with the previous version. A Twenty version upgrade was not tried.
+- [x] Licence duties for the modified build written down (AGPL source offer, trademark).
+  - `DEPLOY_RUNBOOK.md` "Licence duties". Written, not reviewed; the source is not yet published (owner task).
 
 ## G8 Handoff
 - [ ] A clean start from the written steps works.
@@ -294,7 +304,7 @@ As of `44b2561`. Only the AI, approval and test rows were rechecked; the others 
 | T33 | low | A research answer with nothing backed saves score 0 but keeps Claude's "Apply" and its reason ("Score 100." from the hostile fake). | ai |
 | T23 | low | A contact method made without choosing "Discovery source" is saved as "Other" (the field's default, `contact-method.object.ts`), and the sender counts that as a stated origin, so after a recorded check it can be sent to. CONTRACT 3a says an origin the owner did not state is treated as a guess. A guessed address typed straight into the CRM is only caught if the owner marks it. | integrations |
 | T24 | low | `npm run test:integration` fails in one run: its 10 tests make more than the CRM's default 100 API requests a minute per key, and one test (a different one each time) fails with `RATE_LIMITED`. Each file passes alone. | integrations |
-| T25 | low | `knitting.sh install-app` cannot be run twice for the same app version: publishing stops with "version must be higher than the currently deployed version". Its advice "run this again" after a failed install would hit the same stop (inferred from the script order, not reproduced that way). | devops |
+| T25 | low | `knitting.sh install-app` cannot be run twice for the same app version: publishing stops with "version must be higher than the currently deployed version". Its advice "run this again" after a failed install would hit the same stop (inferred from the script order, not reproduced that way). **Fixed (devops, 2026-12-08, `local/app-publish.sh`; tester not yet):** a repeat run says the version is already there, installs nothing new and exits 0. Run twice with app 0.7.3 through `knitting.sh install-app` on a throwaway copy and through `knitting-prod.sh install-app`. | devops |
 | T18 | low | Overview rows open the unfiltered list, not the filtered view in `DESIGN_SPEC.md` 4.1 ("failed 9" opens all 19 sources). | frontend |
 | T19 | low | Contrast under 4.5:1: light green tag 4.35, orange tag 3.86, light error text 3.85, dark "Open approvals" link 3.82. Accessible names of Overview run rows differ from their text. | frontend |
 | T20 | low | The "Discover" breadcrumb on mapping and preview goes back one step, not to Discover; focus drops to the page body when a step opens. The sidebar "Discover" link does nothing while a Discover step or "Import finished" is open. | frontend |

@@ -2,3 +2,4 @@
 backups/
 
 sender-db.env
+logs/

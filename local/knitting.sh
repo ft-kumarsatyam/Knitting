@@ -1,5 +1,6 @@
 #!/bin/sh
-# Runs Knitting on this Mac. Usage: ./knitting.sh start|stop|status|logs|install-app|backup
+# Runs Knitting on this Mac. Usage: ./knitting.sh up|down|start|stop|status|logs|install-app|backup
+# up and down: CRM, sender database and sender together. start and stop: CRM only.
 set -eu
 HERE=$(cd "$(dirname "$0")" && pwd)
 IMAGE=knitting-local:2.70.0
@@ -7,6 +8,14 @@ NAME=${KNITTING_NAME:-knitting}
 PORT=${KNITTING_PORT:-2020} # with KNITTING_NAME, runs a throwaway copy beside the real one
 URL=http://localhost:$PORT
 [ -d "${TMPDIR:-/tmp}" ] || export TMPDIR=/tmp
+SENDER_DIR=${KNITTING_SENDER_DIR:-$HERE/../knitting-sender}
+SENDER_DB=${KNITTING_SENDER_DB:-knitting-sender-db}
+SENDER_PID=$HERE/logs/sender.pid
+SENDER_LOG=$HERE/logs/sender.log
+# True when the saved process id is still our sender (ids are reused after a reboot).
+sender_up() {
+  [ -f "$SENDER_PID" ] && ps -p "$(cat "$SENDER_PID")" -o command= 2>/dev/null | grep -q 'src/main.ts'
+}
 
 wait_healthy() {
   tries=0
@@ -80,33 +89,66 @@ case "${1:-}" in
     inside() { docker exec -w /tmp/knitting-app -e TWENTY_API_KEY -e TWENTY_API_URL "$NAME" "$@"; }
     docker exec "$NAME" rm -rf /tmp/knitting-app
     docker exec "$NAME" mkdir -p /tmp/knitting-app
-    COPYFILE_DISABLE=1 tar -C "$HERE/../knitting-app" --exclude node_modules --exclude .yarn -cf - . |
+    COPYFILE_DISABLE=1 tar -C "${KNITTING_APP_DIR:-$HERE/../knitting-app}" --exclude node_modules --exclude .yarn -cf - . |
       docker exec -i "$NAME" tar -C /tmp/knitting-app -xf -
     inside yarn install --immutable
     # Packaging with the worker running can exhaust a 4 GB VM; installing needs it back.
     docker exec "$NAME" /command/s6-svc -d /run/service/twenty-worker
     trap 'docker exec "$NAME" /command/s6-svc -u /run/service/twenty-worker' EXIT
-    inside ./node_modules/.bin/twenty app publish --private
+    docker exec -i "$NAME" sh -c 'cat > /tmp/app-publish.sh' < "$HERE/app-publish.sh"
+    inside sh /tmp/app-publish.sh publish
     docker exec "$NAME" /command/s6-svc -u /run/service/twenty-worker
-    # A brand-new workspace is still building its database for a while.
-    tries=0
-    until inside ./node_modules/.bin/twenty app install; do
-      tries=$((tries + 1))
-      [ "$tries" -lt 20 ] || { echo "Install still failing. Wait a few minutes and run this again."; exit 1; }
-      echo "Retrying in 30 seconds..."
-      sleep 30
-    done
+    inside sh /tmp/app-publish.sh install
     docker exec "$NAME" rm -rf /tmp/knitting-app /root/.yarn/berry
     # Job-search sidebar: drop the sales-CRM entries and hide third-party app listings.
     docker exec -i -e TWENTY_API_KEY -e TWENTY_API_URL "$NAME" node --input-type=module < "$HERE/tidy-workspace.mjs"
     docker exec -e PGPASSWORD=twenty "$NAME" psql -q -h localhost -U twenty -d default \
       -c 'update core."applicationRegistration" set "isListed" = false where "sourceType" in ($q$npm$q$, $q$bundled$q$)'
     ;;
-  backup)
-    mkdir -p "$HERE/backups"
-    file="$HERE/backups/knitting-$(date +%Y%m%d-%H%M%S).sql.gz"
-    (umask 077; docker exec -e PGPASSWORD=twenty "$NAME" pg_dump -h localhost -U twenty default | gzip > "$file")
-    gzip -t "$file" && echo "Saved $file (keep local/.env with it: it holds the encryption key)"
+  backup) exec "$HERE/backup.sh" ;;
+  up)
+    "$0" start
+    if docker container inspect "$SENDER_DB" >/dev/null 2>&1; then
+      docker start "$SENDER_DB" >/dev/null
+    else
+      echo "No sender database container ($SENDER_DB), so the sender is not started."
+      exit 0
+    fi
+    if [ ! -f "$SENDER_DIR/.env.local" ] || [ ! -d "$SENDER_DIR/node_modules" ]; then
+      echo "The sender is not set up yet. See docs/OWNER_TASKS.md."
+    elif sender_up || curl -s -m 2 -o /dev/null http://127.0.0.1:3100/healthz; then
+      echo "The sender is already running at http://127.0.0.1:3100"
+    else
+      mkdir -p "$HERE/logs"
+      [ ! -f "$SENDER_LOG" ] || mv "$SENDER_LOG" "$SENDER_LOG.1"
+      (cd "$SENDER_DIR" && umask 077 && exec nohup node src/main.ts >"$SENDER_LOG" 2>&1) &
+      echo $! > "$SENDER_PID"
+      tries=0
+      until curl -sf -m 2 -o /dev/null http://127.0.0.1:3100/healthz; do
+        tries=$((tries + 1))
+        if [ "$tries" -ge 20 ] || ! sender_up; then
+          echo "The sender did not start. See $SENDER_LOG"
+          exit 1
+        fi
+        sleep 1
+      done
+      echo "The sender is running at http://127.0.0.1:3100 (log: $SENDER_LOG)"
+    fi
     ;;
-  *) sed -n '2p' "$0"; exit 1 ;;
+  down)
+    if sender_up; then
+      kill -INT "$(cat "$SENDER_PID")"
+      tries=0
+      while sender_up && [ "$tries" -lt 15 ]; do tries=$((tries + 1)); sleep 1; done
+      sender_up && { echo "The sender is still stopping; not stopping its database."; exit 1; }
+      rm -f "$SENDER_PID"
+      echo "Sender stopped."
+    elif curl -s -m 2 -o /dev/null http://127.0.0.1:3100/healthz; then
+      echo "A sender started elsewhere is running. Stop it there (Ctrl+C), then run this again."
+      exit 1
+    fi
+    "$0" stop
+    docker stop "$SENDER_DB" >/dev/null 2>&1 && echo "Sender database stopped." || true
+    ;;
+  *) sed -n '2,3p' "$0"; exit 1 ;;
 esac

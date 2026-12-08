@@ -39,11 +39,27 @@ Agents add exact file names and setting names here as they build.
 - [ ] Also check "Discovery source" on addresses you added by hand before 0.6.3: the form chose "Public page" unless you changed it. Set "Pattern guess" where you guessed the address. From 0.6.3 an origin you do not state is saved as a guess.
 - [ ] Confirm the Workspace plan and mailbox, then DNS: see `DOMAIN_AND_WORKSPACE_READINESS.md`.
 - [ ] Send one test email to yourself (a draft to your own address; on the contact method fill "Verified by" and "Verified at" first, then set Verification to Valid, otherwise Knitting puts it back to Unverified; "Verified address" then fills itself), then check it in Gmail Sent. If the page ever says "Send result unknown", look in Gmail Sent before choosing "It was sent" or "It was not sent".
-- [ ] Licence review, then decide about going live.
+- [ ] Licence review, then decide about going live. Questions for the reviewer are under "Licence duties" in `DEPLOY_RUNBOOK.md`.
 
 Never paste a key or token into the chat.
 
+## Backups (do the first two today)
+- [ ] Copy the backup key `~/.config/knitting/backup.key` into your password manager. Without it no backup can be opened.
+- [ ] Copy the newest folder in `local/backups/` to another disk or computer, and repeat now and then (`./local/knitting.sh backup`). Guide: `BACKUP_AND_RESTORE.md`.
+- [ ] The older `local/backups/*.sql.gz` files are **not encrypted**. Delete them once you are happy with the new folders.
+
+## Before going live (nothing has been deployed or bought)
+Steps and file names are in `DEPLOY_RUNBOOK.md`.
+- [ ] A Linux server with 4 GB RAM or more, and two DNS names (`CRM_DOMAIN`, `SENDER_DOMAIN` in `/etc/knitting/deploy.env`).
+- [ ] Your own IP address in `CRM_ALLOW_IPS` and `SENDER_ALLOW_IPS` in the same file.
+- [ ] Somewhere off the server for backups, and a copy of `/etc/knitting/` (including `backup.key`) in your password manager.
+- [ ] A way to be warned: a small script at `/usr/local/bin/knitting-alert` (`ALERT_COMMAND` in the crontab), and an outside uptime check.
+- [ ] Before anyone but you gets an account: publish `local/rebrand.mjs`, `local/brand/` and `deploy/crm.Dockerfile` as the AGPL source offer and link it from the help page.
+
 ## Running it
+- `./local/knitting.sh up` starts the CRM, the sender database and the sender (in the background, log in `local/logs/sender.log`); `./local/knitting.sh down` stops all three. All listen on 127.0.0.1 only.
+- [ ] Optional cleanup of the restore test (removal was refused by the permission system). **`knitting-t-dr-db` and `knitting-t-dr-files` hold a full copy of your CRM data**, so remove these: `docker rm -v knitting-t-dr-sender knitting-t-dr-sender2 && docker volume rm knitting-t-dr-db knitting-t-dr-files knitting-t-dr-sender knitting-t-dr-sender2 knitting-t-dr-wrongkey-db knitting-t-dr-wrongkey-files`. A later re-test left made-up data only: `docker rm -v knitting-t-dr3-sender && docker volume rm knitting-t-dr3-db knitting-t-dr3-files knitting-t-dr3-sender`
+- [ ] Optional cleanup of the server rehearsal (stopped; made-up data and throwaway keys only). Command: `for p in knitting-t-prod knitting-t-prod-r1; do docker rm -v $(docker ps -aq --filter label=com.docker.compose.project=$p); docker volume rm $(docker volume ls -q --filter label=com.docker.compose.project=$p); docker network rm ${p}_default; done; docker rmi knitting-crm:202612080700 knitting-crm:rehearsal-u2 knitting-sender:202612080700 knitting-sender:rehearsal-u2` and delete the folder `~/.cache/knitting-rehearsal`. The images `twentycrm/twenty:v2.70.0`, `postgres:18-alpine`, `redis:8-alpine`, `caddy:2-alpine` and `node:24-alpine` (about 2.3 GB) were downloaded for this; keep them only if you want to rehearse again.
 - Known limit: Knitting has one app role shared by discovery, address checks and AI, so the CRM itself would not stop AI code changing contacts or a draft's sender status; only a check inside Knitting does, and approving and sending still need the sender.
 - Discovery is built for one user: anyone signed in to the workspace can add, import and run sources with the app's permissions, whatever their own role. Do not invite another person before this is changed.
 - A source that blocked Knitting or asked for a login is not asked again for 24 hours; one that could not be reached, for 1 hour. To try sooner, clear "Try again after" on the discovery source.

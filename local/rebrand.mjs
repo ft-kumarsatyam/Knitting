@@ -64,6 +64,8 @@ for (const file of walk(join(FRONT, 'assets')).filter((name) => name.endsWith('.
 
 for (const file of walk(SERVER).filter((name) => name.endsWith('.js'))) {
   if (file.startsWith(FRONT) || file.includes('/dpa/')) continue;
+  // Files under the upstream commercial licence may not be modified: leave them as shipped.
+  if (readFileSync(file, 'utf8').includes('@license Enterprise')) continue;
   if (file.includes('/locales/generated/')) {
     rewrite(file, rewriteCatalog);
     continue;
@@ -102,22 +104,25 @@ cpSync('/tmp/brand/icons', join(FRONT, 'images/icons'), { recursive: true });
 cpSync('/tmp/brand/logo.svg', join(FRONT, 'images/integrations/twenty-logo.svg'));
 
 // Startup: no analytics database, and no demo workspace or demo logins.
-rewrite('/etc/s6-overlay/scripts/init-db.sh', (script) => {
-  const without = (text, from, to) => {
-    const start = text.indexOf(from);
-    const end = to ? text.indexOf(to, start) : text.length;
-    if (start < 0 || end < 0) throw new Error(`startup script changed upstream: ${from}`);
-    return text.slice(0, start) + text.slice(end);
-  };
-  const noClickhouse = without(script, 'step_start "Running ClickHouse migrations"', 'has_schema=');
-  return without(noClickhouse, '# Only seed on first boot');
-});
-for (const path of [
-  '/etc/s6-overlay/s6-rc.d/user/contents.d/clickhouse',
-  '/etc/s6-overlay/s6-rc.d/init-db/dependencies.d/clickhouse',
-]) {
-  if (!existsSync(path)) throw new Error(`startup layout changed upstream: ${path}`);
-  rmSync(path);
+// Only the all-in-one image has these files (it starts with /init); the production image does not.
+if (existsSync('/init')) {
+  rewrite('/etc/s6-overlay/scripts/init-db.sh', (script) => {
+    const without = (text, from, to) => {
+      const start = text.indexOf(from);
+      const end = to ? text.indexOf(to, start) : text.length;
+      if (start < 0 || end < 0) throw new Error(`startup script changed upstream: ${from}`);
+      return text.slice(0, start) + text.slice(end);
+    };
+    const noClickhouse = without(script, 'step_start "Running ClickHouse migrations"', 'has_schema=');
+    return without(noClickhouse, '# Only seed on first boot');
+  });
+  for (const path of [
+    '/etc/s6-overlay/s6-rc.d/user/contents.d/clickhouse',
+    '/etc/s6-overlay/s6-rc.d/init-db/dependencies.d/clickhouse',
+  ]) {
+    if (!existsSync(path)) throw new Error(`startup layout changed upstream: ${path}`);
+    rmSync(path);
+  }
 }
 
 console.log(`rebranded ${changed} files`);

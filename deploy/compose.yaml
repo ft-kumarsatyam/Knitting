@@ -1,0 +1,202 @@
+# Knitting on a server. Run it only through deploy/knitting-prod.sh; guide: docs/DEPLOY_RUNBOOK.md.
+# Secrets and domains come from the folder outside the repository ($KNITTING_SECRETS_DIR).
+name: ${KNITTING_PROJECT:-knitting-prod}
+
+x-common: &common
+  restart: unless-stopped
+  logging:
+    driver: json-file
+    options: { max-size: '10m', max-file: '3' }
+
+x-crm: &crm
+  <<: *common
+  image: knitting-crm:${KNITTING_TAG:?run knitting-prod.sh build first}
+  env_file: ['${KNITTING_SECRETS_DIR}/crm.env']
+  volumes: ['crm-files:/app/packages/twenty-server/.local-storage']
+
+x-crm-env: &crm-env
+  NODE_ENV: production
+  NODE_PORT: '3000'
+  SERVER_URL: https://${CRM_DOMAIN}${PORT_SUFFIX:-}
+  REDIS_URL: redis://redis:6379
+  STORAGE_TYPE: local
+  # Off by default in production; the Knitting app needs them. They run only apps you install.
+  LOGIC_FUNCTION_TYPE: LOCAL
+  CODE_INTERPRETER_TYPE: DISABLED
+  # Only the Knitting sender may send mail.
+  IS_IMAP_SMTP_CALDAV_ENABLED: 'false'
+  CLICKHOUSE_URL: ''
+  SIGN_IN_PREFILLED: 'false'
+  MARKETPLACE_CATALOG_SYNC_CRON_ENABLED: 'false'
+  TELEMETRY_ENABLED: 'false'
+  NODE_OPTIONS: --max-old-space-size=1024
+
+services:
+  # Holds the network that the proxy, the sender and the sender database share, so the
+  # sender and its database can listen on 127.0.0.1 only. It does nothing else.
+  edge:
+    <<: *common
+    image: caddy:2-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0
+    entrypoint: ['sleep', 'infinity']
+    init: true
+    ports:
+      - '${PUBLISH_IP:-0.0.0.0}:${HTTP_PORT:-80}:${HTTP_PORT:-80}'
+      - '${PUBLISH_IP:-0.0.0.0}:${HTTPS_PORT:-443}:${HTTPS_PORT:-443}'
+    networks:
+      default:
+        # The CRM calls its own public address; keep that inside this network.
+        aliases: ['${CRM_DOMAIN:?set CRM_DOMAIN in deploy.env}']
+
+  proxy:
+    <<: *common
+    image: caddy:2-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0
+    network_mode: service:edge
+    environment:
+      CRM_DOMAIN: ${CRM_DOMAIN}
+      SENDER_DOMAIN: ${SENDER_DOMAIN:?set SENDER_DOMAIN in deploy.env}
+      CRM_ALLOW_IPS: ${CRM_ALLOW_IPS:-}
+      SENDER_ALLOW_IPS: ${SENDER_ALLOW_IPS:-}
+      INTERNAL_RANGES: ${INTERNAL_RANGES:-private_ranges}
+      HTTP_PORT: ${HTTP_PORT:-80}
+      HTTPS_PORT: ${HTTPS_PORT:-443}
+      CADDY_GLOBAL: ${CADDY_GLOBAL:-}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    depends_on: [edge]
+    healthcheck:
+      test: ['CMD', 'wget', '-q', '-O', '/dev/null', 'http://127.0.0.1:2021/']
+      interval: 30s
+      timeout: 5s
+      retries: 3
+
+  db:
+    <<: *common
+    image: postgres:18-alpine@sha256:0115267ab5a509022df9319c77be365cef335adb71556c75f60f5360ee247e71
+    env_file: ['${KNITTING_SECRETS_DIR}/crm-db.env']
+    environment:
+      POSTGRES_USER: twenty
+      POSTGRES_DB: default
+    volumes: ['crm-db:/var/lib/postgresql']
+    stop_grace_period: 60s
+    healthcheck:
+      test: ['CMD', 'pg_isready', '-q', '-h', '127.0.0.1', '-U', 'twenty', '-d', 'default']
+      interval: 5s
+      timeout: 5s
+      retries: 30
+
+  redis:
+    <<: *common
+    image: redis:8-alpine@sha256:87c61606a75b9881ae72965b6c1e3a6d676294877cad108035812c34b06b7434
+    command: ['redis-server', '--maxmemory-policy', 'noeviction']
+    volumes: ['redis-data:/data']
+    healthcheck:
+      test: ['CMD', 'redis-cli', 'ping']
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  server:
+    <<: *crm
+    environment: *crm-env
+    depends_on:
+      db: { condition: service_healthy }
+      redis: { condition: service_healthy }
+    stop_grace_period: 90s
+    healthcheck:
+      test: ['CMD', 'curl', '-sf', '-m', '5', 'http://localhost:3000/healthz']
+      interval: 15s
+      timeout: 10s
+      retries: 20
+      start_period: 300s
+
+  worker:
+    <<: *crm
+    command: ['yarn', 'worker:prod']
+    environment:
+      <<: *crm-env
+      DISABLE_DB_MIGRATIONS: 'true'
+      DISABLE_CRON_JOBS_REGISTRATION: 'true'
+    depends_on:
+      server: { condition: service_healthy }
+    stop_grace_period: 60s
+    healthcheck:
+      test: ['CMD', 'pgrep', '-f', 'queue-worker']
+      interval: 30s
+      timeout: 5s
+      retries: 3
+
+  sender-db:
+    <<: *common
+    image: postgres:17-alpine@sha256:a77aa70e641402a21411b92b721c58d10f23b50ae5fdd2333efd22d166e1e5f7
+    network_mode: service:edge
+    env_file: ['${KNITTING_SECRETS_DIR}/sender-db.env']
+    environment:
+      PGPORT: '55440'
+    command: ['postgres', '-c', 'listen_addresses=127.0.0.1']
+    volumes: ['sender-db:/var/lib/postgresql/data']
+    depends_on: [edge]
+    stop_grace_period: 60s
+    healthcheck:
+      test: ['CMD', 'pg_isready', '-q', '-h', '127.0.0.1', '-p', '55440']
+      interval: 5s
+      timeout: 5s
+      retries: 30
+
+  sender:
+    <<: *common
+    image: knitting-sender:${KNITTING_TAG}
+    network_mode: service:edge
+    env_file: ['${KNITTING_SECRETS_DIR}/sender.env']
+    environment: &sender-env
+      KNITTING_CRM_URL: http://127.0.0.1:2020
+      KNITTING_CRM_PUBLIC_URL: https://${CRM_DOMAIN}${PORT_SUFFIX:-}
+      SENDER_ALLOWED_HOSTS: ${SENDER_DOMAIN}${PORT_SUFFIX:-}
+      SENDER_COOKIE_SECURE: 'true'
+      GOOGLE_OAUTH_REDIRECT_URI: https://${SENDER_DOMAIN}${PORT_SUFFIX:-}/oauth/google/callback
+    volumes: ['sender-data:/app/data']
+    depends_on:
+      sender-db: { condition: service_healthy }
+    stop_grace_period: 30s
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - >-
+          require('http').get({host:'127.0.0.1',port:3100,path:'/healthz',headers:{host:process.env.SENDER_ALLOWED_HOSTS}},
+          r=>process.exit(r.statusCode===200?0:1)).on('error',()=>process.exit(1))
+      interval: 30s
+      timeout: 5s
+      retries: 3
+
+  # One-off commands: database setup and the approval page password. Writes the two settings
+  # files those scripts expect inside its own throwaway container.
+  sender-tool:
+    image: knitting-sender:${KNITTING_TAG}
+    profiles: ['tools']
+    network_mode: service:edge
+    env_file:
+      - ${KNITTING_SECRETS_DIR}/sender.env
+      - ${KNITTING_SECRETS_DIR}/sender-db.env
+    depends_on:
+      sender-db: { condition: service_healthy }
+    entrypoint:
+      - sh
+      - -c
+      - |
+        umask 077
+        printf 'POSTGRES_USER=%s\nPOSTGRES_PASSWORD=%s\nPOSTGRES_HOST=127.0.0.1\nPOSTGRES_PORT=55440\nPOSTGRES_DB=postgres\n' "$$POSTGRES_USER" "$$POSTGRES_PASSWORD" > /local/sender-db.env
+        printf 'SENDER_DB_PASSWORD=%s\nSENDER_ENCRYPTION_KEY=%s\n' "$$SENDER_DB_PASSWORD" "$$SENDER_ENCRYPTION_KEY" > /app/.env.local
+        exec "$$0" "$$@"
+    command: ['node', 'scripts/db-setup.ts']
+
+volumes:
+  crm-db:
+  crm-files:
+  redis-data:
+  sender-db:
+  sender-data:
+  caddy-data:
+  caddy-config:

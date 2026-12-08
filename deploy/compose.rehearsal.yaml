@@ -1,0 +1,26 @@
+# Only for a rehearsal with Caddy's own certificate authority (CADDY_GLOBAL=local_certs):
+# lets the CRM trust it when it calls its own address. Never needed with real domains.
+# Use with: KNITTING_COMPOSE_EXTRA=deploy/compose.rehearsal.yaml
+services:
+  ca-export:
+    image: caddy:2-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0
+    network_mode: none
+    volumes: ['caddy-data:/data:ro', 'rehearsal-ca:/ca']
+    depends_on: [proxy]
+    command:
+      - sh
+      - -c
+      - |
+        f=/data/caddy/pki/authorities/local/root.crt
+        i=0; until [ -f $$f ]; do i=$$((i+1)); [ $$i -lt 60 ] || exit 1; sleep 1; done
+        cp $$f /ca/root.crt && chmod 644 /ca/root.crt
+  server:
+    volumes: ['rehearsal-ca:/ca:ro']
+    environment: { NODE_EXTRA_CA_CERTS: /ca/root.crt }
+    depends_on:
+      ca-export: { condition: service_completed_successfully }
+  worker:
+    volumes: ['rehearsal-ca:/ca:ro']
+    environment: { NODE_EXTRA_CA_CERTS: /ca/root.crt }
+volumes:
+  rehearsal-ca:

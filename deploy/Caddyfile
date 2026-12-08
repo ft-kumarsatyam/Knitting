@@ -1,0 +1,35 @@
+# TLS for the CRM and the approval page. Certificates are obtained automatically for real domains.
+{
+	admin off
+	http_port {$HTTP_PORT:80}
+	https_port {$HTTPS_PORT:443}
+	{$CADDY_GLOBAL}
+}
+
+# Only the addresses in CRM_ALLOW_IPS may connect (0.0.0.0/0 opens it to everyone).
+# Containers on this host's own network are always allowed: the CRM calls itself.
+{$CRM_DOMAIN} {
+	@denied not remote_ip {$INTERNAL_RANGES:private_ranges} {$CRM_ALLOW_IPS}
+	respond @denied "Not allowed from this address." 403
+	header Strict-Transport-Security "max-age=31536000"
+	reverse_proxy server:3000
+}
+
+# The approval page can send email. Keep SENDER_ALLOW_IPS to your own address.
+{$SENDER_DOMAIN} {
+	@denied not remote_ip {$INTERNAL_RANGES:private_ranges} {$SENDER_ALLOW_IPS}
+	respond @denied "Not allowed from this address." 403
+	header Strict-Transport-Security "max-age=31536000"
+	reverse_proxy 127.0.0.1:3100
+}
+
+# Inside only: the sender reads the CRM here, and the proxy's own health check.
+http://127.0.0.1:2020 {
+	bind 127.0.0.1
+	reverse_proxy server:3000
+}
+
+http://127.0.0.1:2021 {
+	bind 127.0.0.1
+	respond "ok"
+}

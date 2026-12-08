@@ -27,8 +27,9 @@ The lead updates this after every agent finishes, so a new session can continue 
 | M3 | install blocker (comma in a label) | lead fixed in 0.7.2 with a guard test; 656 tests pass; install not yet proven | see git log | | |
 | M3 | tester | **M3 passes on a fake Claude** (0.7.2, install and upgrade proven) | see git log | G4 partly: real-model behaviour needs a key | Open: T24, T26 body hidden if the draft panel fails (medium), T27 AI warnings far below Approve (medium), T28 to T33 low. |
 | M4 | backend (T27), ai (T26, T28, T29) | done; sender 492, app 667 tests pass (lead re-ran) | `2bff1b2` | | App 0.7.3 not yet installed on any CRM. |
-| M4 | devops (production, restore test, T25) | running | | G7 | |
-| M4 | frontend (outcomes and analytics) | running | | G5 | Then tester installs the final version, reviewer does G6, then handoff. |
+| M4 | devops (production, restore test, T25) | done: restore proven, production rehearsed at 0.7.3, nothing deployed | see git log | G7: 7 of 8 (devops evidence) | Licence: branding had renamed text in two Enterprise-licensed files; fixed, but the owner's local image needs a rebuild. Leftover volumes `knitting-t-dr-*` hold a full copy of CRM data. |
+| M4 | frontend (outcomes, analytics) | built; 702 tests pass (lead re-ran) | `20134a5` | G5 | App 0.8.0. |
+| M4 | final tester (install 0.8.0) and reviewer (G6) | running | | G5, G6, G8 | |
 | M2 | reviewer (sender changes) | done: 423 tests pass; nothing critical, high or medium | | G2 still passes | For M4 backend: L-A suppression remove page should show and post the listed entry and audit it; L-D block or warn on 'not sent' when a Gmail id is stored; stop-race note. L-B does not affect the owner's database (002 applied while empty). |
 | M1 leftovers | devops (T9) | fixed for `knitting.sh stop` (tested on a throwaway) | next commit | | Plain `docker stop` and a reboot are still affected. Use `knitting.sh stop` (with KNITTING_NAME for copies). Leftover `knitting-t-t9`: removal was denied to the agent, so it is in OWNER_TASKS. |
 | M1 leftovers | backend (T10, T12) | fixed; 423 tests pass (lead re-ran) | next commit | | Ctrl+C not yet tried on a real `npm start`: tester to confirm. |
