@@ -42,6 +42,7 @@ Never paste a key or token into the chat.
 - [ ] Optional cleanup of the M2 test copies (removing them was not permitted to the agent). They are stopped and hold only made-up data and their own throwaway keys: `for n in knitting-t-m2q-m1 knitting-t-m2q-v031 knitting-t-m2q-fresh knitting-t-m2q-try; do docker rm -v "$n" && docker volume rm "$n-db" "$n-files"; done`
   - The tester also left two test databases (made-up data only) in the sender's Postgres, `knitting_sender_m2q` and `knitting_sender_m2q_test`, with login roles `knitting_sender_m2q_app` and `knitting_sender_m2q_app_test`. Never remove `knitting_sender`.
 - [ ] Optional cleanup of the port-fix test copy (removing it was not permitted to the agent). Two stopped containers share one pair of volumes, with made-up data and their own throwaway keys: `docker rm -v knitting-t-t17 knitting-t-t17-before && docker volume rm knitting-t-t17-db knitting-t-t17-files`
+- [ ] Optional cleanup of the M2 retest copy (removing it was not permitted to the agent). Stopped, made-up data only; its Docker settings carry the same app keys as `local/.env`: `docker rm -v knitting-t-r3-try && docker volume rm knitting-t-r3-try-db knitting-t-r3-try-files`. The retest reused the other test copies and the two `knitting_sender_m2q` databases listed above.
 
 ## Decisions waiting for you
 - [ ] Before using the Entrackr, Inc42 or TechCrunch sources, check each publisher's reuse terms. Knitting keeps only the headline, link, date and up to 200 characters, but the terms have not been read.

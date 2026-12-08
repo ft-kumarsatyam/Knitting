@@ -2,7 +2,9 @@
 
 The tester fills in evidence (command and result, or screenshot path). A box is ticked only with evidence. A gate that fails blocks the work that depends on it.
 
-**M2 test: 2026-12-08 04:10 to 05:15 IST, commit `cd60514` (app 0.6.2). Result: M2 does not pass yet.** Discovery, imports, duplicates, the Overview, the sidebar and upgrades work on throwaway copies, and the M1 flow still works. It does not pass because an address that was never checked can still show `VALID` and the sender then accepts it (T14; reviewer's three medium findings, `CONTRACT.md` section 3a is not in the tested build). Mirror copies of the forbidden sites are also fetched (T15). Fixes exist on `fix/m2-app` and `fix/m2-sender`; they are not merged and were **not tested**. Merge them, then retest. Every web source, feed and checker was faked: no live site, provider, Gmail or Google was contacted, apart from the CRM's own company icon lookups at twenty-icons.com from the test browser (made-up domains). Screenshots are in `docs/screenshots/m2/`.
+**M2 retest: 2026-12-08 05:25 to 06:05 IST, commit `0a90b5a` (app 0.6.3, sender migrations 001 to 004). Result: M2 passes**, with one problem in how the tests run: `npm run test:integration` in one go stops one test short on the CRM's own limit of 100 API requests a minute (T24); each of its two files passes whole when run alone. T14, T15, T16, T17 and T12 are closed. Focused retest: see "M2 retest" below; items not listed there keep the earlier evidence. Every web source, mirror, address checker and Gmail was faked; no live site, provider or Google was contacted. The test browser blocked all outside requests. Screenshots are in `docs/screenshots/m2-retest/`.
+
+**M2 first test: 2026-12-08 04:10 to 05:15 IST, commit `cd60514` (app 0.6.2). Result then: M2 did not pass.** Discovery, imports, duplicates, the Overview, the sidebar and upgrades work on throwaway copies, and the M1 flow still works. It does not pass because an address that was never checked can still show `VALID` and the sender then accepts it (T14; reviewer's three medium findings, `CONTRACT.md` section 3a is not in the tested build). Mirror copies of the forbidden sites are also fetched (T15). Fixes exist on `fix/m2-app` and `fix/m2-sender`; they are not merged and were **not tested**. Merge them, then retest. Every web source, feed and checker was faked: no live site, provider, Gmail or Google was contacted, apart from the CRM's own company icon lookups at twenty-icons.com from the test browser (made-up domains). Screenshots are in `docs/screenshots/m2/`.
 
 **M1 retest: 2026-12-08 02:10 to 03:15 IST, commit `656532e` (app 0.5.1). Result: M1 passes** for the milestone as defined: a contact and draft entered by hand in the CRM, opened from the draft record's "Review in the sender" link, approved, sent through the fake Gmail, status back in the CRM. No workaround and no blocked request was used. Fake Gmail and fake data only; no real Google or provider was contacted, and nothing was deployed. Defects T9 to T13, open at that time (status below), do not let anything be sent without approval. The first run (`64ff646`, did not pass, T1 to T9) is in Git history at `92b8ae2`. Screenshots are in `docs/screenshots/m1-retest/`.
 
@@ -16,19 +18,21 @@ The tester fills in evidence (command and result, or screenshot path). A box is 
 - [x] All of `CONTRACT.md` section 9 passes against real Postgres, 20 runs in a row.
   - Evidence: `npm run test:repeat` on a copy of `knitting-sender` with its own databases (`knitting_sender_tester*`): "run 20/20: pass · Tests 386 passed (386)". Typecheck clean. No Postgres process was killed during the runs.
   - M2 rerun at `cd60514` on databases `knitting_sender_m2q*`: "run 20/20: pass · Tests 423 passed (423)". Typecheck clean.
+  - M2 retest at `0a90b5a`, same test databases: "run 20/20: pass · Tests 476 passed (476)". Typecheck clean. `db:setup` applied migration 004 to a 0.6.2 sender database with data: 1842 values unchanged, two columns added.
 - [x] Reviewer reports no open critical or high finding.
   - Evidence: `RUN_STATE.md` reviewer row; its fixes are merged (`554a00a`). The later fix commits (`d7f9d91`, `656532e`) were tested here but have no reviewer report recorded.
 
 ## G3 Data and discovery
-**Does not pass yet: one item is open (T14).** App typecheck clean; `vitest run` 331 tests in 18 files pass (the 8 discovery and contact files: 198). `test:integration` 8 of 8 (discovery 5, app 3), run inside a fresh throwaway copy with its internet route removed.
+**Passes at `0a90b5a`.** App typecheck clean; `vitest run` 421 tests in 20 files pass. `test:integration` (10 tests) was run inside a fresh throwaway copy with its internet route removed: the whole command gave 9 of 10 twice, each time one test refused with "Rate limit exceeded for apiKey: 100 requests per 60s" (a different test each time); run file by file a minute apart, app 3 of 3 and discovery 7 of 7 (T24). No test was changed. Evidence below dated `cd60514` was not repeated unless it says so.
 - [x] Every discovered record has source, time and evidence. Re-import creates no duplicates.
   - Browser: manual add and CSV records show source, time and evidence. Re-adding gives "Already in Knitting" with Import disabled; a look-alike is "Possible duplicate" and unticked; re-importing both CSV files gave 0 new and unchanged counts. All six adapters on saved samples against the real CRM: first import 8 companies, 7 jobs, 5 signals; second import 0.
   - A CSV row without a link has an empty source link; the file name and row number are in the evidence.
-- [ ] Guessed or unbacked addresses cannot stay `VALID`.
-  - Works: a guessed address is saved as Pattern guess and Unverified; changing an address on the record page resets Valid to Unverified and clears provider, time and reason (a capitals-only change keeps it).
-  - **Fails (T14):** one update that changes the address and "Verified at" together gets no correction, so the new, unchecked address stays `VALID`. Shown by calling `getContactMethodCorrections` on the tested code; not reproduced through the CRM screen.
+- [x] Guessed or unbacked addresses cannot stay `VALID`.
+  - Retested end to end at `0a90b5a` (table in "M2 retest"): every unchecked variant is put back to Unverified by the real CRM trigger and refused by the sender. In the few seconds before the correction the CRM can still read Valid; the sender refuses then too, because "Verified address" does not match.
+  - Remaining gap (T23, low): an address made without touching "Discovery source" is stored as "Other" and counts as stated.
+  - Earlier failure at `cd60514` (T14): one update changing the address and "Verified at" together left the new address Valid. Fixed.
 - [x] App installs fresh and upgrades from 0.3.1 without losing records.
-  - 0.6.2 installs on a new container.
+  - 0.6.2 installs on a new container. 0.6.3 installs on a new container, and upgrades from 0.6.2 with no value changed (see "M2 retest").
   - From M1 (`656532e`, 0.5.1): 81 records, 1602 values compared, 0 differences, no field removed. Added: objects `discoverySource`, `discoveryRun`; fields `people.sourceConfidence`, `people.evidenceSnippet`, `jobOpenings.postedAt`, `jobOpenings.externalKey`, `contactMethods.evidenceSnippet`. Afterwards the draft panel, Overview, an import and duplicate detection against an old record worked (`upgrade-m1-*.png`).
   - From 0.3.1 (`92a8f0f`): 76 records, 1496 values, 0 differences (`upgrade-031-sidebar.png`).
 - [x] Manual add and CSV import save a record with its source.
@@ -42,7 +46,7 @@ The tester fills in evidence (command and result, or screenshot path). A box is 
   - The screen starts one source per run, so from the screen a run is only Done or Failed (T22).
 - [x] No code fetches LinkedIn, Crunchbase or the Y Combinator directory, including pasted links and redirects.
   - Pasted links are stored, not fetched. Redirects (including two hops, `lnkd.in` and a redirecting `robots.txt`) end in "Never fetched"; the fake network saw no connection to those hosts. 16 unusual spellings refused, pasted and redirected.
-  - Limit (T15): archive, cache, translate and reader-proxy addresses that carry copies of those pages **are** fetched.
+  - T15 closed at `0a90b5a`: 29 archive, cache, translate, reader-proxy, encoded and redirecting links all ended "Never fetched"; the fake network saw no connection to any mirror or forbidden host (`mirror-link-refused.png`). It is a list: a mirror service not on it, with a link that does not name the forbidden site, would still be fetched.
 - Also: the discovery route refuses the Admin and sender API keys for list, preview, import, run and verify ("Discovery can only be used by a signed-in person, not with an API key.", HTTP 200 with `ok: false`); no credentials 403, bad token 401; nothing was created. `HUNTER_API_KEY` and `REACHER_SECRET` are password fields, masked after saving, absent from the page and the API reply (`settings-checker-variables-masked.png`).
 
 ## G4 AI
@@ -79,6 +83,7 @@ The tester fills in evidence (command and result, or screenshot path). A box is 
   - M2 long and hostile text: no sideways overflow, no dialog or script; hidden bidi characters are removed on import. With the discovery route forced to fail, the screen says "Could not load discovery" with "Try again". Focus drops to the page body when a Discover step opens (T20).
 
   - Long and hostile text: markup shown as text, no script or dialog ran. Zero-width, soft hyphen, bidi override and isolate, and tag characters show as markers on the review page and the send confirmation, in subject and body (`hidden-characters-*.png`). Gaps: T12.
+  - M2 retest: T12 rechecked in the browser. Review page, queue and send confirmation show a marker for every hidden character (confirmation counts 17), none is left raw, markup shows as text (`hidden-*.png`). Checked on sender pages with the fake CRM file.
   - Not tested: screen reader, a headed browser, Safari, Firefox, widths between 390 and 1440, Gmail connect pages, sender database error page. The date field on the bounce page has no outline in computed style; its focus mark was not checked by eye.
 - [x] No console errors, dead buttons or placeholder data (M1 screens).
   - Evidence: the CRM and sender flows logged no console error or failed request apart from the intended 404 of the not-found page (and one mistyped URL in the test script). No dead button found. The only placeholder is the test-mode sender address `you@your-domain.example`, labelled "(test mode)". Errors inside the CRM panel's own sandbox may not reach the browser console.
@@ -105,6 +110,50 @@ The tester fills in evidence (command and result, or screenshot path). A box is 
 - [ ] A clean start from the written steps works.
 - [ ] `OWNER_TASKS.md` names every value and where it goes.
 - [ ] Report lists passed, failed and untested items.
+
+---
+
+## M2 retest (2026-12-08, `0a90b5a`, app 0.6.3)
+
+Throwaway CRMs, the sender on its own database (`knitting_sender_m2q`, never `knitting_sender`) with the real CRM client and the limited key, fake Gmail.
+
+### T14: an address that was never checked cannot be approved or sent
+Each "refused" below means: Approve button disabled, a posted approve refused with the address reason, no "Send now", a posted send blocked, nothing in the fake outbox.
+
+| Case | Result |
+|---|---|
+| Never checked | passed: refused |
+| Created as Valid with no check record; with who and when but no checked address; with another address as checked | passed: CRM puts each back to Unverified; refused |
+| Check recorded by hand (API, and once on the CRM record page) | passed: "Verified address" filled itself; approved and sent once to that address (`hand-check-on-record-page.png`) |
+| Renamed after the check (approved before the rename) | passed: nothing sent, approval withdrawn, cannot be approved again |
+| Renamed and Send pressed at once, before the CRM correction | passed |
+| One update changing address and "Verified at" | passed: nothing sent; CRM clears the whole verification |
+| One update changing address, who, when and Valid; send tried at once | passed: CRM still read Valid for a moment, sender refused ("The check in Knitting was for ...") |
+| Bulk update of address and "Verified at" | passed |
+| Draft pointed at an unchecked address after approval | passed: nothing sent |
+| Pattern guess with a check recorded by hand; checked address later marked as a guess | passed: refused; earlier approval sends nothing |
+| Checker (fake Reacher inside the container, app route, signed-in user) | passed: Valid with the checked address, then sent; a pattern guess becomes Risky |
+| Renamed 4 s into a 10 s check | passed: "The address changed while it was being checked, so nothing was saved"; refused |
+| Origin never chosen (CRM field default "Other") | **accepted** after a recorded check (T23) |
+
+### Upgrade from 0.6.2 (`cd60514`)
+- Reused the 0.6.2 copy from the first M2 test (21 contact methods, 26 drafts) and its sender database. App upgraded with the current `knitting.sh install-app`.
+- CRM: 166 records, 3553 values compared, 0 differences, no field removed; added `contactMethods.verifiedAddress`.
+- Old Valid records still read Valid with an empty "Verified address". An approval made before the upgrade: no "Send now", a posted send blocked and the approval voided. A new approval is refused. An unrelated edit does not fill the field.
+- Changing "Verified at" to now (the `OWNER_TASKS.md` step) filled "Verified address"; the draft was approved, sent once and marked Sent in the CRM. The 4 earlier unknown results stayed unknown.
+- That old copy listens on a different port inside than outside, so it needed a port forwarder to upgrade. The owner's CRM (2020 inside and out) does not.
+
+### Other checks
+| Check | Result |
+|---|---|
+| Discover > Add by hand, "Where the address came from" | passed: default "Not stated", with a note; the address was saved as Pattern guess and Unverified (`manual-add-origin-not-stated.png`) |
+| Mirror and proxy links (T15) | passed, see G3 |
+| T16: real `npm start`, send in flight, fake Gmail slowed | passed. Answer after 3 s: one Ctrl+C waited, recorded Sent, exit 2.2 s. Answer after 15 s: exit 5.3 s, `unknown` (`stopped`), slot kept. A second press 1 s later exits at once; after restart both are unknown and nothing was resent |
+| T12 hidden characters in the browser | passed, see G5 |
+| Widget to fake send, in the browser | passed: "Review in the sender" (new tab, no opener), sign in, approve, send, CRM shows Sent with time and Gmail ids (`regression-1` to `4-*.png`) |
+| `install-app` on another port (T17) | passed on a copy created for port 2117: publish, install and sidebar tidy ran. That copy already held 0.6.3, so it was run with a temporary copy of the app numbered 0.6.4; the first try, with 0.6.3, stopped at "version must be higher" (T25) |
+| "Try M2" steps 2 to 7 as written, new copy on 2020 | passed (the step 4 preview count line was not captured), except step 5's "Discover (sidebar)": on the "Import finished" screen the sidebar link does not leave it. The report now says "Back to Discover" |
+| "Try M1" steps as written (empty database, `npm ci`, three demo drafts) | passed except the old step 9: Approve is now disabled for Lee Chen (Unverified) and Sam Patel (pattern guess), with the reason. Report updated (`try-m1-*.png`) |
 
 ---
 
@@ -144,7 +193,7 @@ Ctrl+C on a real `npm start` with a browser open, three rounds (one with a silen
 
 ## Master plan section 14 concurrency cases
 
-All pass in the automated suite (20 runs, `cd60514`) and again over HTTP against the running sender, real CRM client and limited key (M2 run).
+All pass in the automated suite (20 runs, `0a90b5a`) and again over HTTP against the running sender, real CRM client and limited key (M2 retest). The live script's test addresses now carry a checked address, as 0.6.3 requires.
 
 | Case | Live result |
 |---|---|
@@ -157,7 +206,7 @@ All pass in the automated suite (20 runs, `cd60514`) and again over HTTP against
 | Process killed mid-send, restarted | `unknown`, slot kept, not resent |
 | Content changed after approval | old approval rejected (`content_changed`) |
 | Suppressed address | blocked |
-| Invalid address at send time | blocked, approval voided |
+| Invalid or Unverified address at send time | blocked, approval voided |
 | Kill switch off, approved message | blocked |
 
 Also: bad CSRF token 403, CRM origin 403, a CRM API key instead of a session is redirected to sign-in, another message's idempotency key blocked, CRM status edited by hand sends nothing, CRM unreachable blocks and the same approval then sends once. When the CRM's rate limit (100 requests a minute) is hit, the sender blocks with `crm_unreachable` and sends nothing. Month boundary: suite only.
@@ -171,15 +220,15 @@ Rechecked on 0.6.2. `node knitting-app/src/roles/sender-role.ts` ran twice clean
 
 ## Master plan section 16
 
-As of `cd60514`.
+As of `0a90b5a`.
 
 | Item | Result |
 |---|---|
 | Runs on the selected self-hosted deployment | not testable without the owner (works on local throwaway copies; no server) |
 | Company, person, job and campaign workflows | failed: incomplete. Companies, people and jobs can be added or imported and seen in the CRM; campaign and pipeline links were only exercised by integration test |
 | Discovery sources and contact provenance visible | passed, on fake responses and hand-written samples only. No real source contacted |
-| Unverified contacts cannot be sent to | failed: every state other than Valid is blocked, but an unchecked address can carry Valid (T14) |
-| Claude research and drafts with usage tracking | failed: not built (M3); real calls need the owner's key |
+| Unverified contacts cannot be sent to | passed (T14 retest; T23 is about the origin label, a recorded check is still required) |
+| Claude research and drafts with usage tracking | failed: not on main (M3 is on an unmerged branch, not tested); real calls need the owner's key |
 | Gmail OAuth is secure | not testable without the owner (mocked Google tests pass) |
 | Every email requires human approval | passed |
 | 400 per month enforced by the database and concurrency-tested | passed |
@@ -187,27 +236,29 @@ As of `cd60514`.
 | Global kill switch | passed |
 | Opt-outs and suppression | passed (exact address live; address variants by `address-variants.test.ts`) |
 | No automatic sending or follow-up | passed |
-| Tests and documentation updated | passed for what is built (T15 to T21 have no test) |
+| Tests and documentation updated | failed in one respect: `test:integration` does not pass in one run (T24) |
 | Licence and deployment implications documented | failed: incomplete. Licence notes in `KNITTING_REPOSITORY_AUDIT.md`; deployment write-up (G7) not done |
 
 ## Open defects
 
 | Id | Severity | Defect | Owner |
 |---|---|---|---|
-| T14 | medium, **blocks M2** | An address that was never checked can show `VALID` and the sender, which checks only that label, accepts it after approval. See G3. Reviewer's three medium findings; fix on `fix/m2-app` and `fix/m2-sender`, untested. | integrations, backend |
-| T15 | low | Archive, cache, translate and reader-proxy links to LinkedIn or Crunchbase pages are fetched (`web.archive.org`, `*.translate.goog`, `r.jina.ai`, `webcache.googleusercontent.com`; shown with a fake transport). The sites themselves are never contacted. | integrations |
-| T16 | low | Under `npm start`, one Ctrl+C reaches the sender twice (terminal and npm), so it logs "second stop signal: exiting now" and skips the 5 s wait for Gmail and the lock release. A send in flight stays `sending`; the next start marks it `unknown` and does not resend. Run directly with `node`, it waits as designed. `src/http/shutdown.ts`. | backend |
-| T17 | low | `knitting.sh install-app` fails when `KNITTING_PORT` is not 2020 ("Could not reach http://localhost:<port>"). Tested by adding a port forwarder inside the throwaway container. | devops |
+| T23 | low | A contact method made without choosing "Discovery source" is saved as "Other" (the field's default, `contact-method.object.ts`), and the sender counts that as a stated origin, so after a recorded check it can be sent to. CONTRACT 3a says an origin the owner did not state is treated as a guess. A guessed address typed straight into the CRM is only caught if the owner marks it. | integrations |
+| T24 | low | `npm run test:integration` fails in one run: its 10 tests make more than the CRM's default 100 API requests a minute per key, and one test (a different one each time) fails with `RATE_LIMITED`. Each file passes alone. | integrations |
+| T25 | low | `knitting.sh install-app` cannot be run twice for the same app version: publishing stops with "version must be higher than the currently deployed version". Its advice "run this again" after a failed install would hit the same stop (inferred from the script order, not reproduced that way). | devops |
 | T18 | low | Overview rows open the unfiltered list, not the filtered view in `DESIGN_SPEC.md` 4.1 ("failed 9" opens all 19 sources). | frontend |
 | T19 | low | Contrast under 4.5:1: light green tag 4.35, orange tag 3.86, light error text 3.85, dark "Open approvals" link 3.82. Accessible names of Overview run rows differ from their text. | frontend |
-| T20 | low | The "Discover" breadcrumb on mapping and preview goes back one step, not to Discover; focus drops to the page body when a step opens. | frontend |
+| T20 | low | The "Discover" breadcrumb on mapping and preview goes back one step, not to Discover; focus drops to the page body when a step opens. The sidebar "Discover" link does nothing while a Discover step or "Import finished" is open. | frontend |
 | T21 | low | Confusing wording and data: "4 found · 4 new · 4 duplicates", CSV "1 found · 3 new", "1 open jobs", "Import 1 record" creating several records; failed sources are saved without a company name, so many rows read "Careers page". | integrations, frontend |
 | T22 | low, gap | No multi-source run on the screen. | frontend, integrations |
 | T9 | low | Fixed for `./local/knitting.sh stop` (every stop in this run: "database shut down cleanly"). Plain `docker stop` and a reboot can still kill the CRM database (not retested). | devops |
-| T12 | closed in code | Hidden-character markers: fixed and covered by the sender tests; not rechecked in a browser. | |
 
-Closed and retested: T10 (Ctrl+C), T11 (`createdAt`, `createdBy`), T13 (Valid green, Risky orange, Invalid red).
+Closed and retested: T10 (Ctrl+C), T11 (`createdAt`, `createdBy`), T13 (Valid green, Risky orange, Invalid red), and at `0a90b5a` T12 (hidden characters, browser), T14 (unchecked address), T15 (mirror links), T16 (Ctrl+C during a send), T17 (`install-app` on another port).
 
-Not tested in M2: any real job board, feed, careers page, Hunter or Reacher (checking an address through a provider was not exercised and no screen offers it), real Gmail or Google, a server, Safari, Firefox, a headed browser, a screen reader, widths between 390 and 1440, CSV files over 500 rows or near 2 MB in the browser, the month boundary live, and the two fix branches.
+T18 to T22 were not retested.
+
+Not tested in M2: any real job board, feed, careers page, Hunter or Reacher (the Reacher path was run against a fake server in the retest; Hunter was not, and no screen offers a check), real Gmail or Google, a server, Safari, Firefox, a headed browser, a screen reader, widths between 390 and 1440, CSV files over 500 rows or near 2 MB in the browser, the month boundary live.
+
+Not repeated in the retest: the M2 screen checks (G5 table, light, dark, keyboard, narrow, axe), Overview and sidebar screenshots, CSV and LinkedIn-export imports beyond the "Try M2" lines, the upgrades from 0.3.1 and M1, the discovery route refusing API keys, and the sender role limits (the role script ran once on the new copy).
 
 Spec items still missing: "Approvals" sidebar link, "updated {time}" in the panel, "Send results to check" row on Overview (5 unknown results were not listed), company name and the "Why this person", Company and Job sections in the sender.
