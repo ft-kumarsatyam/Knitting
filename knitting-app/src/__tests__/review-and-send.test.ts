@@ -237,7 +237,7 @@ describe('draft record page', () => {
       ['Fields', 4],
     ]);
     expect(home.widgets[0].configuration.frontComponentUniversalIdentifier).toBe(REVIEW_AND_SEND_COMPONENT_ID);
-    expect(home.widgets[3].configuration.viewUniversalIdentifier).toBe(VIEW_IDS['draft-record-fields']);
+    expect(home.widgets[4].configuration.viewUniversalIdentifier).toBe(VIEW_IDS['draft-record-fields']);
     expect((reviewAndSend.config as any).universalIdentifier).toBe(REVIEW_AND_SEND_COMPONENT_ID);
   });
 
