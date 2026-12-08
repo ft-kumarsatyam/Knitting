@@ -2,7 +2,7 @@
 // sending happen in the sender exactly as for a draft written by hand.
 import { readAll, readOne } from 'src/ai/crm';
 import { checkDraft } from 'src/ai/draft-checks';
-import { describeEvidence, line, loadEvidence } from 'src/ai/evidence';
+import { describeEvidence, line, loadEvidence, readsAsInstructions, suspectDetails } from 'src/ai/evidence';
 import { type Fact, loadCandidateFacts } from 'src/ai/facts';
 import {
   buildUserMessage,
@@ -22,7 +22,26 @@ const MAX_TOKENS = 16_000;
 // Once the sender is sending or has finished with a message, its text is history.
 export const EDITABLE_STATUSES = ['DRAFT', 'PENDING_APPROVAL', 'APPROVED'];
 
-const isEditable = (status: string | null | undefined) => EDITABLE_STATUSES.includes(status ?? 'DRAFT');
+// A Gmail id or a sent time means it may have gone out, whatever the status copy says.
+const SENT_MARKS = { sentAt: true, gmailMessageId: true, gmailThreadId: true };
+
+const isEditable = (message: any) =>
+  EDITABLE_STATUSES.includes(message.senderStatus ?? 'DRAFT') &&
+  !Object.keys(SENT_MARKS).some((mark) => message[mark]);
+
+// Shown first among the warnings of every draft Claude writes.
+export const AI_NOTE =
+  'This text was written by AI. Check every claim yourself: the automatic checks miss things, and they are not run again after an edit.';
+
+const NEEDS_TEXT = 'A draft needs a subject and a body. Nothing was saved.';
+
+// Facts the owner removed from this draft, by id. A draft saved before ids were recorded
+// has only the wording to go by.
+const removedFactIds = (factsUsed: string | null | undefined, facts: Fact[]): string[] => {
+  const { removed, removedIds } = parseFacts(factsUsed);
+
+  return removedIds ?? facts.filter((fact) => removed.includes(fact.text)).map((fact) => fact.id);
+};
 
 export const NOT_EDITABLE =
   'This draft can no longer be changed here: the sender is sending it or has finished with it. Make a new draft instead.';
@@ -36,6 +55,7 @@ const DRAFT_FIELDS = {
   evidence: true,
   contactMethodId: true,
   pipelineEntryId: true,
+  ...SENT_MARKS,
 };
 
 export type DraftInput = {
@@ -80,13 +100,13 @@ const loadTarget = async (client: CrmClient, input: DraftInput) => {
   });
   const methods = await readAll(client, 'contactMethods', { name: true }, { personId: { eq: method.personId } });
   const messages = (
-    await readAll(client, 'outreachMessages', { subject: true, senderStatus: true, sentAt: true, contactMethodId: true }, {
+    await readAll(client, 'outreachMessages', { subject: true, senderStatus: true, contactMethodId: true, ...SENT_MARKS }, {
       contactMethodId: { in: methods.map((entry) => entry.id) },
     })
   ).filter((message) => message.id !== draft?.id);
 
   const blocker =
-    (draft && !isEditable(draft.senderStatus) && NOT_EDITABLE) ||
+    (draft && !isEditable(draft) && NOT_EDITABLE) ||
     (method.methodType === 'PROFILE_LINK' && 'That contact method is a profile link, not an email address.') ||
     (person.contactStatus === 'DO_NOT_CONTACT' && 'This person is marked "Do not contact".') ||
     (entries.some((entry) => entry.stage === 'SUPPRESSED' || entry.outcome === 'OPT_OUT') &&
@@ -101,7 +121,7 @@ const loadTarget = async (client: CrmClient, input: DraftInput) => {
 
   const existing = draft
     ? undefined
-    : messages.find((message) => message.contactMethodId === method.id && isEditable(message.senderStatus));
+    : messages.find((message) => message.contactMethodId === method.id && isEditable(message));
   const open = entries.filter((entry) => entry.stage !== 'CLOSED' && entry.stage !== 'SUPPRESSED');
 
   return {
@@ -141,7 +161,8 @@ export const prepareDraft = async (client: CrmClient, input: DraftInput) => {
   const target = await loadTarget(client, input);
   const supplied = await loadSupplied(client, target, input.jobOpeningId);
   const { facts } = await loadCandidateFacts(client);
-  const removed = new Set(parseFacts(target.draft?.factsUsed).removed);
+  const removed = removedFactIds(target.draft?.factsUsed, facts);
+  const offered = facts.filter((fact) => !removed.includes(fact.id));
   const jobs = target.companyId
     ? await readAll(client, 'jobOpenings', { name: true, listingState: true }, { companyId: { eq: target.companyId } })
     : [];
@@ -154,14 +175,20 @@ export const prepareDraft = async (client: CrmClient, input: DraftInput) => {
     },
     company: supplied.company?.name,
     jobs: jobs.filter((job) => job.listingState !== 'CLOSED').map((job) => ({ id: job.id as string, name: job.name as string })),
-    facts,
-    removedFactIds: facts.filter((fact) => removed.has(fact.text)).map((fact) => fact.id),
+    // A fact removed from this draft is not offered for it again.
+    facts: offered,
+    removedFactIds: removed,
     evidence: supplied.evidence.map(describeEvidence),
     earlier: target.messages
-      .filter((message) => !isEditable(message.senderStatus))
+      .filter((message) => !isEditable(message))
       .map((message) => cleanLine(`${message.subject} (${String(message.senderStatus).toLowerCase()})`)),
     blocker:
-      target.blocker ?? (facts.length === 0 ? 'Mark at least one fact "Approved for outreach" in My profile first.' : undefined),
+      target.blocker ??
+      (facts.length === 0
+        ? 'Mark at least one fact "Approved for outreach" in My profile first.'
+        : offered.length === 0
+          ? 'Every approved fact was removed from this draft.'
+          : undefined),
     existingDraftId: target.existingDraftId,
   };
 };
@@ -187,28 +214,37 @@ export const createDraft = async (
     throw new Error('There is already an unsent draft to this address. Open it and redraft there.');
   }
 
-  const excluded = new Set(strings(input.excludedFactIds));
   const candidate = await loadCandidateFacts(client);
+  // What was removed before stays removed, whatever this request says.
+  const excluded = new Set([
+    ...removedFactIds(target.draft?.factsUsed, candidate.facts),
+    ...strings(input.excludedFactIds).filter((id) => candidate.facts.some((fact) => fact.id === id)),
+  ]);
   // A removed fact is left out of the prompt, not merely out of the list shown.
   const facts: Fact[] = candidate.facts.filter((fact) => !excluded.has(fact.id));
 
   if (facts.length === 0) throw new Error('Keep at least one approved fact to draft from.');
 
   const supplied = await loadSupplied(client, target, input.jobOpeningId);
-  const user = buildUserMessage(facts, supplied.evidence, {
-    purpose: supplied.job ? 'ask about the job in the evidence' : 'speculative: no particular job',
-    job: supplied.job?.name,
-    company: supplied.company?.name,
-    recipient_first_name: supplied.person?.firstName,
-    earlier_emails: target.messages
-      .filter((message) => !isEditable(message.senderStatus))
-      .slice(0, 10)
-      .map((message) => ({
-        subject: line(message.subject),
-        status: message.senderStatus,
-        sent_at: message.sentAt ?? undefined,
-      })),
-  });
+  const earlier = target.messages
+    .filter((message) => !isEditable(message))
+    .slice(0, 10)
+    .map((message) => ({
+      subject: line(message.subject),
+      status: message.senderStatus,
+      sent_at: message.sentAt ?? undefined,
+    }));
+  const user = buildUserMessage(
+    facts,
+    supplied.evidence,
+    {
+      job: supplied.job?.name,
+      company: supplied.company?.name,
+      recipient_first_name: supplied.person?.firstName,
+      earlier_emails: earlier,
+    },
+    supplied.job ? 'ask about the job in the evidence' : 'speculative: no particular job',
+  );
   const { result, model, costUsd } = await runTask(
     context,
     {
@@ -233,7 +269,7 @@ export const createDraft = async (
     },
   );
   const kept = new Set(facts.map((fact) => fact.id));
-  const { blockers, warnings } = checkDraft({
+  const checks = checkDraft({
     subject: result.subject,
     body: result.body,
     facts,
@@ -242,7 +278,20 @@ export const createDraft = async (
     companyDomain: supplied.company?.domain,
   });
 
-  if (blockers.length > 0) throw new Error(`The draft was not saved: ${blockers.join('; ')}.`);
+  if (checks.blockers.length > 0) throw new Error(`The draft was not saved: ${checks.blockers.join('; ')}.`);
+
+  const suspicious = new Set([
+    ...suspectDetails(supplied, earlier.map((message) => message.subject)),
+    ...supplied.evidence.filter(readsAsInstructions).map((item) => item.label),
+  ]);
+  const warnings = [
+    ...(suspicious.size > 0
+      ? [
+          `Some of what Claude was given reads like instructions to an AI. It was treated as data; check the draft did not follow it: ${[...suspicious].join('; ')}.`,
+        ]
+      : []),
+    ...checks.warnings,
+  ];
 
   const used = new Set(facts.filter((_fact, at) => result.facts.has(factRef(at))).map((fact) => fact.id));
   const usedEvidence = supplied.evidence.filter((_item, at) => result.evidence.has(evidenceRef(at)));
@@ -254,9 +303,10 @@ export const createDraft = async (
       used: facts.filter((fact) => used.has(fact.id)).map((fact) => fact.text),
       offered: facts.filter((fact) => !used.has(fact.id)).map((fact) => fact.text),
       removed: candidate.facts.filter((fact) => excluded.has(fact.id)).map((fact) => fact.text),
+      removedIds: [...excluded],
     }),
     evidence: [
-      section('Check before approving:', warnings),
+      section('Check before approving:', [AI_NOTE, ...warnings]),
       section('Evidence the draft relies on:', usedEvidence.map(describeEvidence)),
       section('Also given to Claude:', supplied.evidence.filter((item) => !usedEvidence.includes(item)).map(describeEvidence)),
     ]
@@ -281,7 +331,8 @@ export const createDraft = async (
   const current = await readDraft(client, target.draft.id);
 
   if (
-    !isEditable(current.senderStatus) ||
+    !isEditable(current) ||
+    current.factsUsed !== target.draft.factsUsed ||
     current.subject !== target.draft.subject ||
     current.body !== target.draft.body ||
     current.contactMethodId !== target.draft.contactMethodId
@@ -304,14 +355,18 @@ export const saveDraft = async (
   client: CrmClient,
   { draftId, subject, body, base }: DraftText & { draftId: string; base: DraftText },
 ) => {
+  if (typeof subject !== 'string' || typeof body !== 'string' || !cleanLine(subject) || !cleanBlock(body)) {
+    throw new Error(NEEDS_TEXT);
+  }
+
   const current = await readDraft(client, draftId);
 
-  if (!isEditable(current.senderStatus)) throw new Error(NOT_EDITABLE);
+  if (!isEditable(current)) throw new Error(NOT_EDITABLE);
   if ((current.subject ?? '') !== base?.subject || (current.body ?? '') !== base?.body) {
     throw new Error('This draft changed elsewhere since you opened it. Copy your text, then reload.');
   }
 
-  const next = { subject: String(subject).replace(/[\r\n]+/g, ' '), body: String(body).replace(/\r\n?/g, '\n') };
+  const next = { subject: subject.replace(/[\r\n]+/g, ' '), body: body.replace(/\r\n?/g, '\n') };
   const unchanged = next.subject === (current.subject ?? '') && next.body === (current.body ?? '');
   const draftVersion = (current.draftVersion ?? 1) + (unchanged ? 0 : 1);
 

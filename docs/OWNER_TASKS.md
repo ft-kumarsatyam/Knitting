@@ -25,6 +25,8 @@ Agents add exact file names and setting names here as they build.
   3. Same page: "AI spend alert (USD per month)" starts at 70 and "AI spend stop (USD per month)" at 90. A stop of 0 turns AI off.
   - Knitting's spend figure is its own estimate from list prices, per calendar month in India. Compare it with the Console after the first few tasks; the Console is the real bill.
   - Research and drafts send Claude your approved facts and what the CRM holds about that company and person, including their name and job title, never their email address. If a safety check declines a request, Anthropic may answer it with another Claude model.
+  - From app 0.7.1, every draft Claude writes says it is AI-written and lists what to check. The checks only know common phrasings and miss things (for example a skill level, an acquaintance or an unusual wording), so read every sentence against your facts and the sources.
+  - From app 0.7.1, a fact you remove while drafting stays out of every redraft of that draft. To use it there again, delete the draft and make a new one.
   - No real key has been used yet. Treat the first research and the first draft as a test: open the company, then the Knitting tab, and read the result against its sources before using it.
 - [ ] Create a Google OAuth client and connect Gmail (send permission only). Until you do, the sender uses a fake Gmail and says "Test mode" on every page.
   1. Google Cloud Console: a project, OAuth consent screen (Internal if your Workspace allows it), scopes `openid`, `email` and `https://www.googleapis.com/auth/gmail.send` only. Credentials > OAuth client ID > Web application, authorised redirect URI exactly `http://127.0.0.1:3100/oauth/google/callback`.
@@ -41,6 +43,7 @@ Agents add exact file names and setting names here as they build.
 Never paste a key or token into the chat.
 
 ## Running it
+- Known limit: Knitting has one app role shared by discovery, address checks and AI, so the CRM itself would not stop AI code changing contacts or a draft's sender status; only a check inside Knitting does, and approving and sending still need the sender.
 - Discovery is built for one user: anyone signed in to the workspace can add, import and run sources with the app's permissions, whatever their own role. Do not invite another person before this is changed.
 - A source that blocked Knitting or asked for a login is not asked again for 24 hours; one that could not be reached, for 1 hour. To try sooner, clear "Try again after" on the discovery source.
 - Before you shut down or restart the Mac, or run `colima stop`, run `./local/knitting.sh stop`. A plain `docker stop`, a reboot or `colima stop` can still kill the CRM database if a CRM tab is open; it has recovered each time, but `stop` avoids the risk. Your CRM container does not need to be recreated.

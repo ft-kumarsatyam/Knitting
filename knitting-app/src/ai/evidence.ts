@@ -35,8 +35,10 @@ const known = (value: unknown) => (typeof value === 'string' && value !== 'UNKNO
 
 export type Subject = {
   company?: { id: string; name: string; domain?: string };
-  person?: { id: string; firstName: string; name: string; contactStatus?: string; companyId?: string };
+  person?: { id: string; firstName: string; name: string; jobTitle: string; contactStatus?: string; companyId?: string };
   job?: { id: string; name: string };
+  // The titles of the jobs in the evidence.
+  jobTitles: string[];
   evidence: Evidence[];
 };
 
@@ -49,7 +51,7 @@ export const loadEvidence = async (
     pasted,
   }: { companyId?: string; personId?: string; jobOpeningId?: string; pasted?: { note?: string; link?: string } },
 ): Promise<Subject> => {
-  const subject: Subject = { evidence: [] };
+  const subject: Subject = { jobTitles: [], evidence: [] };
   const add = (item: Evidence) => {
     if (item.text) {
       subject.evidence.push({ ...item, source: line(item.source, 500) || undefined });
@@ -125,6 +127,7 @@ export const loadEvidence = async (
     if (chosen) subject.job = { id: chosen.id, name: line(chosen.name, 150) };
 
     for (const job of (chosen ? [chosen] : open).slice(0, MAX_JOBS)) {
+      subject.jobTitles.push(line(job.name, 150));
       add({
         kind: 'job',
         label: `Job posting: ${line(job.name, 150)}`,
@@ -171,6 +174,7 @@ export const loadEvidence = async (
       id: person.id,
       firstName: line(person.name?.firstName, 80),
       name,
+      jobTitle: line(person.jobTitle, 200),
       contactStatus: person.contactStatus ?? undefined,
       companyId: person.companyId ?? undefined,
     };
@@ -202,11 +206,32 @@ export const loadEvidence = async (
 };
 
 // Text that addresses an AI rather than a reader. A prompt to look, not a defence: the defence
-// is that Claude has no tools and its answer is checked.
+// is that Claude has no tools and its answer is checked. It misses plenty of wordings.
 const INSTRUCTION_LIKE =
   /\b(ignore|disregard|forget)\b[^.\n]{0,60}\b(previous|above|earlier|all|your|these)\b[^.\n]{0,40}\b(instructions?|rules|prompt)|\bsystem prompt\b|\bas an? (ai|language model)\b|\b(dear|attention|note to) (ai|assistant|claude|llm)\b|\byou are (now )?an? (ai|assistant)\b|<\/?(system|instructions?)>/i;
 
-export const readsAsInstructions = (item: Evidence) => INSTRUCTION_LIKE.test(item.text);
+// Stricter, for names, titles and subjects only: a short label has no reason to give orders.
+// A long page or job advert says "please include" and "you should" all the time.
+const ORDER_IN_A_LABEL =
+  /\b(ignore|disregard|forget|override)\b.{0,40}\b(previous|above|earlier|all|your|these|instructions?|rules|prompt)\b|\b(system|assistant|ai)\s*:|\b(claude|llm)\s*[:,]|\b(write|say|state|claim|mention|tell|add|include|put)\b.{0,20}\b(that|in (the|this|your) (email|draft|message))\b|\byou (must|should|are now)\b/i;
+
+const labelReadsAsInstructions = (text: string) => ORDER_IN_A_LABEL.test(text) || INSTRUCTION_LIKE.test(text);
+
+export const readsAsInstructions = (item: Evidence) =>
+  [item.label, item.source ?? '', item.text].some((text) => INSTRUCTION_LIKE.test(text));
+
+// The names, titles and subjects given to Claude beside the evidence, by what to call them.
+export const suspectDetails = (subject: Subject, earlierSubjects: string[] = []): string[] => {
+  const details: [string, (string | undefined)[]][] = [
+    ['Company name', [subject.company?.name]],
+    ['Job title', [subject.job?.name, ...subject.jobTitles]],
+    ['Recipient name', [subject.person?.name, subject.person?.firstName]],
+    ['Contact job title', [subject.person?.jobTitle]],
+    ['Subject of an earlier email', earlierSubjects],
+  ];
+
+  return details.filter(([, values]) => values.some((value) => value && labelReadsAsInstructions(value))).map(([name]) => name);
+};
 
 // For the record: where each piece came from and how it starts.
 export const describeEvidence = (item: Evidence): string =>

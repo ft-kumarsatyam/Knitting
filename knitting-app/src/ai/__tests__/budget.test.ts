@@ -49,7 +49,7 @@ describe('cost', () => {
         taskType: 'DRAFT',
         state: 'DONE',
         model: 'claude-opus-5-5',
-        promptVersion: 'draft-v1',
+        promptVersion: 'draft-v2',
         inputTokens: 3000,
         outputTokens: 800,
         cacheReadTokens: 0,
@@ -58,7 +58,7 @@ describe('cost', () => {
         startedAt: NOW.toISOString(),
       }),
     ]);
-    expect(set.tables.outreachMessages[0]).toMatchObject({ model: 'claude-opus-5-5', promptVersion: 'draft-v1' });
+    expect(set.tables.outreachMessages[0]).toMatchObject({ model: 'claude-opus-5-5', promptVersion: 'draft-v2' });
   });
 });
 

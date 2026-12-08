@@ -5,7 +5,7 @@ import { createHash } from 'node:crypto';
 
 import { AI_MODEL } from 'src/ai/cost';
 import { readAll, readOne } from 'src/ai/crm';
-import { describeEvidence, type Evidence, loadEvidence, readsAsInstructions } from 'src/ai/evidence';
+import { describeEvidence, type Evidence, loadEvidence, readsAsInstructions, suspectDetails } from 'src/ai/evidence';
 import { type Fact, loadCandidateFacts } from 'src/ai/facts';
 import {
   buildUserMessage,
@@ -163,7 +163,10 @@ export const runResearch = async (context: AiContext, input: ResearchInput): Pro
     (data) => readAssessment(data, facts, subject.evidence),
   );
   const dimensions = Object.keys(SCORE_WEIGHTS) as Dimension[];
-  const suspicious = [...result.suspicious].map((at) => `- ${subject.evidence[at].label}`);
+  const suspicious = [
+    ...suspectDetails(subject),
+    ...[...result.suspicious].map((at) => subject.evidence[at].label),
+  ].map((label) => `- ${label}`);
   const now = context.now().toISOString();
   const researchId = await createRecord(client, 'companyResearch', {
     name: cleanLine(`${subject.company.name} · ${now.slice(0, 10)}`),

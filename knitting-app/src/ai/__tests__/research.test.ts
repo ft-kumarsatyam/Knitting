@@ -58,7 +58,7 @@ describe('research', () => {
       hiringScore: 12,
       contactScore: 8,
       model: 'claude-opus-5-5',
-      promptVersion: 'research-v1',
+      promptVersion: 'research-v2',
       researchedAt: NOW.toISOString(),
       contactName: 'Asha Rao',
     });
@@ -69,7 +69,7 @@ describe('research', () => {
 
     expect(shown.score).toBe(76);
     expect(shown.breakdown[1]).toEqual({ label: 'Skills match', points: '18 of 25', reason: 'because (Job posting: Backend Engineer)' });
-    expect(shown.footer).toBe('claude-opus-5-5 · prompt research-v1 · 2026-12-08');
+    expect(shown.footer).toBe('claude-opus-5-5 · prompt research-v2 · 2026-12-08');
   });
 
   it('says unknown where there is no evidence, and never assumes a vacancy', async () => {

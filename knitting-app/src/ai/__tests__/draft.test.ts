@@ -78,7 +78,7 @@ describe('preparing a draft', () => {
 
     await createDraft(contextOf(set), { contactMethodId: 'method-1' });
 
-    expect(set.claude.sent().earlier_emails).toEqual([
+    expect(set.claude.sent().record_details.earlier_emails).toEqual([
       { subject: 'For [email address removed]', status: 'SENT', sent_at: '2026-11-02T00:00:00.000Z' },
     ]);
     expect(set.claude.requests[0].user).not.toContain('@northwind.example');
@@ -100,12 +100,12 @@ describe('creating a draft', () => {
       contactMethodId: 'method-1',
       pipelineEntryId: 'entry-1',
       model: 'claude-opus-5-5',
-      promptVersion: 'draft-v1',
+      promptVersion: 'draft-v2',
     });
     expect(parseFacts(draft.factsUsed).used).toEqual(['Skill: TypeScript (proficient)']);
     expect(parseFacts(draft.factsUsed).offered).toHaveLength(2);
     expect(draft.evidence).toContain('Evidence the draft relies on:\n- Job posting: Backend Engineer');
-    expect(set.claude.sent()).toMatchObject({ job: 'Backend Engineer', recipient_first_name: 'Asha' });
+    expect(set.claude.sent().record_details).toMatchObject({ job: 'Backend Engineer', recipient_first_name: 'Asha' });
   });
 
   it('keeps a removed fact out of the prompt, and remembers it for the next redraft', async () => {
@@ -196,7 +196,7 @@ describe('saving an edit', () => {
 });
 
 describe('draft checks', () => {
-  const facts = [{ id: 'f', text: 'Skill: Node.js. Link: https://github.com/example-dev/helper. Years used: 3' }];
+  const facts = [{ id: 'f', text: 'Skill: Node.js, Express, ASP.NET. Link: https://github.com/example-dev/helper. Years used: 3' }];
   const check = (body: string, subject = 'A question') =>
     checkDraft({ subject, body, facts, evidence: [], unapprovedSkills: ['Go'], companyDomain: 'https://northwind.example' });
 
@@ -208,7 +208,9 @@ describe('draft checks', () => {
   });
 
   it('flags a skill by whole word only', () => {
-    expect(check('Good to talk to Django people').warnings).toEqual([]);
+    expect(check('Good to talk to Django people').warnings).toEqual([
+      'It names technologies that are in no approved fact or source: Django.',
+    ]);
     expect(check('I write Go.').warnings).toEqual([expect.stringContaining('Go')]);
   });
 
