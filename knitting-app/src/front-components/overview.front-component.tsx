@@ -8,7 +8,7 @@ import { fetchOverviewExtras } from 'src/components/overview-extras';
 import { OverviewError, type OverviewExtrasState, OverviewLoading, OverviewView } from 'src/components/overview-view';
 import { parseSenderUrl, SENDER_URL_VARIABLE } from 'src/components/sender-url';
 import { OVERVIEW_COMPONENT_ID } from 'src/constants/universal-identifiers';
-import { fetchOverview, type OverviewData } from 'src/utils/fetch-overview';
+import { fetchOverview, type ListFilter, type OverviewData } from 'src/utils/fetch-overview';
 
 const Overview = () => {
   const client = useMemo(() => new CoreApiClient(), []);
@@ -42,7 +42,8 @@ const Overview = () => {
   }
 
   const senderUrl = parseSenderUrl(getApplicationVariable(SENDER_URL_VARIABLE));
-  const openList = (objectNamePlural: string) => navigate(AppPath.RecordIndexPage, { objectNamePlural });
+  const openList = (objectNamePlural: string, listFilter?: ListFilter) =>
+    navigate(AppPath.RecordIndexPage, { objectNamePlural }, listFilter);
 
   return (
     <OverviewView

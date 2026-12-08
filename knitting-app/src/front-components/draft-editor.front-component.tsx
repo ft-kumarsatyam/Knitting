@@ -34,6 +34,7 @@ const DraftEditor = () => {
   const [busy, setBusy] = useState<'save' | 'prepare' | 'draft'>();
   const [marked, setMarked] = useState<Set<string>>(new Set());
   const [picker, setPicker] = useState<Picker>();
+  const [focus, setFocus] = useState<'discard' | 'redraft'>();
   const current = useRef<{ draft?: EditorDraft | null; text: EditorText }>({ text });
 
   current.current = { draft, text };
@@ -135,6 +136,7 @@ const DraftEditor = () => {
     try {
       await api.draft({ draftId: draft.id, jobOpeningId: picker!.jobOpeningId || undefined }, [...picker!.excluded]);
       setPicker(undefined);
+      setFocus('redraft');
       setMarked(new Set());
       await load(true);
     } catch (reason) {
@@ -164,7 +166,10 @@ const DraftEditor = () => {
             setPicker({ ...picker, excluded });
           }}
           onConfirm={() => void redraft()}
-          onCancel={() => setPicker(undefined)}
+          onCancel={() => {
+            setFocus('redraft');
+            setPicker(undefined);
+          }}
         />
         {error && <ErrorMessage message={error} />}
         <Small>{picker.spend}</Small>
@@ -183,11 +188,17 @@ const DraftEditor = () => {
       stale={stale}
       facts={parseFacts(draft.factsUsed)}
       marked={marked}
-      onText={setText}
+      focus={focus}
+      onText={(next) => {
+        // Cleared so that a later discard moves focus again.
+        setFocus(undefined);
+        setText(next);
+      }}
       onPreview={setPreview}
       onSave={() => void save()}
       onDiscard={() => {
         setError(undefined);
+        setFocus('discard');
         void load(true);
         setText({ subject: draft.subject, body: draft.body });
       }}

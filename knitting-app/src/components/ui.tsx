@@ -14,7 +14,9 @@ export const color = {
   frame: 'var(--t-background-tertiary, #f1f1f1)',
   accent: 'var(--t-color-blue, #1961ed)',
   onAccent: 'var(--t-font-color-on-accent, #fff)',
-  danger: 'var(--t-font-color-danger, #d63e3e)',
+  // Not the theme's accent or danger colours: as small text those fall under 4.5:1.
+  link: 'var(--t-color-blue11, #1254c4)',
+  danger: 'var(--t-tag-text-red, #c03a35)',
 };
 
 export const radius = 'var(--t-border-radius-md, 8px)';
@@ -31,6 +33,16 @@ const TONE_FALLBACK: Record<Tone, [text: string, background: string]> = {
 };
 
 export type StatusDisplay = { word: string; glyph: string; tone: Tone };
+
+// Some theme tag colours are under 4.5:1 on their own background. Mixing in the page's text colour
+// darkens them in light mode and lightens them in dark mode.
+const tagText = (tone: Tone) => `color-mix(in srgb, var(--t-tag-text-${tone}, ${TONE_FALLBACK[tone][0]}) 75%, ${color.text})`;
+
+// A ref that moves keyboard focus to its element when it is attached. Used where the control that
+// had focus goes away. The CRM's sandbox forwards focus() to the page; autoFocus it drops.
+export const focusNode = (node: { focus?: () => void } | null) => {
+  node?.focus?.();
+};
 
 export const visuallyHidden: CSSProperties = {
   position: 'absolute',
@@ -61,9 +73,15 @@ export const pageStyle: CSSProperties = {
 
 const ellipsis: CSSProperties = { overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' };
 
-export const PageHeader = ({ title, subtitle }: { title: string; subtitle: string }) => (
+export const PageHeader = ({ title, subtitle, takeFocus }: { title: string; subtitle: string; takeFocus?: boolean }) => (
   <header>
-    <h1 style={{ margin: 0, fontSize: 24, fontWeight: 600, lineHeight: '32px' }}>{title}</h1>
+    <h1
+      ref={takeFocus ? focusNode : undefined}
+      tabIndex={takeFocus ? -1 : undefined}
+      style={{ margin: 0, fontSize: 24, fontWeight: 600, lineHeight: '32px' }}
+    >
+      {title}
+    </h1>
     <p style={{ margin: 0, color: color.tertiary }}>{subtitle}</p>
   </header>
 );
@@ -110,6 +128,7 @@ export const Button = ({
   ariaLabel,
   ariaDescribedBy,
   title,
+  takeFocus = false,
 }: {
   children: ReactNode;
   onClick: () => void;
@@ -119,12 +138,14 @@ export const Button = ({
   ariaLabel?: string;
   ariaDescribedBy?: string;
   title?: string;
+  takeFocus?: boolean;
 }) => {
   const isAccent = variant === 'accent';
 
   return (
     <button
       type="button"
+      ref={takeFocus ? focusNode : undefined}
       onClick={onClick}
       disabled={disabled}
       aria-label={ariaLabel}
@@ -154,7 +175,7 @@ export const Button = ({
 };
 
 export const StatusTag = ({ status }: { status: StatusDisplay }) => {
-  const [text, background] = TONE_FALLBACK[status.tone];
+  const background = TONE_FALLBACK[status.tone][1];
 
   return (
     <span
@@ -167,7 +188,7 @@ export const StatusTag = ({ status }: { status: StatusDisplay }) => {
         padding: '0 8px',
         borderRadius: 999,
         background: `var(--t-tag-background-${status.tone}, ${background})`,
-        color: `var(--t-tag-text-${status.tone}, ${text})`,
+        color: tagText(status.tone),
         fontSize: 12,
         fontWeight: 500,
         whiteSpace: 'nowrap',
@@ -397,6 +418,7 @@ export const TextInput = ({
   error,
   autoFocus,
   inputMode,
+  takeFocus,
 }: {
   id: string;
   value: string;
@@ -407,8 +429,10 @@ export const TextInput = ({
   error?: string;
   autoFocus?: boolean;
   inputMode?: 'numeric';
+  takeFocus?: boolean;
 }) => (
   <input
+    ref={takeFocus ? focusNode : undefined}
     id={id}
     type={type}
     value={value}

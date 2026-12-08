@@ -1,6 +1,6 @@
 // Before anything goes to Claude: the facts it would get, each removable, and the evidence.
 import { type PreparedDraft } from 'src/ai/draft';
-import { Button, Callout, Checkbox, color, SelectField, Small, TextButton } from 'src/components/ui';
+import { Button, Callout, Checkbox, color, focusNode, SelectField, Small, TextButton } from 'src/components/ui';
 
 export type FactPickerProps = {
   prepared: PreparedDraft;
@@ -40,7 +40,8 @@ export const FactPicker = ({
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 8, minWidth: 0, width: '100%' }}>
-      <p style={{ margin: 0 }}>
+      {/* The picker replaces the button that opened it, so focus starts here. */}
+      <p ref={focusNode} tabIndex={-1} style={{ margin: 0 }}>
         To {prepared.recipient.name || 'this contact'} · {prepared.recipient.address}
       </p>
 

@@ -5,6 +5,7 @@ import {
   Button,
   Callout,
   color,
+  focusNode,
   Footer,
   List,
   ListRow,
@@ -30,6 +31,8 @@ export type DraftEditorProps = {
   stale: boolean;
   facts: FactSections;
   marked: ReadonlySet<string>;
+  // Where focus goes after the control that had it went away.
+  focus?: 'discard' | 'redraft';
   onText: (text: EditorText) => void;
   onPreview: (preview: boolean) => void;
   onSave: () => void;
@@ -48,6 +51,7 @@ export const DraftEditorView = ({
   stale,
   facts,
   marked,
+  focus,
   onText,
   onPreview,
   onSave,
@@ -86,6 +90,7 @@ export const DraftEditorView = ({
           <button
             key={String(value)}
             type="button"
+            ref={focus === 'discard' && (preview || !editable) && preview === value ? focusNode : undefined}
             aria-pressed={preview === value}
             onClick={() => onPreview(value)}
             style={{
@@ -114,6 +119,7 @@ export const DraftEditorView = ({
           <TextField
             id="knitting-draft-subject"
             label="Subject"
+            takeFocus={focus === 'discard'}
             placeholder="Backend role at Northwind Labs"
             value={text.subject}
             onChange={(subject) => onText({ ...text, subject })}
@@ -181,7 +187,7 @@ export const DraftEditorView = ({
         )}
         {editable && (
           <div>
-            <Button onClick={onRedraft} disabled={dirty || !draft.contactMethodId}>
+            <Button takeFocus={focus === 'redraft'} onClick={onRedraft} disabled={dirty || !draft.contactMethodId}>
               {marked.size > 0 ? 'Redraft without these facts' : written ? 'Redraft with Claude' : 'Draft with Claude'}
             </Button>
           </div>

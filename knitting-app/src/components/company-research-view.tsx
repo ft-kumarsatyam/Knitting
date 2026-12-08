@@ -37,6 +37,7 @@ export const ResearchResultView = ({
   research,
   override,
   busy,
+  returnFocus,
   onOverrideChange,
   onOverrideSave,
 }: {
@@ -44,6 +45,8 @@ export const ResearchResultView = ({
   // Undefined while the override form is closed.
   override?: OverrideForm;
   busy: boolean;
+  // Set once the override form has been closed, so focus goes back to its button.
+  returnFocus?: boolean;
   onOverrideChange: (form?: OverrideForm) => void;
   onOverrideSave: () => void;
 }) => {
@@ -61,7 +64,10 @@ export const ResearchResultView = ({
         <tbody>
           {research.breakdown.map((row) => (
             <tr key={row.label} style={{ borderBottom: `1px solid ${color.line}`, verticalAlign: 'top' }}>
-              <th scope="row" style={{ textAlign: 'left', fontWeight: 500, padding: '4px 8px 4px 0' }}>
+              <th
+                scope="row"
+                style={{ textAlign: 'left', fontWeight: 500, padding: '4px 8px 4px 0', overflowWrap: 'normal', wordBreak: 'normal' }}
+              >
                 {row.label}
               </th>
               <td style={{ whiteSpace: 'nowrap', padding: '4px 8px' }}>{row.points}</td>
@@ -88,6 +94,7 @@ export const ResearchResultView = ({
           <TextField
             id="knitting-override-score"
             label="New score"
+            takeFocus
             inputMode="numeric"
             value={override.score}
             onChange={(score) => onOverrideChange({ ...override, score })}
@@ -107,7 +114,9 @@ export const ResearchResultView = ({
         </div>
       ) : (
         <div>
-          <Button onClick={() => onOverrideChange({ score: '', reason: '' })}>Override score</Button>
+          <Button takeFocus={returnFocus} onClick={() => onOverrideChange({ score: '', reason: '' })}>
+            Override score
+          </Button>
         </div>
       )}
     </div>

@@ -24,6 +24,7 @@ import {
   type FailureReason,
   FEED_KINDS,
   type FeedKind,
+  MAX_SOURCES_PER_RUN,
   type PreviewResult,
   type PreviewRow,
   type RunCriteria,
@@ -34,7 +35,7 @@ import {
 } from 'src/discovery/types';
 import { boardFromLink, isBoardName } from 'src/discovery/urls';
 
-export const MAX_SOURCES_PER_RUN = 20;
+export { MAX_SOURCES_PER_RUN };
 const DEFAULT_LIMIT = 50;
 const MAX_LIMIT = 500;
 // A source that just answered is not asked again straight away.
@@ -127,16 +128,15 @@ const companyFor = async (
 };
 
 const fetchSource = async (
-  { fetcher, now, client }: RunDependencies,
+  { fetcher, now }: RunDependencies,
   request: SourceRequest,
   handle: string,
-  saved: any,
+  company?: { companyId?: string; companyName: string },
 ): Promise<Fetched & { companyId?: string; companyName?: string }> => {
   if (isBoardKind(request.kind)) {
-    const company = await companyFor(client, request, saved);
-    const candidates = await BOARDS[request.kind](fetcher, { handle, ...company, now: now() });
+    const candidates = await BOARDS[request.kind](fetcher, { handle, ...company!, now: now() });
 
-    return { ...company, candidates, message: `${candidates.length} open jobs.` };
+    return { ...company, candidates, message: `${candidates.length} open ${candidates.length === 1 ? 'job' : 'jobs'}.` };
   }
 
   if (isFeedKind(request.kind)) {
@@ -148,9 +148,7 @@ const fetchSource = async (
   }
 
   if (request.kind === 'CAREERS_PAGE') {
-    const company = await companyFor(client, request, saved);
-
-    return { ...company, ...(await fetchCareersPage(fetcher, handle, { ...company, now: now() })) };
+    return { ...company, ...(await fetchCareersPage(fetcher, handle, { ...company!, now: now() })) };
   }
 
   throw new SourceError('not set up', 'Knitting does not know this source.');
@@ -329,6 +327,8 @@ const collect = async (
     let handle = cleanLine(request.handle, 300);
     let saved: any;
     let fetched: Awaited<ReturnType<typeof fetchSource>> | undefined;
+    // Kept outside the fetch, so a source that fails is still named after its company.
+    let company: Awaited<ReturnType<typeof companyFor>> | undefined;
     let failure: SourceError | undefined;
     let skipped = false;
     let ownFault = false;
@@ -354,7 +354,9 @@ const collect = async (
         throw new SourceError('out of time', 'Not run: this run had used its time. Run it again on its own.');
       }
 
-      fetched = await fetchSource(dependencies, request, handle, saved);
+      if (isBoardKind(request.kind) || request.kind === 'CAREERS_PAGE') company = await companyFor(client, request, saved);
+
+      fetched = await fetchSource(dependencies, request, handle, company);
     } catch (error) {
       // One source failing, for any reason, must not stop the others.
       ownFault = !(error instanceof SourceError);
@@ -377,10 +379,13 @@ const collect = async (
     }
 
     candidates.push(...(fetched?.candidates ?? []));
+
+    const companyName = company?.companyName ?? (cleanLine(request.companyName) || undefined);
+
     outcomes.push({
       kind: request.kind,
       handle,
-      label: fetched?.companyName ? `${sourceName(request.kind)} · ${fetched.companyName}` : sourceName(request.kind),
+      label: companyName && !isFeedKind(request.kind) ? `${sourceName(request.kind)} · ${companyName}` : sourceName(request.kind),
       status: failure ? 'FAILED' : 'DONE',
       reason: failure?.reason,
       message: failure?.message ?? fetched!.message,
@@ -403,7 +408,11 @@ const collect = async (
 
     try {
       if (saved) {
-        await updateRecord(client, 'discoverySource', saved.id, record);
+        const label = outcomes.at(-1)!.label;
+        // A source saved without its company gets the name once the company is known.
+        const rename = saved.name === sourceName(request.kind) && label !== saved.name ? { name: label } : {};
+
+        await updateRecord(client, 'discoverySource', saved.id, { ...record, ...rename });
       } else {
         await createRecord(client, 'discoverySource', {
           name: outcomes.at(-1)!.label,
@@ -422,7 +431,8 @@ const collect = async (
   const state = failed === 0 ? 'DONE' : failed === outcomes.length ? 'FAILED' : 'PARTLY_DONE';
   const matching = candidates.filter((candidate) => matchesCriteria(candidate, criteria, now()));
   const limit = Math.min(Math.max(Math.trunc(criteria.limit ?? DEFAULT_LIMIT) || DEFAULT_LIMIT, 1), MAX_LIMIT);
-  const preview = limitRows(await previewCandidates(client, matching), limit);
+  const compared = await previewCandidates(client, matching);
+  const preview = limitRows(compared, limit);
 
   if (matching.length < candidates.length) {
     preview.notices.push(`${candidates.length - matching.length} did not match your filters.`);
@@ -432,8 +442,9 @@ const collect = async (
     state,
     finishedAt: now().toISOString(),
     foundCount: candidates.length,
-    newCount: preview.rows.filter((row) => row.adds.length > 0).length,
-    duplicateCount: preview.summary.existing + preview.summary.possible,
+    // New and duplicates are different rows, counted by each row's main record, before the limit.
+    newCount: compared.summary.new,
+    duplicateCount: compared.summary.existing + compared.summary.possible,
     errorCount: failed,
     message: outcomes.map((outcome) => `${outcome.label}: ${outcome.message}`).join('\n').slice(0, 2000),
   });

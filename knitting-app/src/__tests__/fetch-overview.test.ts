@@ -22,7 +22,14 @@ describe('fetchOverview', () => {
     const client = clientReturning((plural) => (plural === 'candidateSkills' ? 5 : 0));
     const data = await fetchOverview(client as any);
 
-    expect(data.attention).toEqual([{ label: 'Skills to confirm', objectNamePlural: 'candidateSkills', count: 5 }]);
+    expect(data.attention).toEqual([
+      {
+        label: 'Skills to confirm',
+        objectNamePlural: 'candidateSkills',
+        count: 5,
+        listFilter: { filter: { level: { IS: ['NEEDS_CONFIRMATION'] } } },
+      },
+    ]);
     expect(data.stages).toEqual([]);
     expect(data.records).toHaveLength(3);
     expect(client.query).toHaveBeenCalledTimes(7);

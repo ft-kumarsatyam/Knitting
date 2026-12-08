@@ -1,6 +1,7 @@
 // The monthly AI budget. A task is written down at the most it could cost before Claude is
 // called, and the total is read back after writing, so two tasks started together see each
-// other and cannot both slip under the limit.
+// other and cannot both slip under the limit. When only such holds are in the way, one task
+// waits for the others to let go and the rest give up, so the one that fits still runs.
 import { estimateCostUsd, type TokenUsage } from 'src/ai/cost';
 import { readAll } from 'src/ai/crm';
 import { type AiSettings } from 'src/ai/settings';
@@ -19,8 +20,8 @@ export const monthStart = (now: Date): Date => {
 
 const money = (value: number) => Math.round(value * 1_000_000) / 1_000_000;
 
-export const monthSpendUsd = async (client: CrmClient, now: Date): Promise<number> => {
-  const records = await readAll(client, 'aiUsages', { estimatedCostUsd: true }, {
+const monthUsage = (client: CrmClient, now: Date) =>
+  readAll(client, 'aiUsages', { estimatedCostUsd: true, state: true }, {
     and: [
       { startedAt: { gte: monthStart(now).toISOString() } },
       // Deleted records still count: deleting one must not free up budget.
@@ -28,8 +29,13 @@ export const monthSpendUsd = async (client: CrmClient, now: Date): Promise<numbe
     ],
   });
 
-  return money(records.reduce((total, record) => total + (Number(record.estimatedCostUsd) || 0), 0));
-};
+const costOf = (records: { estimatedCostUsd?: unknown }[]) =>
+  money(records.reduce((total, record) => total + (Number(record.estimatedCostUsd) || 0), 0));
+
+export const monthSpendUsd = async (client: CrmClient, now: Date): Promise<number> => costOf(await monthUsage(client, now));
+
+const HOLD_CHECKS = 5;
+const HOLD_WAIT_MS = 300;
 
 export const budgetStatus = async (client: CrmClient, settings: AiSettings, now: Date) => {
   const spentUsd = await monthSpendUsd(client, now);
@@ -68,13 +74,30 @@ export const reserveBudget = async (
     estimatedCostUsd: estimate,
     startedAt: now.toISOString(),
   });
-  const total = await monthSpendUsd(client, now);
 
-  if (total > settings.hardStopUsd) {
+  // A task goes ahead only on a reading, taken after its own hold was written, that is under the stop.
+  for (let check = 1; ; check += 1) {
+    const records = await monthUsage(client, now);
+
+    if (costOf(records) <= settings.hardStopUsd) break;
+
+    const others = records.filter((record) => record.id !== id);
+    const holds = others.filter((record) => record.state === 'RUNNING');
+    const spent = costOf(others.filter((record) => record.state !== 'RUNNING'));
+    const held = costOf(holds);
+    // Among holds that block each other, the lowest id waits and the others give way.
+    const mayWait =
+      check < HOLD_CHECKS && money(spent + estimate) <= settings.hardStopUsd && !holds.some((record) => record.id < id);
+
+    if (mayWait) {
+      await new Promise((resolve) => setTimeout(resolve, HOLD_WAIT_MS));
+      continue;
+    }
+
     await updateRecord(client, 'aiUsage', id, { state: 'REFUSED', estimatedCostUsd: 0 });
 
     throw new Error(
-      `The AI budget stop is reached: $${money(total - estimate).toFixed(2)} spent this month (estimate), and this task could cost up to $${estimate.toFixed(2)}. The stop is $${settings.hardStopUsd}. Nothing was sent to Claude.`,
+      `The AI budget stop is reached: $${spent.toFixed(2)} spent this month (estimate)${held > 0 ? ` and $${held.toFixed(2)} is held for tasks still running,` : ','} and this task could cost up to $${estimate.toFixed(2)}. The stop is $${settings.hardStopUsd}. Nothing was sent to Claude.`,
     );
   }
 

@@ -101,7 +101,7 @@ describe('importing a LinkedIn connections export', () => {
     await recordImportRun(client, { runId, name: '', now: NOW, result: await importCandidates(client, [third]), rows: 1 });
 
     expect(tables.discoveryRuns).toHaveLength(1);
-    expect(tables.discoveryRuns[0]).toMatchObject({ foundCount: 3, newCount: 5, errorCount: 0, state: 'DONE' });
+    expect(tables.discoveryRuns[0]).toMatchObject({ foundCount: 3, newCount: 3, duplicateCount: 0, errorCount: 0, state: 'DONE' });
   });
 
   it('keeps a plain file row traceable to the file and row when it has no link', async () => {

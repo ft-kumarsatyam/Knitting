@@ -89,6 +89,13 @@ export const importCandidates = async (
 
   result.signalsAdded = preview.rows.filter((row) => row.adds.includes('signal') && !failed.has(row.key)).length;
 
+  const saved = preview.rows.filter((row) => !failed.has(row.key));
+
+  result.matched = {
+    new: saved.filter((row) => row.match === 'NEW').length,
+    duplicates: saved.filter((row) => row.match === 'EXISTS' || row.match === 'POSSIBLE_DUPLICATE').length,
+  };
+
   return result;
 };
 
@@ -97,7 +104,6 @@ export const recordImportRun = async (
   client: CrmClient,
   { runId, name, now, result, rows }: { runId?: string; name: string; now: Date; result: ImportResult; rows: number },
 ): Promise<string> => {
-  const added = Object.values(result.created).reduce((total, value) => total + value, 0);
   let previous = { foundCount: 0, newCount: 0, duplicateCount: 0, errorCount: 0 };
 
   if (runId) {
@@ -122,8 +128,8 @@ export const recordImportRun = async (
   const errorCount = previous.errorCount + result.failed.length;
   const data = {
     foundCount: previous.foundCount + rows,
-    newCount: previous.newCount + added,
-    duplicateCount: previous.duplicateCount + result.skipped.length,
+    newCount: previous.newCount + (result.matched?.new ?? 0),
+    duplicateCount: previous.duplicateCount + (result.matched?.duplicates ?? 0),
     errorCount,
     state: errorCount === 0 ? 'DONE' : 'PARTLY_DONE',
     finishedAt: now.toISOString(),

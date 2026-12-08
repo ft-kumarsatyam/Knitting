@@ -35,10 +35,12 @@ import {
   runMessageLines,
   type RunRecord,
   type RunsPage,
+  runnableSources,
   runStatus,
   sampleValue,
   SETUP_KINDS,
   type SourceAction,
+  sourceKey,
   summaryLine,
 } from 'src/components/discover-model';
 import {
@@ -76,6 +78,7 @@ import {
   type BoardKind,
   type CsvField,
   type CsvMapping,
+  MAX_SOURCES_PER_RUN,
   type PreviewResult,
   type PreviewRow,
   type RecordRef,
@@ -93,24 +96,27 @@ const StepFrame = ({
   title,
   subtitle,
   onBack,
+  onHome = onBack,
   children,
   onModEnterAction,
 }: {
   title: string;
   subtitle?: string;
   onBack: () => void;
+  // The breadcrumb goes to Discover, which is further than "Back" on a later step.
+  onHome?: () => void;
   children: ReactNode;
   onModEnterAction?: () => void;
 }) => (
   <div style={pageStyle} onKeyDown={onModEnterAction ? onModEnter(onModEnterAction) : undefined}>
     <nav aria-label="Breadcrumb" style={{ fontSize: 12, color: color.tertiary }}>
-      <TextButton onClick={onBack} ariaLabel="Back to Discover">
+      <TextButton onClick={onHome} ariaLabel="Back to Discover">
         Discover
       </TextButton>
       <span aria-hidden="true">{' / '}</span>
       <span>{title}</span>
     </nav>
-    <PageHeader title={title} subtitle={subtitle ?? ''} />
+    <PageHeader title={title} subtitle={subtitle ?? ''} takeFocus />
     {children}
   </div>
 );
@@ -131,6 +137,12 @@ export type DiscoverHomeProps = {
   loadingMoreRuns?: boolean;
   moreRunsError?: string;
   notice?: string;
+  // Set when coming back from a step, whose focused control is gone.
+  takeFocus?: boolean;
+  // Sources ticked to run together.
+  chosen?: ReadonlySet<string>;
+  onChoose?: (key: string, checked: boolean) => void;
+  onRunChosen?: () => void;
   onAddByHand: () => void;
   onImportCsv: () => void;
   onAddSource: () => void;
@@ -146,11 +158,27 @@ const SourceRows = ({ props, sources }: { props: DiscoverHomeProps; sources: Sou
   <List label="Sources">
     {sources.map((source) => {
       const model = describeSource(source, props.now);
+      const choosable = props.onChoose && runnableSources([source]).length > 0;
 
       return (
         <ListRow
           key={model.key}
-          title={model.title}
+          title={
+            choosable ? (
+              <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
+                <Checkbox
+                  id={`source-${model.key}`}
+                  label={`Include ${model.title} in a run`}
+                  checked={props.chosen?.has(model.key) ?? false}
+                  onChange={(checked) => props.onChoose!(model.key, checked)}
+                  hideLabel
+                />
+                <span>{model.title}</span>
+              </span>
+            ) : (
+              model.title
+            )
+          }
           status={<StatusTag status={model.status} />}
           action={
             <Button
@@ -205,10 +233,12 @@ const RunRow = ({ run, onOpen }: { run: RunRecord; onOpen: () => void }) => {
 
 export const DiscoverHome = (props: DiscoverHomeProps) => {
   const { sources, runs } = props;
+  const chosen =
+    sources.kind === 'ready' ? runnableSources(sources.data).filter((source) => props.chosen?.has(sourceKey(source))).length : 0;
 
   return (
     <div style={pageStyle}>
-      <PageHeader title={DISCOVER_TEXT.title} subtitle={DISCOVER_TEXT.subtitle} />
+      <PageHeader title={DISCOVER_TEXT.title} subtitle={DISCOVER_TEXT.subtitle} takeFocus={props.takeFocus} />
 
       {props.notice && <Callout role="status" title={props.notice} />}
 
@@ -227,7 +257,19 @@ export const DiscoverHome = (props: DiscoverHomeProps) => {
       <Section
         title="Sources"
         description="Public feeds and job boards Knitting can read. LinkedIn, Crunchbase and the Y Combinator directory are never fetched."
-        actions={sources.kind === 'ready' ? <Button onClick={() => props.onOpenAll('discoverySources')}>Open all sources</Button> : undefined}
+        actions={
+          sources.kind === 'ready' ? (
+            <>
+              {props.onRunChosen && (
+                <Button onClick={props.onRunChosen} disabled={chosen === 0 || chosen > MAX_SOURCES_PER_RUN}>
+                  {chosen === 0 ? 'Run selected sources' : `Run ${chosen} selected ${chosen === 1 ? 'source' : 'sources'}`}
+                </Button>
+              )}
+              <Button onClick={() => props.onOpenAll('discoverySources')}>Open all sources</Button>
+              {chosen > MAX_SOURCES_PER_RUN && <Small>{`Run at most ${MAX_SOURCES_PER_RUN} sources at a time.`}</Small>}
+            </>
+          ) : undefined
+        }
       >
         {sources.kind === 'loading' && <SkeletonRows rows={4} label="Loading sources" />}
         {sources.kind === 'error' && <ErrorMessage message={`Could not load discovery: ${sources.message}`} onRetry={props.onRetrySources} />}
@@ -272,6 +314,8 @@ export type RunFormViewProps = {
   form: RunForm;
   sourceName: string;
   setup: boolean;
+  // Set for one run over several saved sources: their boards and companies are already known.
+  several?: SourceStatus[];
   savedCompany?: string;
   errors: RunFormErrors;
   busy: boolean;
@@ -281,16 +325,26 @@ export type RunFormViewProps = {
   onBack: () => void;
 };
 
-export const RunFormView = ({ form, sourceName, setup, savedCompany, errors, busy, error, onChange, onPreview, onBack }: RunFormViewProps) => {
+export const RunFormView = ({ form, sourceName, setup, several, savedCompany, errors, busy, error, onChange, onPreview, onBack }: RunFormViewProps) => {
   const set = <TKey extends keyof RunForm>(key: TKey, value: RunForm[TKey]) => onChange({ ...form, [key]: value });
-  const jobs = needsHandle(form.kind);
+  const jobs = several ? several.some((source) => needsHandle(source.kind)) : needsHandle(form.kind);
   const title = setup ? 'Add a source' : `New run · ${sourceName}`;
 
   return (
     <StepFrame title={title} subtitle={DISCOVER_TEXT.runNote} onBack={onBack} onModEnterAction={busy ? undefined : onPreview}>
       {error && <ErrorMessage message={`Could not run ${sourceName}: ${error} Your choices are kept.`} />}
 
-      {jobs && (
+      {several && (
+        <Section title="Sources">
+          <List label="Sources to run">
+            {several.map((source) => (
+              <ListRow key={sourceKey(source)} title={source.name} />
+            ))}
+          </List>
+        </Section>
+      )}
+
+      {jobs && !several && (
         <Section title="Source">
           <FormGrid>
             {setup && (
@@ -597,10 +651,11 @@ export type CsvMappingViewProps = {
   onChange: (header: string, field: CsvField) => void;
   onPreview: () => void;
   onBack: () => void;
+  onHome?: () => void;
 };
 
-export const CsvMappingView = ({ fileName, table, mapping, problems, showProblems, busy, error, onChange, onPreview, onBack }: CsvMappingViewProps) => (
-  <StepFrame title="Import a CSV file" subtitle={DISCOVER_TEXT.previewNote} onBack={onBack} onModEnterAction={busy ? undefined : onPreview}>
+export const CsvMappingView = ({ fileName, table, mapping, problems, showProblems, busy, error, onChange, onPreview, onBack, onHome }: CsvMappingViewProps) => (
+  <StepFrame title="Import a CSV file" subtitle={DISCOVER_TEXT.previewNote} onBack={onBack} onHome={onHome} onModEnterAction={busy ? undefined : onPreview}>
     {error && <ErrorMessage message={`Could not preview the file: ${error} Your column choices are kept.`} />}
     <Section title="Step 2 of 3 · Match the columns" description={csvSummary(table, fileName)}>
       {table.linkedInExport && (
@@ -677,6 +732,7 @@ export type PreviewViewProps = {
   onShowMore: () => void;
   onImport: () => void;
   onBack: () => void;
+  onHome?: () => void;
   onOpenRecord: (record: RecordRef) => void;
   onAddBoard?: (kind: BoardKind, handle: string) => void;
 };
@@ -743,7 +799,7 @@ export const PreviewView = (props: PreviewViewProps) => {
   const selectableCount = preview.rows.filter(isSelectable).length;
 
   return (
-    <StepFrame title={`Preview · ${props.sourceLabel.charAt(0).toUpperCase()}${props.sourceLabel.slice(1)}`} subtitle={run ? DISCOVER_TEXT.runDoneNote : DISCOVER_TEXT.previewNote} onBack={props.onBack}>
+    <StepFrame title={`Preview · ${props.sourceLabel.charAt(0).toUpperCase()}${props.sourceLabel.slice(1)}`} subtitle={run ? DISCOVER_TEXT.runDoneNote : DISCOVER_TEXT.previewNote} onBack={props.onBack} onHome={props.onHome}>
       {run && (
         <Section title="This run" description={refreshLine(run.refreshed, run.closed)}>
           <div>

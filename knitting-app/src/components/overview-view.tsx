@@ -3,13 +3,13 @@ import { type ReactNode } from 'react';
 import { formatDate, runCounts, type RunRecord, runStatus } from 'src/components/discover-model';
 import { type OverviewExtras } from 'src/components/overview-extras';
 import { color, ErrorMessage, Meta, pageStyle, radius, Section, SkeletonRows, Small, StatusTag } from 'src/components/ui';
-import { type OverviewData, type OverviewItem } from 'src/utils/fetch-overview';
+import { type ListFilter, type OverviewData, type OverviewItem } from 'src/utils/fetch-overview';
 
 const Note = ({ children }: { children: ReactNode }) => (
   <p style={{ margin: 0, lineHeight: '32px', color: color.tertiary }}>{children}</p>
 );
 
-type OpenList = (objectNamePlural: string) => void;
+type OpenList = (objectNamePlural: string, listFilter?: ListFilter) => void;
 
 const Row = ({ label, value, onClick }: { label: string; value?: number; onClick: () => void }) => (
   <li style={{ borderBottom: `1px solid ${color.line}` }}>
@@ -47,7 +47,7 @@ const Row = ({ label, value, onClick }: { label: string; value?: number; onClick
 const Rows = ({ items, onOpen }: { items: OverviewItem[]; onOpen: OpenList }) => (
   <ul style={{ margin: 0, padding: 0, listStyle: 'none' }}>
     {items.map((item) => (
-      <Row key={item.label} label={item.label} value={item.count} onClick={() => onOpen(item.objectNamePlural)} />
+      <Row key={item.label} label={item.label} value={item.count} onClick={() => onOpen(item.objectNamePlural, item.listFilter)} />
     ))}
   </ul>
 );
@@ -55,10 +55,20 @@ const Rows = ({ items, onOpen }: { items: OverviewItem[]; onOpen: OpenList }) =>
 // M2 rows sit after the M1 ones; a zero count is hidden like the others.
 export const extraAttention = (extras?: OverviewExtras): OverviewItem[] =>
   extras
-    ? [
-        { label: 'New jobs this week', count: extras.newJobs, objectNamePlural: 'jobOpenings' },
-        { label: 'Sources whose last run failed', count: extras.failedSources, objectNamePlural: 'discoverySources' },
-      ].filter((item) => item.count > 0)
+    ? ([
+        {
+          label: 'New jobs this week',
+          count: extras.newJobs,
+          objectNamePlural: 'jobOpenings',
+          listFilter: { filter: { firstSeenAt: { IS_AFTER: extras.newJobsSince }, listingState: { IS: ['ACTIVE', 'UNKNOWN'] } } },
+        },
+        {
+          label: 'Sources whose last run failed',
+          count: extras.failedSources,
+          objectNamePlural: 'discoverySources',
+          listFilter: { filter: { lastState: { IS: ['FAILED'] } } },
+        },
+      ] as OverviewItem[]).filter((item) => item.count > 0)
     : [];
 
 const RunRows = ({ runs, onOpenRun }: { runs: RunRecord[]; onOpenRun: (run: RunRecord) => void }) => (
@@ -68,7 +78,6 @@ const RunRows = ({ runs, onOpenRun }: { runs: RunRecord[]; onOpenRun: (run: RunR
         <button
           type="button"
           onClick={() => onOpenRun(run)}
-          aria-label={`Open run ${run.name || 'Run'}, ${runStatus(run).word}`}
           style={{
             display: 'flex',
             flexWrap: 'wrap',
@@ -145,7 +154,7 @@ export const OverviewView = ({
               target="_blank"
               rel="noopener noreferrer"
               aria-label="Open approvals (opens in a new tab)"
-              style={{ color: color.accent, fontWeight: 500 }}
+              style={{ color: color.link, fontWeight: 500 }}
             >
               Open approvals <span aria-hidden="true">↗</span>
             </a>
