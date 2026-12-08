@@ -1,5 +1,14 @@
 # Run state
 
+## Completion run (owner asked on 2026-12-08, daytime): "make sure that it is done end to end"
+Done means working inside the owner's own CRM, not only on test copies:
+1. One screen: review, approve, send, sending controls and suppression inside the CRM (`feat/single-screen`).
+2. AI agents: fact checker, morning shortlist, reply helper, follow-up and interview prep (`feat/agents`). Agents never send.
+3. Open screen defects fixed (`fix/polish`).
+4. Security review, then a live test in a real CRM (the owner's CRM is paused for it; announce first).
+5. Knitting installed in the owner's CRM and walked through there. **Needs the owner:** an Admin API key typed into `./local/knitting.sh install-app`.
+Only the owner can do: that API key, the sender password, the Claude API key, the Google OAuth client and mailbox, a server.
+
 The lead updates this after every agent finishes, so a new session can continue after a stop or usage limit. Never mark work done without its evidence.
 
 **Finished 2026-12-08 about 08:35 IST. Owner approved the run on 2026-12-08 00:25 IST.** No agent is running and the hourly job is removed. `main` holds app 0.8.1; sender 562 and app 707 tests pass. Open: G6 unticked, G5 partly, H1 checked on a new database after the owner approved it (no password: refused); the other deploy fixes need a rehearsal, real Gmail and Claude untested. Final state for the owner: `MORNING_REPORT.md`.
