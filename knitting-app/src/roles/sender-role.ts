@@ -3,7 +3,7 @@
 // It cannot ship inside the app: the CLI refuses to publish an app role that an
 // API key can hold or that limits single fields. So this file creates it as a
 // workspace role through the metadata API. Run once after installing the app,
-// and again after any change to outreach message fields:
+// and again after any change to outreach message or pipeline entry fields:
 //
 //   TWENTY_API_KEY=<an Admin key> node knitting-app/src/roles/sender-role.ts
 //
@@ -17,7 +17,20 @@ export const SENDER_OBJECTS = [
   { nameSingular: 'outreachMessage', canUpdate: true },
   { nameSingular: 'contactMethod', canUpdate: false },
   { nameSingular: 'person', canUpdate: false },
+  // Review finding M3: the sender stops at an opt-out or bounce recorded on a pipeline entry.
+  { nameSingular: 'campaignContact', canUpdate: false },
 ];
+
+// The only pipeline entry ("campaignContact") fields the sender reads, besides the record id:
+// the outcome, and the person relation that finds a person's entries.
+export const SENDER_PIPELINE_READ_FIELDS = ['outcome', 'person'];
+
+// Pipeline entry fields hidden from the sender key. Fields the owner adds later are hidden too.
+// Relation fields (company, job opening, campaign, outreach messages) are left alone: the server
+// copies a relation field limit onto the field on the other side, which would hide the draft's
+// pipeline entry from the sender or put limits on objects this role cannot read at all. Through them
+// the key can see only the related record ids; it has no access to companies, jobs or campaigns.
+export const SENDER_PIPELINE_HIDDEN_FIELDS = ['name', 'stage', 'leadScore', 'rationale', 'lastActivityAt'];
 
 // The only outreach message fields the sender may write.
 export const SENDER_COPY_FIELDS = ['senderStatus', 'sentAt', 'gmailMessageId', 'gmailThreadId'];
@@ -41,7 +54,8 @@ export const SENDER_LOCKED_FIELDS = [
 export const SENDER_LOCKED_SYSTEM_FIELDS = ['deletedAt', 'position', 'createdAt', 'createdBy'];
 
 const ROLE_SETTINGS = {
-  description: 'Reads drafts, contact methods and people. Writes only the sender copy fields.',
+  description:
+    'Reads drafts, contact methods and people, and only the outcome and person of pipeline entries. Writes only the sender copy fields.',
   icon: 'IconLock',
   canUpdateAllSettings: false,
   canAccessAllTools: false,
@@ -106,8 +120,25 @@ const lockedFieldsOf = (message: ObjectMetadata): Field[] => {
   );
 };
 
+// Pipeline entry fields the sender key must not read.
+const hiddenFieldsOf = (entry: ObjectMetadata): Field[] => {
+  const missing = [...SENDER_PIPELINE_READ_FIELDS, ...SENDER_PIPELINE_HIDDEN_FIELDS].filter(
+    (name) => !entry.fields.some((field) => field.name === name),
+  );
+
+  if (missing.length > 0) {
+    throw new Error(`campaignContact is missing ${missing.join(', ')}. Install the current app first.`);
+  }
+
+  return entry.fields.filter(
+    (field) =>
+      !SENDER_PIPELINE_READ_FIELDS.includes(field.name) &&
+      (SENDER_PIPELINE_HIDDEN_FIELDS.includes(field.name) || (!field.isSystem && !field.type.includes('RELATION'))),
+  );
+};
+
 // Reads the role back and lists every way it differs from what was asked for.
-const findProblems = (role: any, objects: ObjectMetadata[], locked: Field[]): string[] => {
+const findProblems = (role: any, objects: ObjectMetadata[], locked: Field[], hidden: Field[]): string[] => {
   const problems: string[] = [];
 
   for (const [key, expected] of Object.entries(ROLE_SETTINGS)) {
@@ -162,10 +193,34 @@ const findProblems = (role: any, objects: ObjectMetadata[], locked: Field[]): st
     }
   }
 
+  const isHidden = (fieldId: string) =>
+    role.fieldPermissions?.some(
+      (entry: any) => entry.fieldMetadataId === fieldId && entry.canReadFieldValue === false,
+    );
+
+  for (const field of hidden) {
+    if (!isHidden(field.id)) problems.push(`${field.name} of pipeline entries is still readable`);
+  }
+
+  const entry = objects.find(({ nameSingular }) => nameSingular === 'campaignContact')!;
+
+  for (const field of entry.fields) {
+    if (SENDER_PIPELINE_READ_FIELDS.includes(field.name) && isHidden(field.id)) {
+      problems.push(`${field.name} of pipeline entries cannot be read`);
+    }
+  }
+
+  // The sender reads the draft's pipeline entry id; a limit copied from a relation field would hide it.
+  for (const field of message.fields) {
+    if (field.name === 'pipelineEntry' && isHidden(field.id)) problems.push('the pipeline entry of drafts cannot be read');
+  }
+
   return problems;
 };
 
-export const applySenderRole = async (gql: Gql): Promise<{ roleId: string; lockedFields: string[] }> => {
+export const applySenderRole = async (
+  gql: Gql,
+): Promise<{ roleId: string; lockedFields: string[]; hiddenPipelineFields: string[] }> => {
   const objects = await readObjects(gql);
   const targets = SENDER_OBJECTS.map((target) => {
     const object = objects.find(({ nameSingular }) => nameSingular === target.nameSingular);
@@ -175,7 +230,9 @@ export const applySenderRole = async (gql: Gql): Promise<{ roleId: string; locke
     return { ...target, object };
   });
   const message = targets[0].object;
+  const entry = targets.find(({ nameSingular }) => nameSingular === 'campaignContact')!.object;
   const locked = lockedFieldsOf(message);
+  const hidden = hiddenFieldsOf(entry);
   const existing = await findRole(gql);
 
   if (existing && !existing.isEditable) {
@@ -219,23 +276,31 @@ export const applySenderRole = async (gql: Gql): Promise<{ roleId: string; locke
     {
       input: {
         roleId,
-        fieldPermissions: locked.map((field) => ({
-          objectMetadataId: message.id,
-          fieldMetadataId: field.id,
-          canUpdateFieldValue: false,
-        })),
+        fieldPermissions: [
+          ...locked.map((field) => ({
+            objectMetadataId: message.id,
+            fieldMetadataId: field.id,
+            canUpdateFieldValue: false,
+          })),
+          ...hidden.map((field) => ({
+            objectMetadataId: entry.id,
+            fieldMetadataId: field.id,
+            canReadFieldValue: false,
+            canUpdateFieldValue: false,
+          })),
+        ],
       },
     },
   );
 
   const saved = await findRole(gql);
-  const problems = saved ? findProblems(saved, objects, locked) : ['the role was not saved'];
+  const problems = saved ? findProblems(saved, objects, locked, hidden) : ['the role was not saved'];
 
   if (problems.length > 0) {
     throw new Error(`Do not use this role yet: ${problems.join('; ')}`);
   }
 
-  return { roleId, lockedFields: locked.map(({ name }) => name) };
+  return { roleId, lockedFields: locked.map(({ name }) => name), hiddenPipelineFields: hidden.map(({ name }) => name) };
 };
 
 const main = async () => {
@@ -244,7 +309,7 @@ const main = async () => {
 
   if (!key) throw new Error('Set TWENTY_API_KEY to an Admin API key first.');
 
-  const { lockedFields } = await applySenderRole(async (query, variables) => {
+  const { lockedFields, hiddenPipelineFields } = await applySenderRole(async (query, variables) => {
     const response = await fetch(`${url}/metadata`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${key}` },
@@ -258,6 +323,7 @@ const main = async () => {
   });
 
   console.log(`Role "${SENDER_ROLE_LABEL}" is ready. Locked fields: ${lockedFields.join(', ')}.`);
+  console.log(`Pipeline entry fields it cannot read: ${hiddenPipelineFields.join(', ')}.`);
   console.log('Now create a new API key in Settings and give it this role.');
 };
 

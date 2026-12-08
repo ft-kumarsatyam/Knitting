@@ -1,7 +1,9 @@
 import type { CrmDraft } from '../crm/types.ts';
+import type { RecipientRef } from '../crm/recipient-outcomes.ts';
 import { isSingleAddress } from '../gmail/mime.ts';
 import { contentHash, normalizeAddress, normalizeLineEndings } from './content-hash.ts';
 import { SenderError } from './errors.ts';
+import { pickRecipientOutcome, type BlockingOutcome, type OutcomeMatch, type RecipientOutcome } from './recipient-outcome.ts';
 
 /** What the sender stores when the owner opens a draft, and compares again at Send. */
 export type Snapshot = {
@@ -20,6 +22,13 @@ export type Snapshot = {
   contactVerifiedAddress: string | null;
   /** Display only. */
   contactVerificationReason: string | null;
+  /**
+   * M3: an opt-out or bounce recorded on a pipeline entry for this recipient, from the same fresh
+   * read (null when none). Set by withRecipientOutcome; not part of the content hash.
+   */
+  recipientOutcome: BlockingOutcome | null;
+  recipientOutcomeEntryId: string | null;
+  recipientOutcomeMatch: OutcomeMatch | null;
   pipelineEntryId: string | null;
   personName: string | null;
   factsUsed: string | null;
@@ -95,11 +104,34 @@ export const buildSnapshot = (draft: CrmDraft, fromAddress: string): Snapshot =>
     contactVerifiedAt: isoDate(contact.verifiedAt),
     contactVerifiedAddress: shortText(contact.verifiedAddress, 320)?.toLowerCase() ?? null,
     contactVerificationReason: shortText(contact.verificationReason, 500),
+    recipientOutcome: null,
+    recipientOutcomeEntryId: null,
+    recipientOutcomeMatch: null,
     pipelineEntryId: draft.pipelineEntryId ?? null,
     personName: draft.personName ?? null,
     factsUsed: draft.factsUsed ?? null,
     evidence: draft.evidence ?? null,
     promptVersion: draft.promptVersion ?? null,
     model: draft.model ?? null,
+  };
+};
+
+/** Who the draft is to, for the CRM opt-out and bounce lookup (M3). */
+export const recipientOf = (draft: CrmDraft, snapshot: Snapshot): RecipientRef => ({
+  address: snapshot.toAddress,
+  contactMethodId: snapshot.contactMethodId,
+  personId: draft.contactMethod?.personId ?? null,
+  pipelineEntryId: draft.pipelineEntryId ?? null,
+});
+
+/** The snapshot with the opt-out or bounce found on the same fresh read (or none). */
+export const withRecipientOutcome = (snapshot: Snapshot, outcomes: RecipientOutcome[]): Snapshot => {
+  const picked = pickRecipientOutcome(outcomes);
+
+  return {
+    ...snapshot,
+    recipientOutcome: picked?.outcome ?? null,
+    recipientOutcomeEntryId: picked ? picked.entryId.slice(0, 100) : null,
+    recipientOutcomeMatch: picked?.match ?? null,
   };
 };

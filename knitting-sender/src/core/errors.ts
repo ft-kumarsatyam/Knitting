@@ -6,7 +6,9 @@ export type SenderErrorCode =
   | 'hash_mismatch'
   | 'crm_unreachable'
   /** CONTRACT 3a: the CRM does not show that this exact address was checked. */
-  | 'address_not_proven';
+  | 'address_not_proven'
+  /** M3: an opt-out or bounce is recorded on a CRM pipeline entry for this recipient. */
+  | 'recipient_outcome';
 
 /** An expected refusal. The message is safe to show to the owner. */
 export class SenderError extends Error {

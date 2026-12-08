@@ -1,5 +1,7 @@
 import { randomUUID } from 'node:crypto';
 
+import type { RecipientOutcome } from '../core/recipient-outcome.ts';
+import { matchRecipientOutcomes, type RecipientRef } from './recipient-outcomes.ts';
 import { CrmUnavailableError, type CrmClient, type CrmDraft, type CrmStatusUpdate } from './types.ts';
 
 export type MemoryDraftInput = {
@@ -19,15 +21,28 @@ export type MemoryDraftInput = {
   contactMethodId?: string;
   factsUsed?: string | null;
   evidence?: string | null;
+  /** The person of the contact method. */
+  personId?: string | null;
+  pipelineEntryId?: string | null;
 };
+
+export type MemoryPipelineEntry = { id: string; personId: string | null; outcome: string };
 
 /** In-memory CRM for tests and demos. */
 export class MemoryCrm implements CrmClient {
   readonly kind = 'memory' as const;
   readonly drafts = new Map<string, CrmDraft>();
   readonly writes: { id: string; update: CrmStatusUpdate }[] = [];
+  /** Pipeline entries (only their outcome and person matter to the sender). */
+  readonly pipelineEntries = new Map<string, MemoryPipelineEntry>();
+  /** Contact methods that have no draft here (drafts' own contact methods count too). */
+  readonly contactMethods: { id: string; address: string; personId: string | null }[] = [];
+  /** Earlier emails that have no draft here: a contact method and the pipeline entry it was sent for. */
+  readonly earlierMessages: { contactMethodId: string; pipelineEntryId: string | null }[] = [];
   unreachable = false;
   failWrites = false;
+  /** Drafts can be read but pipeline entries cannot (for example a key without the new permission). */
+  outcomesUnreachable = false;
 
   constructor(drafts: CrmDraft[] = []) {
     for (const draft of drafts) this.drafts.set(draft.id, structuredClone(draft));
@@ -56,8 +71,9 @@ export class MemoryCrm implements CrmClient {
         verifiedAt: pick('verifiedAt', '2026-03-01T05:00:00.000Z'),
         verifiedAddress: pick('verifiedAddress', to.trim().toLowerCase()),
         verificationReason: input.verificationReason ?? null,
+        personId: input.personId ?? null,
       },
-      pipelineEntryId: null,
+      pipelineEntryId: input.pipelineEntryId ?? null,
       factsUsed: input.factsUsed ?? null,
       evidence: input.evidence ?? null,
       promptVersion: null,
@@ -77,6 +93,60 @@ export class MemoryCrm implements CrmClient {
     if (!draft) throw new Error(`No draft ${id}`);
 
     change(draft);
+  }
+
+  addPipelineEntry(input: { id?: string; personId?: string | null; outcome: string }): MemoryPipelineEntry {
+    const entry = { id: input.id ?? randomUUID(), personId: input.personId ?? null, outcome: input.outcome };
+    this.pipelineEntries.set(entry.id, entry);
+
+    return entry;
+  }
+
+  /** Simulates the owner changing the Outcome of a pipeline entry in the CRM. */
+  setOutcome(entryId: string, outcome: string): void {
+    const entry = this.pipelineEntries.get(entryId);
+
+    if (!entry) throw new Error(`No pipeline entry ${entryId}`);
+
+    entry.outcome = outcome;
+  }
+
+  addContactMethod(input: { id?: string; address: string; personId?: string | null }): { id: string } {
+    const method = { id: input.id ?? randomUUID(), address: input.address, personId: input.personId ?? null };
+    this.contactMethods.push(method);
+
+    return { id: method.id };
+  }
+
+  addEarlierMessage(input: { contactMethodId: string; pipelineEntryId: string | null }): void {
+    this.earlierMessages.push({ ...input });
+  }
+
+  clearOutcomes(): void {
+    this.pipelineEntries.clear();
+    this.contactMethods.length = 0;
+    this.earlierMessages.length = 0;
+    this.outcomesUnreachable = false;
+  }
+
+  async blockingOutcomes(recipient: RecipientRef): Promise<RecipientOutcome[]> {
+    if (this.unreachable || this.outcomesUnreachable) throw new CrmUnavailableError();
+
+    const drafts = [...this.drafts.values()];
+
+    return matchRecipientOutcomes(recipient, {
+      contactMethods: [
+        ...drafts.flatMap((draft) =>
+          draft.contactMethod ? [{ id: draft.contactMethod.id, address: draft.contactMethod.value, personId: draft.contactMethod.personId ?? null }] : [],
+        ),
+        ...this.contactMethods,
+      ],
+      messages: [
+        ...drafts.flatMap((draft) => (draft.contactMethod ? [{ contactMethodId: draft.contactMethod.id, pipelineEntryId: draft.pipelineEntryId }] : [])),
+        ...this.earlierMessages,
+      ],
+      entries: [...this.pipelineEntries.values()],
+    });
   }
 
   async listDrafts(): Promise<CrmDraft[]> {

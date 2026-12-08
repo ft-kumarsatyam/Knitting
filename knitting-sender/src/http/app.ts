@@ -34,7 +34,17 @@ import { queuePage } from '../web/views/queue.ts';
 import { reviewPage } from '../web/views/review.ts';
 import { badHostPage, databaseErrorPage, finishingPage, forbiddenPage, loginPage, messagePage, notFoundPage, openingPage } from '../web/views/simple.ts';
 import { appendCookie, formValue, parseCookies, safeNext, sameOrigin, SECURITY_HEADERS, serializeCookie } from './security.ts';
-import { blockerText, buildChecks, loadReviewData, queueModel, reviewModel, shellFor, type CrmState, type PageContext } from './view-data.ts';
+import {
+  blockerText,
+  buildChecks,
+  loadReviewData,
+  queueModel,
+  recipientOutcomeNote,
+  reviewModel,
+  shellFor,
+  type CrmState,
+  type PageContext,
+} from './view-data.ts';
 
 declare module 'fastify' {
   interface FastifyInstance {
@@ -345,6 +355,8 @@ export const buildApp = async (deps: AppDeps): Promise<FastifyInstance> => {
         return 'Add a subject and body in Knitting first. Nothing was approved.';
       case 'approve_address':
         return `${recordAddressProblemText(m) ?? 'The address could not be shown to be checked.'} Nothing was approved.`;
+      case 'approve_outcome':
+        return `${recipientOutcomeNote(m) ?? 'An opt-out or bounce is recorded for this recipient in Knitting.'} Nothing was approved.`;
       case 'approve_unreachable':
         return 'Could not reach Knitting, so the draft and its address could not be checked again. Nothing was approved.';
       case 'changed':
@@ -363,6 +375,8 @@ export const buildApp = async (deps: AppDeps): Promise<FastifyInstance> => {
         return 'Not sent. The draft changed in Knitting after you approved it, so your approval was withdrawn. Read the new version and approve again.';
       case 'contact_not_valid':
         return `Not sent. ${recordAddressProblemText(m) ?? 'The address can no longer be sent to.'} Your approval was withdrawn: fix it in Knitting, then approve again.`;
+      case 'recipient_outcome':
+        return `Not sent. ${recipientOutcomeNote(m) ?? 'An opt-out or bounce is recorded for this recipient in Knitting.'} Your approval was withdrawn.`;
       case 'already_sent':
         return 'This email was already sent or is being sent. Nothing was sent twice.';
       case 'blocked':
@@ -411,6 +425,7 @@ export const buildApp = async (deps: AppDeps): Promise<FastifyInstance> => {
       if (error instanceof SenderError && error.code === 'hash_mismatch') return redirect(reply, back(id, 'approve_changed'));
       if (error instanceof SenderError && error.code === 'invalid_draft') return redirect(reply, back(id, 'approve_invalid'));
       if (error instanceof SenderError && error.code === 'address_not_proven') return redirect(reply, back(id, 'approve_address'));
+      if (error instanceof SenderError && error.code === 'recipient_outcome') return redirect(reply, back(id, 'approve_outcome'));
       if (error instanceof SenderError && error.code === 'crm_unreachable') return redirect(reply, back(id, 'approve_unreachable'));
       if (error instanceof SenderError && error.code === 'invalid_state') return redirect(reply, back(id));
       throw error;
@@ -526,7 +541,9 @@ export const buildApp = async (deps: AppDeps): Promise<FastifyInstance> => {
       case 'duplicate':
         return redirect(reply, back(id, 'already_sent'));
       case 'blocked': {
-        if (outcome.reason === 'content_changed' || outcome.reason === 'contact_not_valid') return redirect(reply, back(id, outcome.reason));
+        if (outcome.reason === 'content_changed' || outcome.reason === 'contact_not_valid' || outcome.reason === 'recipient_outcome') {
+          return redirect(reply, back(id, outcome.reason));
+        }
 
         if (outcome.reason === 'not_approved') {
           const now = await service.getMessage(id);

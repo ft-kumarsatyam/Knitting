@@ -2,6 +2,7 @@
 // as a check is repeated by SenderService.send.
 import { addressProblemShort, recordAddressProblemText } from '../core/address-proof.ts';
 import type { Clock } from '../core/clock.ts';
+import { recipientOutcomeShort, recipientOutcomeText, type BlockingOutcome, type OutcomeMatch } from '../core/recipient-outcome.ts';
 import type {
   ApprovalRecord,
   BlockReason,
@@ -71,7 +72,15 @@ export const shellFor = async (
 
 export const blockerText = (
   reason: BlockReason,
-  extra: { verification?: string; suppression?: string; monthKey?: string; addressText?: string; problem?: string } = {},
+  extra: {
+    verification?: string;
+    suppression?: string;
+    monthKey?: string;
+    addressText?: string;
+    problem?: string;
+    outcome?: BlockingOutcome;
+    match?: OutcomeMatch;
+  } = {},
 ): string => {
   switch (reason) {
     case 'kill_switch':
@@ -83,6 +92,10 @@ export const blockerText = (
       if (extra.problem && extra.problem !== 'not_valid') return `The address cannot be sent to: ${addressProblemShort(extra.problem)}.`;
 
       return `The address is ${verificationWord(extra.verification ?? 'UNKNOWN').word}, not Valid. Verify it in Knitting first.`;
+    case 'recipient_outcome':
+      return extra.outcome
+        ? recipientOutcomeText(extra.outcome, extra.match ?? 'address')
+        : 'An opt-out or bounce is recorded on a pipeline entry for this recipient in Knitting.';
     case 'suppressed':
       return `The address is on the suppression list (${SUPPRESSION_WORDS[extra.suppression ?? ''] ?? 'listed'}).`;
     case 'monthly_cap':
@@ -119,7 +132,9 @@ const historyText = (event: HistoryEvent, testMode: boolean): string => {
     case 'approval.voided':
       return d.reason === 'contact_not_valid'
         ? `Approval withdrawn: ${addressProblemShort(d.problem)}`
-        : 'Approval withdrawn: draft changed in Knitting';
+        : d.reason === 'recipient_outcome'
+          ? `Approval withdrawn: ${recipientOutcomeShort(d.outcome)}`
+          : 'Approval withdrawn: draft changed in Knitting';
     case 'message.rejected':
       return d.reason ? `Rejected: ${d.reason}` : 'Rejected';
     case 'message.cancelled':
@@ -127,7 +142,7 @@ const historyText = (event: HistoryEvent, testMode: boolean): string => {
     case 'send.reserved':
       return 'Send requested · checks passed';
     case 'send.blocked':
-      return `Send blocked: ${blockerText(d.reason, { problem: d.problem })}`;
+      return `Send blocked: ${blockerText(d.reason, { problem: d.problem, outcome: d.outcome, match: d.match })}`;
     case 'send.accepted':
       return d.test ?? testMode ? 'Accepted by the fake Gmail' : 'Gmail accepted';
     case 'send.refused':
@@ -212,6 +227,13 @@ export const loadReviewData = async (ctx: PageContext, message: MessageRecord, c
   return { message, crm, settings, quota, gmail, suppression, latestApproval, lastVoided, earlier, history };
 };
 
+/** M3: the opt-out or bounce found on the last CRM read, as one paragraph, or null. */
+export const recipientOutcomeNote = (m: MessageRecord): string | null =>
+  m.recipientOutcome ? recipientOutcomeText(m.recipientOutcome, m.recipientOutcomeMatch ?? 'address') : null;
+
+const pipelineEntryUrl = (ctx: PageContext, entryId: string) =>
+  `${ctx.crmPublicUrl.replace(/\/$/, '')}/object/campaignContact/${encodeURIComponent(entryId)}`;
+
 /** Checks in DESIGN_SPEC 1.3.1 order, plus the send blockers (1.5.2) they imply. */
 export const buildChecks = (ctx: PageContext, d: ReviewData): { checks: Check[]; blockers: string[]; warnings: string[] } => {
   const m = d.message;
@@ -241,6 +263,26 @@ export const buildChecks = (ctx: PageContext, d: ReviewData): { checks: Check[];
     });
   } else {
     block({ label: 'Recipient verified', result: 'blocked', text: addressText }, 'contact_not_valid', { addressText });
+  }
+
+  // M3, on the same read. Send reads it again.
+  const outcomeText = recipientOutcomeNote(m);
+
+  if (outcomeText) {
+    block(
+      {
+        label: 'Opt-out or bounce in Knitting',
+        result: 'blocked',
+        text: outcomeText,
+        ...(m.recipientOutcomeEntryId ? { link: { href: pipelineEntryUrl(ctx, m.recipientOutcomeEntryId), label: 'Open the pipeline entry in Knitting.' } } : {}),
+      },
+      'recipient_outcome',
+      { outcome: m.recipientOutcome ?? undefined, match: m.recipientOutcomeMatch ?? undefined },
+    );
+  } else if (d.crm?.reachable) {
+    checks.push({ label: 'Opt-out or bounce in Knitting', result: 'ok', text: 'No opt-out or bounce recorded for this person or address' });
+  } else if (['draft', 'pending_approval', 'approved'].includes(m.status)) {
+    checks.push({ label: 'Opt-out or bounce in Knitting', result: 'not_checked', text: 'Not checked: Knitting could not be read' });
   }
 
   if (!d.suppression) checks.push({ label: 'Suppression', result: 'ok', text: 'Not on the suppression list' });
@@ -355,7 +397,7 @@ export const reviewModel = (ctx: PageContext, shell: Shell, d: ReviewData, notic
             ? 'Add a subject and body in Knitting first.'
             : d.crm && !d.crm.reachable
               ? 'Knitting must be reachable to approve.'
-              : recordAddressProblemText(m),
+              : (recordAddressProblemText(m) ?? recipientOutcomeNote(m)),
       };
       break;
     case 'rejected': {

@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
+import { addressKey } from '../../src/core/address-key.ts';
 import { createHarness, key, OWNER, type Harness } from '../helpers/harness.ts';
 
 // G2 M1: suppression and the earlier-contact warning must not be bypassed by
@@ -37,6 +38,8 @@ describe('address matching key (sender.address_key)', () => {
       const { rows } = await h.db.query('SELECT sender.address_key($1) AS k', [address]);
 
       expect(rows[0].k).toBe(expected);
+      // M3: the CRM opt-out check matches contact methods with the JS copy; it must agree with the database.
+      expect(addressKey(address)).toBe(rows[0].k);
     });
   }
 });

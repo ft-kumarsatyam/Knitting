@@ -49,6 +49,7 @@ export const createHarness = async (options: { poolSize?: number } = {}) => {
       crm.writes.length = 0;
       crm.unreachable = false;
       crm.failWrites = false;
+      crm.clearOutcomes();
       gmail.mode = 'accept';
       gmail.delayMs = 0;
       gmail.calls = 0;

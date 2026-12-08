@@ -7,7 +7,8 @@ import { kolkataDayKey, kolkataMonthKey, type Clock } from './clock.ts';
 import { contentHash, normalizeAddress } from './content-hash.ts';
 import { SenderError } from './errors.ts';
 import type { Logger } from './logger.ts';
-import { buildSnapshot, type Snapshot } from './snapshot.ts';
+import { recipientOutcomeText, type BlockingOutcome, type OutcomeMatch } from './recipient-outcome.ts';
+import { buildSnapshot, recipientOf, withRecipientOutcome, type Snapshot } from './snapshot.ts';
 import { MONTHLY_CAP, type MessageStatus } from './states.ts';
 
 export type SenderDeps = {
@@ -40,6 +41,10 @@ export type MessageRecord = {
   contactVerifiedAt: Date | null;
   contactVerifiedAddress: string | null;
   contactVerificationReason: string | null;
+  /** M3: an opt-out or bounce on a CRM pipeline entry for this recipient, as of the last fresh read. */
+  recipientOutcome: BlockingOutcome | null;
+  recipientOutcomeEntryId: string | null;
+  recipientOutcomeMatch: OutcomeMatch | null;
   pipelineEntryId: string | null;
   personName: string | null;
   factsUsed: string | null;
@@ -84,6 +89,8 @@ export type BlockReason =
   | 'approval_changed'
   | 'content_changed'
   | 'contact_not_valid'
+  /** M3: an opt-out or bounce is recorded on a CRM pipeline entry for this recipient. */
+  | 'recipient_outcome'
   | 'suppressed'
   | 'monthly_cap'
   | 'daily_limit'
@@ -128,7 +135,7 @@ const SUPPRESSION_REASONS: SuppressionReason[] = ['opt_out', 'complaint', 'bounc
 const MESSAGE_COLUMNS = `
   id, crm_message_id, status, from_address, to_address, subject, body, contact_method_id, draft_version,
   content_hash, contact_verification, contact_source, contact_verification_provider, contact_verified_at,
-  contact_verified_address, contact_verification_reason, pipeline_entry_id, person_name, facts_used, evidence, prompt_version, model, gmail_message_id, gmail_thread_id, sent_at, result_code, result_detail, crm_synced_status,
+  contact_verified_address, contact_verification_reason, recipient_outcome, recipient_outcome_entry_id, recipient_outcome_match, pipeline_entry_id, person_name, facts_used, evidence, prompt_version, model, gmail_message_id, gmail_thread_id, sent_at, result_code, result_detail, crm_synced_status,
   crm_sync_attempts, crm_sync_error, created_at, updated_at`;
 
 const toMessage = (row: Record<string, any>): MessageRecord => ({
@@ -148,6 +155,9 @@ const toMessage = (row: Record<string, any>): MessageRecord => ({
   contactVerifiedAt: row.contact_verified_at,
   contactVerifiedAddress: row.contact_verified_address,
   contactVerificationReason: row.contact_verification_reason,
+  recipientOutcome: row.recipient_outcome,
+  recipientOutcomeEntryId: row.recipient_outcome_entry_id,
+  recipientOutcomeMatch: row.recipient_outcome_match,
   pipelineEntryId: row.pipeline_entry_id,
   personName: row.person_name,
   factsUsed: row.facts_used,
@@ -201,7 +211,8 @@ const SNAPSHOT_ASSIGNMENTS = `
   from_address = $2, to_address = $3, subject = $4, body = $5, contact_method_id = $6, draft_version = $7,
   content_hash = $8, contact_verification = $9, pipeline_entry_id = $10, person_name = $11, facts_used = $12,
   evidence = $13, prompt_version = $14, model = $15, contact_verification_provider = $16, contact_verified_at = $17,
-  contact_verification_reason = $18, contact_source = $19, contact_verified_address = $20`;
+  contact_verification_reason = $18, contact_source = $19, contact_verified_address = $20,
+  recipient_outcome = $21, recipient_outcome_entry_id = $22, recipient_outcome_match = $23`;
 
 const snapshotParams = (s: Snapshot) => [
   s.fromAddress,
@@ -223,12 +234,19 @@ const snapshotParams = (s: Snapshot) => [
   s.contactVerificationReason,
   s.contactSource,
   s.contactVerifiedAddress,
+  s.recipientOutcome,
+  s.recipientOutcomeEntryId,
+  s.recipientOutcomeMatch,
 ];
 
-/** The verification record only (CONTRACT 3a fields plus the display reason): may change in any state. */
+/**
+ * The recipient checks only: the verification record (CONTRACT 3a fields plus the display reason) and
+ * the CRM opt-out or bounce (M3). Not content: may change while approved.
+ */
 const VERIFICATION_ASSIGNMENTS = `
   contact_verification = $2, contact_source = $3, contact_verification_provider = $4, contact_verified_at = $5,
-  contact_verified_address = $6, contact_verification_reason = $7`;
+  contact_verified_address = $6, contact_verification_reason = $7,
+  recipient_outcome = $8, recipient_outcome_entry_id = $9, recipient_outcome_match = $10`;
 
 const verificationParams = (s: Snapshot) => [
   s.contactVerification,
@@ -237,6 +255,9 @@ const verificationParams = (s: Snapshot) => [
   s.contactVerifiedAt,
   s.contactVerifiedAddress,
   s.contactVerificationReason,
+  s.recipientOutcome,
+  s.recipientOutcomeEntryId,
+  s.recipientOutcomeMatch,
 ];
 
 /**
@@ -475,7 +496,15 @@ export class SenderService {
 
     if (!draft) throw new SenderError('not_found', 'Email not found.');
 
-    const snapshot = buildSnapshot(draft, this.#deps.fromAddress);
+    let snapshot = buildSnapshot(draft, this.#deps.fromAddress);
+
+    // M3: opt-outs and bounces recorded on CRM pipeline entries, on the same fresh read. Unreadable means unreachable.
+    try {
+      snapshot = withRecipientOutcome(snapshot, await this.#deps.crm.blockingOutcomes(recipientOf(draft, snapshot)));
+    } catch (error) {
+      this.#deps.logger.warn('crm pipeline outcome read failed', { error: (error as Error).message });
+      throw new SenderError('crm_unreachable', 'Could not reach Knitting.');
+    }
 
     for (let attempt = 0; ; attempt++) {
       try {
@@ -499,8 +528,9 @@ export class SenderService {
         `INSERT INTO message (crm_message_id, from_address, to_address, subject, body, contact_method_id, draft_version,
                               content_hash, contact_verification, pipeline_entry_id, person_name, facts_used, evidence,
                               prompt_version, model, contact_verification_provider, contact_verified_at,
-                              contact_verification_reason, contact_source, contact_verified_address)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20) RETURNING id`,
+                              contact_verification_reason, contact_source, contact_verified_address,
+                              recipient_outcome, recipient_outcome_entry_id, recipient_outcome_match)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23) RETURNING id`,
         [crmMessageId, ...snapshotParams(snapshot)],
       );
       const id = inserted.rows[0].id;
@@ -593,6 +623,14 @@ export class SenderService {
 
       if (problem) {
         throw new SenderError('address_not_proven', `${addressProblemText(problem, evidenceOf(message), message.toAddress)} Nothing was approved.`);
+      }
+
+      // M3, on the CRM read just stored by openForReview.
+      if (message.recipientOutcome) {
+        throw new SenderError(
+          'recipient_outcome',
+          `${recipientOutcomeText(message.recipientOutcome, message.recipientOutcomeMatch ?? 'address')} Nothing was approved.`,
+        );
       }
 
       await tx.query(
@@ -786,6 +824,20 @@ export class SenderService {
       return block('contact_not_valid', { problem });
     }
 
+    // M3: an opt-out or bounce recorded on a CRM pipeline entry for this recipient. Unreadable means no send.
+    try {
+      fresh = withRecipientOutcome(fresh, await this.#deps.crm.blockingOutcomes(recipientOf(draft, fresh)));
+    } catch (error) {
+      this.#deps.logger.warn('crm pipeline outcome read failed at send', { error: (error as Error).message });
+      return block('crm_unreachable');
+    }
+
+    if (fresh.recipientOutcome) {
+      const details = { outcome: fresh.recipientOutcome, match: fresh.recipientOutcomeMatch };
+      await this.#voidApproval(message.id, fresh, 'recipient_outcome', details);
+      return block('recipient_outcome', details);
+    }
+
     let reserved: { outcome: SendOutcome } | { email: OutgoingEmail };
 
     try {
@@ -875,6 +927,7 @@ export class SenderService {
     // CONTRACT 3a once more, against the locked row's recipient: the fresh read is for this exact address.
     if (fresh.contentHash !== message.contentHash) return blocked('content_changed');
     if (recordAddressProblem({ ...fresh, toAddress: message.toAddress })) return blocked('contact_not_valid');
+    if (fresh.recipientOutcome) return blocked('recipient_outcome');
     // The process is stopping: reserving now would only turn into an avoidable `unknown`.
     if (this.#stopping) return blocked('stopping');
 
