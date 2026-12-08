@@ -5,7 +5,7 @@ import { type CrmClient } from 'src/discovery/crm';
 import { cleanBlock, cleanLine } from 'src/discovery/text';
 
 export type Evidence = {
-  kind: 'company' | 'job' | 'contact' | 'signals' | 'pasted';
+  kind: 'company' | 'job' | 'contact' | 'signals' | 'pasted' | 'history';
   label: string;
   source?: string;
   retrievedAt?: string;

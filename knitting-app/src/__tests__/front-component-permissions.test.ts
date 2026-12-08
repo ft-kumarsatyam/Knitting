@@ -6,6 +6,7 @@ import { describe, expect, it } from 'vitest';
 import { fetchEditorDraft, fetchResearch } from 'src/components/ai-screens';
 import { fetchAnalytics } from 'src/components/analytics-model';
 import { fetchRuns } from 'src/components/discover-model';
+import { fetchFactCheckDraft } from 'src/components/fact-check-view';
 import { fetchDraftOutcome, fetchEntryOutcome } from 'src/components/outcome-model';
 import { fetchOverviewExtras } from 'src/components/overview-extras';
 import { fetchDraft } from 'src/components/review-and-send';
@@ -22,6 +23,7 @@ const READS: Record<string, (client: any) => Promise<unknown>> = {
   // These two also call the AI route; src/ai/__tests__/interface.test.ts checks what it reads and writes.
   'company-research.front-component.tsx': (client) => fetchResearch(client, 'company-id'),
   'draft-editor.front-component.tsx': (client) => fetchEditorDraft(client, 'draft-id'),
+  'fact-check.front-component.tsx': (client) => fetchFactCheckDraft(client, 'draft-id'),
   'discover.front-component.tsx': (client) => fetchRuns(client),
   'overview.front-component.tsx': (client) => Promise.all([fetchOverview(client), fetchOverviewExtras(client, new Date())]),
   'review-and-send.front-component.tsx': (client) => fetchDraft(client, 'draft-id'),

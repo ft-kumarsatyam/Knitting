@@ -34,6 +34,7 @@ export default defineObject({
       options: [
         { id: '8517f7a3-2aea-45be-8c17-44b7c3005e9d', value: 'RESEARCH', label: 'Research', position: 0, color: 'gray' },
         { id: 'f1da35eb-d5fa-427c-a199-62f20210b5f2', value: 'DRAFT', label: 'Draft', position: 1, color: 'turquoise' },
+        { id: '3b0c6f3e-9c1a-4d0e-8a57-1f2b7c9d4e10', value: 'CHECK', label: 'Fact check', position: 2, color: 'blue' },
       ],
     },
     {

@@ -1,6 +1,7 @@
 // What the screens call. Nothing here needs Node.
 import { type BudgetStatus } from 'src/ai/budget';
 import { type DraftInput, type DraftResult, type DraftText, type PreparedDraft } from 'src/ai/draft';
+import { type FactCheckResult } from 'src/ai/fact-check';
 import { type ResearchInput, type ResearchResult } from 'src/ai/research';
 
 export const AI_ROUTE_PATH = '/knitting/ai';
@@ -20,7 +21,8 @@ export type AiRouteRequest =
   | { action: 'overrideScore'; researchId: string; score: number; reason: string }
   | ({ action: 'prepareDraft' } & DraftInput)
   | ({ action: 'draft'; excludedFactIds: string[] } & DraftInput)
-  | ({ action: 'saveDraft'; draftId: string; base: DraftText } & DraftText);
+  | ({ action: 'saveDraft'; draftId: string; base: DraftText } & DraftText)
+  | { action: 'checkFacts'; draftId: string };
 
 export type AiRouteResponse<TData> = { ok: true; data: TData } | { ok: false; error: string };
 
@@ -46,6 +48,7 @@ export const createAiApi = (rest: RestPoster) => {
       call<DraftResult>({ action: 'draft', ...input, excludedFactIds }),
     saveDraft: (draftId: string, text: DraftText, base: DraftText) =>
       call<DraftText & { draftVersion: number }>({ action: 'saveDraft', draftId, base, ...text }),
+    checkFacts: (draftId: string) => call<FactCheckResult>({ action: 'checkFacts', draftId }),
   };
 };
 

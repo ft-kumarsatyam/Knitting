@@ -14,6 +14,7 @@ import {
 } from 'src/ai/prompts';
 import { type AiContext, requireAi, runTask } from 'src/ai/run-task';
 import { formatFacts, parseFacts } from 'src/ai/text-format';
+import { FACT_LINES, staleEvidence } from 'src/ai/fact-lines';
 import { createRecord, type CrmClient, updateRecord } from 'src/discovery/crm';
 import { cleanBlock, cleanLine } from 'src/discovery/text';
 
@@ -25,7 +26,7 @@ export const EDITABLE_STATUSES = ['DRAFT', 'PENDING_APPROVAL', 'APPROVED'];
 // A Gmail id or a sent time means it may have gone out, whatever the status copy says.
 const SENT_MARKS = { sentAt: true, gmailMessageId: true, gmailThreadId: true };
 
-const isEditable = (message: any) =>
+export const isEditable = (message: any) =>
   EDITABLE_STATUSES.includes(message.senderStatus ?? 'DRAFT') &&
   !Object.keys(SENT_MARKS).some((mark) => message[mark]);
 
@@ -37,7 +38,7 @@ const NEEDS_TEXT = 'A draft needs a subject and a body. Nothing was saved.';
 
 // Facts the owner removed from this draft, by id: wording can change, ids do not. A draft
 // saved by 0.7.2 has them inside "Facts used", and an older one has only the wording.
-const removedFactIds = (
+export const removedFactIds = (
   draft: { removedFactIds?: string | null; factsUsed?: string | null } | undefined,
   facts: Fact[],
 ): string[] => {
@@ -73,7 +74,7 @@ export type DraftInput = {
   jobOpeningId?: string;
 };
 
-const readDraft = async (client: CrmClient, draftId: string) => {
+export const readDraft = async (client: CrmClient, draftId: string) => {
   const draft = await readOne(client, 'outreachMessage', draftId, DRAFT_FIELDS);
 
   if (!draft) throw new Error('That draft was not found.');
@@ -146,7 +147,11 @@ const loadTarget = async (client: CrmClient, input: DraftInput) => {
 
 type Target = Awaited<ReturnType<typeof loadTarget>>;
 
-const loadSupplied = async (client: CrmClient, target: Target, jobOpeningId?: string) => {
+export const loadSupplied = async (
+  client: CrmClient,
+  target: { companyId?: string; personId?: string },
+  jobOpeningId?: string,
+) => {
   // Text the owner pasted into the latest research is evidence they supplied for this company.
   const research = target.companyId
     ? (
@@ -314,7 +319,7 @@ export const createDraft = async (
     }),
     ...(excluded.size > 0 ? { removedFactIds: [...excluded].join(', ') } : {}),
     evidence: [
-      section('Check before approving:', [AI_NOTE, ...warnings]),
+      section('Check before approving:', [AI_NOTE, FACT_LINES.notRun, ...warnings]),
       section('Evidence the draft relies on:', usedEvidence.map(describeEvidence)),
       section('Also given to Claude:', supplied.evidence.filter((item) => !usedEvidence.includes(item)).map(describeEvidence)),
     ]
@@ -379,7 +384,14 @@ export const saveDraft = async (
   const draftVersion = (current.draftVersion ?? 1) + (unchanged ? 0 : 1);
 
   if (!unchanged) {
-    await updateRecord(client, 'outreachMessage', current.id, { ...next, draftVersion });
+    // A fact check of the old text must not stand beside the new one.
+    const evidence = staleEvidence(current.evidence, next.subject, next.body);
+
+    await updateRecord(client, 'outreachMessage', current.id, {
+      ...next,
+      draftVersion,
+      ...(evidence === undefined ? {} : { evidence }),
+    });
   }
 
   return { ...next, draftVersion };

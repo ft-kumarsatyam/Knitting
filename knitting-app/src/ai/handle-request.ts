@@ -5,6 +5,7 @@ import { type AiClient } from 'src/ai/client';
 import { AI_MODEL } from 'src/ai/cost';
 import { guardAiClient, readAll } from 'src/ai/crm';
 import { createDraft, prepareDraft, saveDraft } from 'src/ai/draft';
+import { checkFacts } from 'src/ai/fact-check';
 import { redactKeys } from 'src/ai/redact';
 import { overrideScore, runResearch } from 'src/ai/research';
 import { type AiContext } from 'src/ai/run-task';
@@ -92,6 +93,8 @@ const handle = async (request: AiRouteRequest, dependencies: AiDependencies): Pr
       return createDraft(context, request);
     case 'saveDraft':
       return saveDraft(client, request);
+    case 'checkFacts':
+      return checkFacts(context, request);
     default:
       throw new Error('Knitting does not know that request.');
   }

@@ -7,6 +7,9 @@ import {
   DRAFT_PROMPT_VERSION,
   DRAFT_SCHEMA,
   DRAFT_SYSTEM,
+  FACT_CHECK_PROMPT_VERSION,
+  FACT_CHECK_SCHEMA,
+  FACT_CHECK_SYSTEM,
   RESEARCH_PROMPT_VERSION,
   RESEARCH_SCHEMA,
   RESEARCH_SYSTEM,
@@ -20,6 +23,7 @@ describe('prompt versions', () => {
     expect({
       [RESEARCH_PROMPT_VERSION]: fingerprint(RESEARCH_SYSTEM, RESEARCH_SCHEMA),
       [DRAFT_PROMPT_VERSION]: fingerprint(DRAFT_SYSTEM, DRAFT_SCHEMA),
-    }).toEqual({ 'research-v2': 'b6d8160deb163b12', 'draft-v2': '64f6521547161387' });
+      [FACT_CHECK_PROMPT_VERSION]: fingerprint(FACT_CHECK_SYSTEM, FACT_CHECK_SCHEMA),
+    }).toEqual({ 'research-v2': 'b6d8160deb163b12', 'draft-v2': '64f6521547161387', 'factcheck-v1': '34b1e1bc61ac2ab2' });
   });
 });
