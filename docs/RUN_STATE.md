@@ -2,7 +2,7 @@
 
 The lead updates this after every agent finishes, so a new session can continue after a stop or usage limit. Never mark work done without its evidence.
 
-**Running. Owner approved on 2026-12-08 00:25 IST.** Step 0 done: idle sleep off, hourly resume job, local git. Current milestone: M1.
+**Finished 2026-12-08 about 08:35 IST. Owner approved the run on 2026-12-08 00:25 IST.** No agent is running and the hourly job is removed. `main` holds app 0.8.1; sender 562 and app 707 tests pass. Open: G6 unticked, G5 partly, H1 and the other deploy fixes not proven (needs the owner's approval or a rehearsal), real Gmail and Claude untested. Final state for the owner: `MORNING_REPORT.md`.
 
 | Step | Agent | State | Commit | Gate | Notes |
 |---|---|---|---|---|---|
@@ -30,9 +30,10 @@ The lead updates this after every agent finishes, so a new session can continue 
 | M4 | devops (production, restore test, T25) | done: restore proven, production rehearsed at 0.7.3, nothing deployed | see git log | G7: 7 of 8 (devops evidence) | Licence: branding had renamed text in two Enterprise-licensed files; fixed, but the owner's local image needs a rebuild. Leftover volumes `knitting-t-dr-*` hold a full copy of CRM data. |
 | M4 | frontend (outcomes, analytics) | built; 702 tests pass (lead re-ran) | `20134a5` | G5 | App 0.8.0. |
 | M4 | reviewer (G6) | done: no way past approval, 400 or kill switch in the sender; H1 production sender DB trusts passwordless local connections; M1 CRM admin panel can turn mail back on; M2 restore can re-enable sending; M3 CRM opt-out does not stop the sender; M4 allow-list; M5 runbook wording | | G6 open | M3 and M6 before real use. iCloud Desktop sync reads off on this Mac. |
-| M4 | fixes on `fix/g6-deploy` and `fix/g6-optout` (worktrees) | running | | G6 | |
 | M4 | devops G6 fixes | committed, not merged | `540227d` on `fix/g6-deploy` | G6, G7 need re-check | H1 fix **not proven at runtime**: its test script was refused by the permission classifier and needs the owner's approval; the lead will not run it for the agent. Caddyfile not validated, stack not rehearsed. Seven test containers still running (cleanup denied; made-up data). Merge after the tester finishes. |
-| M4 | final tester (0.8.0) | running | | G5, G8 | |
+| M4 | final tester (0.8.0) | done: passes; T34, T35 low | `d68a80c` | G8 passes, G5 partly | |
+| M4 | merges and opt-out fix | both branches merged; migration 005 applied; worktrees removed | `c8ab4e0`, `b1343ee`, `1d19d2b` | | |
+| M4 | live check (0.8.1) | image rebuild steps and opt-out block pass on a real throwaway CRM; T36, T37 wording corrected | `609bb8c` | | |
 | M2 | reviewer (sender changes) | done: 423 tests pass; nothing critical, high or medium | | G2 still passes | For M4 backend: L-A suppression remove page should show and post the listed entry and audit it; L-D block or warn on 'not sent' when a Gmail id is stored; stop-race note. L-B does not affect the owner's database (002 applied while empty). |
 | M1 leftovers | devops (T9) | fixed for `knitting.sh stop` (tested on a throwaway) | next commit | | Plain `docker stop` and a reboot are still affected. Use `knitting.sh stop` (with KNITTING_NAME for copies). Leftover `knitting-t-t9`: removal was denied to the agent, so it is in OWNER_TASKS. |
 | M1 leftovers | backend (T10, T12) | fixed; 423 tests pass (lead re-ran) | next commit | | Ctrl+C not yet tried on a real `npm start`: tester to confirm. |

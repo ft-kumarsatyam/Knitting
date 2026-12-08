@@ -1,29 +1,36 @@
 # Morning report, 8 December
 
-**Knitting (app 0.8.0) passed today's final check on test copies, with a fake Gmail and a fake Claude.** It is not ready for real email yet: Gmail and Claude have never been connected, and nothing is deployed. No real email was sent.
+**Knitting (app 0.8.1) passes its checks on test copies, with a fake Gmail and a fake Claude.** It is not ready for real email yet: Gmail and Claude have never been connected, and nothing is deployed. No real email was sent. Everything is saved in local Git; nothing was pushed.
 
-Your CRM is running at http://localhost:2020. Knitting is **not installed in it yet**. It was stopped from 07:21 to 07:46 for testing; its data was not touched.
+Your CRM is running at http://localhost:2020. Knitting is **not installed in it yet**, and the CRM needs one rebuild (`OWNER_TASKS.md` 2a). It was stopped for a while this morning for testing.
 
 ## What works
-- A new install, and an upgrade from the previous version, with every record kept.
+- A new install, and an upgrade from earlier versions, with every record kept.
 - Importing people, companies and jobs, each with where it came from.
-- Research, lead score and email drafts (with a fake Claude), with warnings about what to check.
+- Research, lead score and email drafts (with a fake Claude), with warnings about what to check beside **Approve** and on the send confirmation.
 - Review, approve and send in the separate sender page. Nothing is sent without your click, never more than 400 a month, and "Stop all sending" works.
-- The AI warnings now sit beside **Approve** and on the send confirmation.
-- Recording what happened (reply, interview, opt out and so on) and the new **Analytics** page.
+- An **Opt out** or **Bounced** you record in the CRM now stops the sender from emailing that person.
+- Recording what happened (reply, interview and so on) and the **Analytics** page.
 - Encrypted backup and restore.
 
 ## What does not work, or needs care
+- **For a lasting block, still add the address to the sender's suppression list.** A recorded outcome stops sending only while it stays on the record.
 - **If you type a guessed email address straight into the CRM, mark it "Pattern guess".** Left at "Other", it can be sent to once you record a check.
-- **An opt-out or bounce you record in the CRM does not block the address.** The screen tells you to add it to the sender's suppression list; do that.
 - The AI warnings only know common phrasings. Read every draft yourself.
 - On a phone-width screen, parts of the Analytics tables need sideways scrolling.
 - Small polish items are listed in `ACCEPTANCE.md`.
 
+## Do not go live yet
+A security review found no way around approval, the 400 limit or "Stop all sending". It did find weak points in the server setup. They are changed in the files but **not proven**:
+- The most serious: the server's sender database accepted logins without a password from inside its own container. The new rule has never been run, because the test was refused by the permission system.
+- The new address allow-lists and the reduced container permissions have never been run either.
+
+The whole server setup needs rehearsing again before use. This does not affect trying Knitting on your Mac. The security gate (G6) and parts of the screen gate (G5: accessibility scan, long text, keyboard on the newest screens) are still unticked.
+
 ## Not tested
 - Real Gmail, Google sign-in or a real Claude key.
 - Any real job board, feed or address checker.
-- A real server (rehearsed on this Mac only).
+- A real server (rehearsed on this Mac only, before the security changes).
 - Safari, Firefox, screen readers.
 
 ## Try it in five minutes
@@ -48,17 +55,20 @@ Everything is fake: no email leaves your Mac and your CRM is not used. The one f
 7. **Approvals** > **Lee Chen**, then **Sam Patel**: Approve is switched off, with the reason (unchecked address, guessed address).
 8. **Sending controls** > **Stop all sending**. Then press Ctrl+C in the terminal.
 
-Tested today as written, on a copy of the sender with its own empty database.
+Run as written today on a copy of the sender with its own empty database, before the opt-out change; not repeated since.
 
 ## Your next steps
 Full list with exact commands: `OWNER_TASKS.md`.
 1. **Today:** save the backup key `~/.config/knitting/backup.key` in your password manager, and copy the newest folder in `local/backups/` to another disk.
 2. **Today:** remove the leftover test volumes that hold a full copy of your CRM data, then the old unencrypted backups.
-3. Install Knitting into your CRM, fill in your profile, set up the sender.
+3. Rebuild your CRM once, install Knitting into it, fill in your profile, set up the sender.
 4. When you want it: your Claude key, then Gmail, then one test email to yourself.
-5. Before going live: licence review, then a server.
+5. Before going live: licence review, a new server rehearsal, then a server.
+6. When convenient: remove the test containers (section 4). Seven are still running and use memory.
 
 ## Blocked commands during the run (please read)
-Claude's permission system refused a few agent commands. Most were deleting test files or containers; those leftovers are listed in `OWNER_TASKS.md`. One was different: during milestone 3 testing, a combined command that would have used your `local/sender-db.env` to create test databases, set a password and make a key was refused as "Undermining Oversight". The tester did not repeat it. It started its own throwaway database instead, and ran the password, role and key steps one at a time against throwaway copies only. It reports your sender database and env file were not touched.
-
-In today's final check no command was refused, and `local/sender-db.env` was not used.
+Claude's permission system refused some agent commands. None was retried in another form.
+- Most were deleting test containers, volumes or images. Those leftovers are listed in `OWNER_TASKS.md`.
+- Two test commands were refused as "Undermining Oversight":
+  - During milestone 3, a combined command that would have used your `local/sender-db.env` to create test databases, set a password and make a key. The tester used its own throwaway database instead and ran those steps one at a time against throwaway copies. It reports your sender database and env file were not touched.
+  - During the security fixes, the script that would have proved the server database rule. It was not run.
