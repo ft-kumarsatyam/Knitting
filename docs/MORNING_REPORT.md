@@ -1,5 +1,7 @@
 # Morning report, 8 December
 
+**Update, afternoon of 8 December:** app 0.9.0 is on `main`. Approving and sending now also appear inside the CRM (sidebar: **Approvals**), and there are new AI helpers (fact check, morning shortlist, reply helper, follow-ups, interview briefing). The folders are now `app/` and `sender/`. A live test on a throwaway CRM passed after one install blocker was fixed. Security fixes made after that test, and the folder rename, are covered by automated tests only. To use it: `OWNER_TASKS.md` section 2a. The sections below describe the morning's 0.8.1.
+
 **Knitting (app 0.8.1) passes its checks on test copies, with a fake Gmail and a fake Claude.** It is not ready for real email yet: Gmail and Claude have never been connected, and nothing is deployed. No real email was sent. Everything is saved in local Git; nothing was pushed.
 
 Your CRM is running at http://localhost:2020. Knitting is **not installed in it yet**, and the CRM needs one rebuild (`OWNER_TASKS.md` 2a). It was stopped for a while this morning for testing.
