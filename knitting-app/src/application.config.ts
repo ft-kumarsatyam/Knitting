@@ -1,6 +1,7 @@
 import { defineApplication, FieldType } from 'twenty-sdk/define';
 
 import { AI_VARIABLES, DEFAULT_HARD_STOP_USD, DEFAULT_SOFT_ALERT_USD } from 'src/ai/settings';
+import { DEFAULT_SHORTLIST_SIZE, SHORTLIST_VARIABLES } from 'src/ai/shortlist-settings';
 import { DEFAULT_SENDER_URL, SENDER_URL_VARIABLE } from 'src/components/sender-url';
 import {
   AI_VARIABLE_IDS,
@@ -70,6 +71,22 @@ export default defineApplication({
       type: FieldType.TEXT,
       isSecret: false,
       value: String(DEFAULT_HARD_STOP_USD),
+    },
+    [SHORTLIST_VARIABLES.size]: {
+      universalIdentifier: '0c0b2a0e-6a8d-4f57-9a43-5d2f1e7b9c09',
+      label: 'Shortlist size (1 to 10)',
+      description: 'The most drafts one morning shortlist may leave for review.',
+      type: FieldType.TEXT,
+      isSecret: false,
+      value: String(DEFAULT_SHORTLIST_SIZE),
+    },
+    [SHORTLIST_VARIABLES.schedule]: {
+      universalIdentifier: '0c0b2a0e-6a8d-4f57-9a43-5d2f1e7b9c10',
+      label: 'Shortlist schedule (on or off)',
+      description: 'Write on to run the shortlist each morning without asking. It spends AI credit and only ever leaves drafts.',
+      type: FieldType.TEXT,
+      isSecret: false,
+      value: 'off',
     },
   },
 });

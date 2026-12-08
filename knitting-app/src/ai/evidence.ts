@@ -5,7 +5,7 @@ import { type CrmClient } from 'src/discovery/crm';
 import { cleanBlock, cleanLine } from 'src/discovery/text';
 
 export type Evidence = {
-  kind: 'company' | 'job' | 'contact' | 'signals' | 'pasted';
+  kind: 'company' | 'job' | 'contact' | 'signals' | 'pasted' | 'history';
   label: string;
   source?: string;
   retrievedAt?: string;
@@ -18,7 +18,7 @@ const link = { primaryLinkUrl: true };
 // Claude does not need anyone's address to assess a company or write to a person.
 const EMAIL_ADDRESS = /[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi;
 
-const block = (value: unknown, length = 3000) => cleanBlock(value, length).replace(EMAIL_ADDRESS, '[email address removed]');
+export const block = (value: unknown, length = 3000) => cleanBlock(value, length).replace(EMAIL_ADDRESS, '[email address removed]');
 export const line = (value: unknown, length = 300) => cleanLine(value, length).replace(EMAIL_ADDRESS, '[email address removed]');
 
 const lines = (entries: [label: string, value: unknown][]) =>

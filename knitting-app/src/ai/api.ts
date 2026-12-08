@@ -1,7 +1,12 @@
 // What the screens call. Nothing here needs Node.
 import { type BudgetStatus } from 'src/ai/budget';
 import { type DraftInput, type DraftResult, type DraftText, type PreparedDraft } from 'src/ai/draft';
+import { type FactCheckResult } from 'src/ai/fact-check';
+import { type QuietThread } from 'src/ai/followup';
+import { type ReplyResult } from 'src/ai/reply';
 import { type ResearchInput, type ResearchResult } from 'src/ai/research';
+import { type ShortlistRun } from 'src/ai/shortlist';
+import { type ShortlistSettings } from 'src/ai/shortlist-settings';
 
 export const AI_ROUTE_PATH = '/knitting/ai';
 
@@ -20,7 +25,16 @@ export type AiRouteRequest =
   | { action: 'overrideScore'; researchId: string; score: number; reason: string }
   | ({ action: 'prepareDraft' } & DraftInput)
   | ({ action: 'draft'; excludedFactIds: string[] } & DraftInput)
-  | ({ action: 'saveDraft'; draftId: string; base: DraftText } & DraftText);
+  | ({ action: 'saveDraft'; draftId: string; base: DraftText } & DraftText)
+  | { action: 'checkFacts'; draftId: string }
+  | { action: 'assessReply'; draftId: string; replyText: string }
+  | { action: 'quietThreads' }
+  | { action: 'followUp'; contactMethodId: string }
+  | { action: 'interviewBrief'; companyId: string }
+  | { action: 'shortlistStatus' }
+  | { action: 'shortlistStart'; count?: number }
+  | { action: 'shortlistStep'; runId: string }
+  | { action: 'shortlistStop'; runId: string };
 
 export type AiRouteResponse<TData> = { ok: true; data: TData } | { ok: false; error: string };
 
@@ -46,6 +60,15 @@ export const createAiApi = (rest: RestPoster) => {
       call<DraftResult>({ action: 'draft', ...input, excludedFactIds }),
     saveDraft: (draftId: string, text: DraftText, base: DraftText) =>
       call<DraftText & { draftVersion: number }>({ action: 'saveDraft', draftId, base, ...text }),
+    checkFacts: (draftId: string) => call<FactCheckResult>({ action: 'checkFacts', draftId }),
+    assessReply: (draftId: string, replyText: string) => call<ReplyResult>({ action: 'assessReply', draftId, replyText }),
+    quietThreads: () => call<QuietThread[]>({ action: 'quietThreads' }),
+    followUp: (contactMethodId: string) => call<DraftResult>({ action: 'followUp', contactMethodId }),
+    interviewBrief: (companyId: string) => call<{ briefing: string; costUsd: number }>({ action: 'interviewBrief', companyId }),
+    shortlistStatus: () => call<ShortlistSettings & { run?: ShortlistRun }>({ action: 'shortlistStatus' }),
+    shortlistStart: (count?: number) => call<ShortlistRun>({ action: 'shortlistStart', count }),
+    shortlistStep: (runId: string) => call<ShortlistRun>({ action: 'shortlistStep', runId }),
+    shortlistStop: (runId: string) => call<ShortlistRun>({ action: 'shortlistStop', runId }),
   };
 };
 

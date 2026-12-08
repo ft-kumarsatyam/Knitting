@@ -5,9 +5,15 @@ import { type AiClient } from 'src/ai/client';
 import { AI_MODEL } from 'src/ai/cost';
 import { guardAiClient, readAll } from 'src/ai/crm';
 import { createDraft, prepareDraft, saveDraft } from 'src/ai/draft';
+import { checkFacts } from 'src/ai/fact-check';
+import { draftFollowUp, quietThreads } from 'src/ai/followup';
+import { briefInterview } from 'src/ai/interview';
 import { redactKeys } from 'src/ai/redact';
+import { assessReply } from 'src/ai/reply';
 import { overrideScore, runResearch } from 'src/ai/research';
 import { type AiContext } from 'src/ai/run-task';
+import { latestRun, startShortlist, stepShortlist, stopShortlist } from 'src/ai/shortlist';
+import { readShortlistSettings } from 'src/ai/shortlist-settings';
 import { readAiSettings } from 'src/ai/settings';
 import { type CrmClient } from 'src/discovery/crm';
 
@@ -92,6 +98,24 @@ const handle = async (request: AiRouteRequest, dependencies: AiDependencies): Pr
       return createDraft(context, request);
     case 'saveDraft':
       return saveDraft(client, request);
+    case 'checkFacts':
+      return checkFacts(context, request);
+    case 'assessReply':
+      return assessReply(context, request);
+    case 'quietThreads':
+      return quietThreads(client, dependencies.now());
+    case 'followUp':
+      return draftFollowUp(context, request);
+    case 'interviewBrief':
+      return briefInterview(context, request);
+    case 'shortlistStatus':
+      return { ...readShortlistSettings(dependencies.settings), run: await latestRun(context) };
+    case 'shortlistStart':
+      return startShortlist(context, readShortlistSettings(dependencies.settings), { count: request.count });
+    case 'shortlistStep':
+      return stepShortlist(context, request.runId);
+    case 'shortlistStop':
+      return stopShortlist(context, request.runId);
     default:
       throw new Error('Knitting does not know that request.');
   }

@@ -47,6 +47,7 @@ export const checkDraft = ({
   evidence,
   unapprovedSkills,
   companyDomain,
+  earlierContact = false,
 }: {
   subject: string;
   body: string;
@@ -55,6 +56,8 @@ export const checkDraft = ({
   evidence: Evidence[];
   unapprovedSkills: string[];
   companyDomain?: string;
+  // True when an email to them is on record, so mentioning it is not invented.
+  earlierContact?: boolean;
 }): DraftChecks => {
   const blockers: string[] = [];
   const warnings: string[] = [];
@@ -108,7 +111,7 @@ export const checkDraft = ({
 
   warnings.push(...claimWarnings({ text: text.replace(LINK, ' '), facts, evidence, unapprovedSkills }));
 
-  if (FAMILIARITY.test(text)) warnings.push('It suggests earlier contact or a referral. Remove that unless it is true.');
+  if (!earlierContact && FAMILIARITY.test(text)) warnings.push('It suggests earlier contact or a referral. Remove that unless it is true.');
   if (/\[[^\]\n]{1,40}\]|\{\{/.test(text)) warnings.push('It still has a placeholder in brackets.');
 
   return { blockers, warnings };

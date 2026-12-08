@@ -17,12 +17,20 @@ const USAGE = [
   'cacheWriteTokens', 'estimatedCostUsd', 'startedAt', 'note',
 ];
 
+const SHORTLIST = [
+  'name', 'state', 'startedBy', 'requestedCount', 'draftCount', 'costUsd', 'items', 'report', 'note', 'startedAt',
+  'finishedAt', 'stepStartedAt',
+];
+
 export const AI_WRITES: Record<string, readonly string[]> = {
-  createOutreachMessage: [...DRAFT_TEXT, 'contactMethodId', 'pipelineEntryId'],
+  createOutreachMessage: ['id', ...DRAFT_TEXT, 'contactMethodId', 'pipelineEntryId'],
+  // The shortlist's own account of what it did.
+  createShortlistRun: ['id', ...SHORTLIST],
+  updateShortlistRun: SHORTLIST,
   updateOutreachMessage: DRAFT_TEXT,
   createCompanyResearch: [...RESEARCH, 'companyId'],
-  // The only change to a saved research record is the owner's own score.
-  updateCompanyResearch: ['overrideScore', 'overrideReason', 'overriddenAt', 'overrideHistory'],
+  // The only changes to a saved research record are the owner's own score and the interview briefing.
+  updateCompanyResearch: ['overrideScore', 'overrideReason', 'overriddenAt', 'overrideHistory', 'interviewBriefing', 'briefedAt'],
   createAiUsage: USAGE,
   updateAiUsage: USAGE,
 };

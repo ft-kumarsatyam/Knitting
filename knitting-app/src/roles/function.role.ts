@@ -67,6 +67,14 @@ export default defineApplicationRole({
         canSoftDeleteAllRecords: false,
         canDestroyAllRecords: false,
       },
+      // The morning shortlist's own record of what it did (src/objects/shortlist-run.object.ts).
+      {
+        objectUniversalIdentifier: 'b1f369d6-7181-44e4-a66d-39f69ff5b1ea',
+        canReadAllRecords: true,
+        canUpdateAllRecords: true,
+        canSoftDeleteAllRecords: false,
+        canDestroyAllRecords: false,
+      },
       {
         objectUniversalIdentifier: OBJECT_IDS.contactMethod,
         canReadAllRecords: true,

@@ -1,8 +1,10 @@
 // Drafting (master plan 6.7). The result is an ordinary draft record, so review, approval and
 // sending happen in the sender exactly as for a draft written by hand.
+import { createHash } from 'node:crypto';
+
 import { readAll, readOne } from 'src/ai/crm';
 import { checkDraft } from 'src/ai/draft-checks';
-import { describeEvidence, line, loadEvidence, readsAsInstructions, suspectDetails } from 'src/ai/evidence';
+import { block, describeEvidence, line, loadEvidence, readsAsInstructions, suspectDetails } from 'src/ai/evidence';
 import { type Fact, loadCandidateFacts } from 'src/ai/facts';
 import {
   buildUserMessage,
@@ -14,6 +16,8 @@ import {
 } from 'src/ai/prompts';
 import { type AiContext, requireAi, runTask } from 'src/ai/run-task';
 import { formatFacts, parseFacts } from 'src/ai/text-format';
+import { FACT_LINES, staleEvidence } from 'src/ai/fact-lines';
+import { mailboxBlocker } from 'src/ai/recipient';
 import { createRecord, type CrmClient, updateRecord } from 'src/discovery/crm';
 import { cleanBlock, cleanLine } from 'src/discovery/text';
 
@@ -25,7 +29,7 @@ export const EDITABLE_STATUSES = ['DRAFT', 'PENDING_APPROVAL', 'APPROVED'];
 // A Gmail id or a sent time means it may have gone out, whatever the status copy says.
 const SENT_MARKS = { sentAt: true, gmailMessageId: true, gmailThreadId: true };
 
-const isEditable = (message: any) =>
+export const isEditable = (message: any) =>
   EDITABLE_STATUSES.includes(message.senderStatus ?? 'DRAFT') &&
   !Object.keys(SENT_MARKS).some((mark) => message[mark]);
 
@@ -37,7 +41,7 @@ const NEEDS_TEXT = 'A draft needs a subject and a body. Nothing was saved.';
 
 // Facts the owner removed from this draft, by id: wording can change, ids do not. A draft
 // saved by 0.7.2 has them inside "Facts used", and an older one has only the wording.
-const removedFactIds = (
+export const removedFactIds = (
   draft: { removedFactIds?: string | null; factsUsed?: string | null } | undefined,
   facts: Fact[],
 ): string[] => {
@@ -66,6 +70,20 @@ const DRAFT_FIELDS = {
   ...SENT_MARKS,
 };
 
+// A repeatable record id: the CRM refuses to create the same one twice.
+export const recordId = (key: string): string => {
+  const hex = createHash('sha256').update(`knitting:${key}`).digest('hex');
+
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-4${hex.slice(13, 16)}-8${hex.slice(17, 20)}-${hex.slice(20, 32)}`;
+};
+
+const draftsEverTo = async (client: CrmClient, contactMethodId: string) =>
+  (
+    await readAll(client, 'outreachMessages', { subject: true }, {
+      and: [{ contactMethodId: { eq: contactMethodId } }, { or: [{ deletedAt: { is: 'NULL' } }, { deletedAt: { is: 'NOT_NULL' } }] }],
+    })
+  ).length;
+
 export type DraftInput = {
   // One of the two: a new draft names the address, a redraft names the draft.
   contactMethodId?: string;
@@ -73,7 +91,7 @@ export type DraftInput = {
   jobOpeningId?: string;
 };
 
-const readDraft = async (client: CrmClient, draftId: string) => {
+export const readDraft = async (client: CrmClient, draftId: string) => {
   const draft = await readOne(client, 'outreachMessage', draftId, DRAFT_FIELDS);
 
   if (!draft) throw new Error('That draft was not found.');
@@ -125,6 +143,7 @@ const loadTarget = async (client: CrmClient, input: DraftInput) => {
     (method.source === 'PATTERN_GUESS' && 'This address is a pattern guess. Find a published address first.') ||
     // Only checked addresses move on to drafting (master plan, phase 2 exit).
     (method.verificationState !== 'VALID' && 'This address is not Valid. Verify it before drafting.') ||
+    (await mailboxBlocker(client, method.id, method.name)) ||
     undefined;
 
   const existing = draft
@@ -146,7 +165,11 @@ const loadTarget = async (client: CrmClient, input: DraftInput) => {
 
 type Target = Awaited<ReturnType<typeof loadTarget>>;
 
-const loadSupplied = async (client: CrmClient, target: Target, jobOpeningId?: string) => {
+export const loadSupplied = async (
+  client: CrmClient,
+  target: { companyId?: string; personId?: string },
+  jobOpeningId?: string,
+) => {
   // Text the owner pasted into the latest research is evidence they supplied for this company.
   const research = target.companyId
     ? (
@@ -208,9 +231,13 @@ const strings = (value: unknown): string[] =>
 
 export type DraftResult = { draftId: string; warnings: string[]; costUsd: number };
 
+// A follow-up is a draft with its own instructions. Only followup.ts passes this: never a request.
+export type DraftVariant = { system: string; promptVersion: string; purpose: string; earlierId: string; earlierBody: string };
+
 export const createDraft = async (
   context: AiContext,
   input: DraftInput & { excludedFactIds?: string[] },
+  variant?: DraftVariant,
 ): Promise<DraftResult> => {
   requireAi(context);
 
@@ -241,6 +268,7 @@ export const createDraft = async (
       subject: line(message.subject),
       status: message.senderStatus,
       sent_at: message.sentAt ?? undefined,
+      ...(variant && variant.earlierId === message.id ? { body: block(variant.earlierBody) } : {}),
     }));
   const user = buildUserMessage(
     facts,
@@ -251,15 +279,15 @@ export const createDraft = async (
       recipient_first_name: supplied.person?.firstName,
       earlier_emails: earlier,
     },
-    supplied.job ? 'ask about the job in the evidence' : 'speculative: no particular job',
+    variant?.purpose ?? (supplied.job ? 'ask about the job in the evidence' : 'speculative: no particular job'),
   );
   const { result, model, costUsd } = await runTask(
     context,
     {
       type: 'DRAFT',
       name: cleanLine(`Draft: ${supplied.person?.name || supplied.company?.name || 'contact'}`),
-      promptVersion: DRAFT_PROMPT_VERSION,
-      request: { system: DRAFT_SYSTEM, user, schema: DRAFT_SCHEMA, maxTokens: MAX_TOKENS },
+      promptVersion: variant?.promptVersion ?? DRAFT_PROMPT_VERSION,
+      request: { system: variant?.system ?? DRAFT_SYSTEM, user, schema: DRAFT_SCHEMA, maxTokens: MAX_TOKENS },
     },
     (data: any) => {
       if (typeof data?.subject !== 'string' || typeof data?.body !== 'string') {
@@ -284,6 +312,7 @@ export const createDraft = async (
     evidence: supplied.evidence,
     unapprovedSkills: candidate.skillNames.filter((skill) => !kept.has(skill.factId)).map((skill) => skill.name),
     companyDomain: supplied.company?.domain,
+    earlierContact: Boolean(variant),
   });
 
   if (checks.blockers.length > 0) throw new Error(`The draft was not saved: ${checks.blockers.join('; ')}.`);
@@ -314,18 +343,28 @@ export const createDraft = async (
     }),
     ...(excluded.size > 0 ? { removedFactIds: [...excluded].join(', ') } : {}),
     evidence: [
-      section('Check before approving:', [AI_NOTE, ...warnings]),
+      section('Check before approving:', [AI_NOTE, FACT_LINES.notRun, ...warnings]),
       section('Evidence the draft relies on:', usedEvidence.map(describeEvidence)),
       section('Also given to Claude:', supplied.evidence.filter((item) => !usedEvidence.includes(item)).map(describeEvidence)),
     ]
       .filter(Boolean)
       .join('\n'),
     model,
-    promptVersion: DRAFT_PROMPT_VERSION,
+    promptVersion: variant?.promptVersion ?? DRAFT_PROMPT_VERSION,
   };
 
   if (!target.draft) {
+    // An id that only one new draft to this address can have, so two requests cannot both save.
+    const id = recordId(`draft:${target.method.id}:${await draftsEverTo(client, target.method.id)}`);
+    // Claude takes a while: an opt-out or another draft recorded meanwhile wins.
+    const now = await loadTarget(client, input);
+
+    if (now.blocker || now.existingDraftId) {
+      throw new Error(now.blocker ?? 'A draft to this address appeared while Claude was writing, so nothing was saved.');
+    }
+
     const draftId = await createRecord(client, 'outreachMessage', {
+      id,
       ...record,
       draftVersion: 1,
       contactMethodId: target.method.id,
@@ -379,7 +418,14 @@ export const saveDraft = async (
   const draftVersion = (current.draftVersion ?? 1) + (unchanged ? 0 : 1);
 
   if (!unchanged) {
-    await updateRecord(client, 'outreachMessage', current.id, { ...next, draftVersion });
+    // A fact check of the old text must not stand beside the new one.
+    const evidence = staleEvidence(current.evidence, next.subject, next.body);
+
+    await updateRecord(client, 'outreachMessage', current.id, {
+      ...next,
+      draftVersion,
+      ...(evidence === undefined ? {} : { evidence }),
+    });
   }
 
   return { ...next, draftVersion };

@@ -7,7 +7,10 @@ import { readAll } from 'src/ai/crm';
 import { type AiSettings } from 'src/ai/settings';
 import { createRecord, type CrmClient, updateRecord } from 'src/discovery/crm';
 
-export type TaskType = 'RESEARCH' | 'DRAFT';
+export type TaskType = 'RESEARCH' | 'DRAFT' | 'CHECK' | 'TRIAGE' | 'REPLY' | 'INTERVIEW';
+
+// Refused before anything was sent to Claude.
+export class BudgetStopError extends Error {}
 
 // Calendar month in India, like the sending limit.
 const IST_OFFSET_MS = 5.5 * 60 * 60 * 1000;
@@ -96,7 +99,7 @@ export const reserveBudget = async (
 
     await updateRecord(client, 'aiUsage', id, { state: 'REFUSED', estimatedCostUsd: 0 });
 
-    throw new Error(
+    throw new BudgetStopError(
       `The AI budget stop is reached: $${spent.toFixed(2)} spent this month (estimate)${held > 0 ? ` and $${held.toFixed(2)} is held for tasks still running,` : ','} and this task could cost up to $${estimate.toFixed(2)}. The stop is $${settings.hardStopUsd}. Nothing was sent to Claude.`,
     );
   }
