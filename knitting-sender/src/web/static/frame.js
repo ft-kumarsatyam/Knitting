@@ -2,6 +2,9 @@
 // 1. Uncovered-button check: a change button turns on only after the browser reports it fully
 //    visible, not covered, not faded and not transformed, for MIN_VISIBLE_MS (IntersectionObserver v2).
 //    The CRM page around this frame cannot run code here, so it cannot turn a button on.
+//    A button can name more elements in data-guard-needs (ids), such as the recipient and subject it
+//    approves: all of them must be fully visible with it. A CRM page that crops the frame down to the
+//    button alone keeps it off (review finding M1). A named element missing from the page keeps it off.
 // 2. Sign-in hand-over: the password is typed in the sender's own window; that window passes a
 //    one-time token back to this frame, accepted only from a window of the sender's own origin.
 'use strict';
@@ -17,7 +20,7 @@
   var TEXT = {
     checking: 'Checking that nothing covers this button…',
     ready: 'Ready.',
-    covered: 'Knitting cannot confirm that nothing covers this button, so it stays off here.',
+    covered: 'Knitting cannot confirm that nothing covers this button and the details beside it, so it stays off here.',
     unsupported: 'This browser cannot confirm that nothing covers this button, so it stays off inside Knitting.',
     working: 'Working…',
   };
@@ -34,11 +37,24 @@
     var mark = form ? form.querySelector('input[name="frame_guard"]') : null;
     var note = form ? form.querySelector('[data-guard-note]') : null;
 
-    if (!supported || !form || !mark) {
-      setNote(note, 'unsupported');
+    var ids = (button.getAttribute('data-guard-needs') || '').split(' ').filter(Boolean);
+    var needed = ids.map(function (id) {
+      return document.getElementById(id);
+    });
+    var missing = needed.some(function (element) {
+      return !element;
+    });
+
+    if (!supported || !form || !mark || missing) {
+      setNote(note, missing ? 'covered' : 'unsupported');
       return;
     }
 
+    var watched = [button].concat(needed);
+    // Per element: has the browser last reported it fully visible? Unreported counts as not visible.
+    var visible = watched.map(function () {
+      return false;
+    });
     var visibleSince = 0;
     var timer = 0;
     var ready = function () {
@@ -57,9 +73,15 @@
 
     var observer = new IntersectionObserver(
       function (entries) {
-        var entry = entries[entries.length - 1];
+        entries.forEach(function (entry) {
+          var at = watched.indexOf(entry.target);
 
-        if (entry.isVisible && entry.intersectionRatio >= 0.99) {
+          if (at >= 0) visible[at] = Boolean(entry.isVisible) && entry.intersectionRatio >= 0.99;
+        });
+
+        var all = visible.every(Boolean);
+
+        if (all) {
           if (!visibleSince) {
             visibleSince = performance.now();
             timer = window.setTimeout(function () {
@@ -77,7 +99,9 @@
       { threshold: [1], trackVisibility: true, delay: 100 },
     );
 
-    observer.observe(button);
+    watched.forEach(function (element) {
+      observer.observe(element);
+    });
 
     form.addEventListener('submit', function (event) {
       if (event.submitter && event.submitter !== button) return;

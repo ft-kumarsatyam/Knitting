@@ -46,7 +46,7 @@ export const shellFor = async (
   title: string,
   current: Shell['current'],
   crumbs: Shell['crumbs'],
-  frame: { embedded: boolean; path: string } = { embedded: false, path: '/' },
+  frame: { embedded: boolean; path: string; shown?: string } = { embedded: false, path: '/' },
 ): Promise<Shell> => {
   const [settings, quota, messages] = await Promise.all([
     ctx.service.settings(),
@@ -62,6 +62,7 @@ export const shellFor = async (
     crmUrl: ctx.crmPublicUrl,
     embedded: frame.embedded,
     path: frame.path,
+    shown: frame.shown,
     needsOwnerCount: messages.filter((m) => ['unknown', 'approved', 'pending_approval'].includes(m.status)).length,
     strip: {
       sendingEnabled: settings.sendingEnabled,

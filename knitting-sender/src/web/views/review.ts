@@ -1,5 +1,5 @@
 import type { MessageStatus } from '../../core/states.ts';
-import { aiCheckNotice } from '../ai-check.ts';
+import { aiCheckNotice, factCheckIsStale } from '../ai-check.ts';
 import { STATUS_WORDS, verificationWord } from '../format.ts';
 import { html, marked, type SafeHtml } from '../html.ts';
 import { guardedSubmit, hiddenCsrf, page, statusTag, type Banner, type Shell } from './layout.ts';
@@ -178,6 +178,18 @@ const step2Block = (m: ReviewModel): SafeHtml => {
   }
 };
 
+/**
+ * What Approve approves, right beside the button (review finding M1): whatever part of the page shows the
+ * button also shows the recipient and subject. Inside the frame the button stays off unless both are
+ * fully visible too, so a CRM page cannot crop the frame down to the button alone.
+ */
+const approveWhat = (m: ReviewModel): SafeHtml => html`<dl class="kv approve-what">
+  <dt>To</dt><dd id="approve-to">${marked(m.to)}</dd>
+  <dt>Subject</dt><dd id="approve-subject">${m.subject === '' ? html`<span class="tertiary">No subject</span>` : bodyWithMarkers(m.subject)}</dd>
+</dl>`;
+
+const approveLabel = (m: ReviewModel): SafeHtml => html`Approve this version for ${marked(m.to)}`;
+
 export const reviewPage = (m: ReviewModel): string => {
   const status = STATUS_WORDS[m.status];
   const verification = verificationWord(m.verification);
@@ -216,14 +228,15 @@ export const reviewPage = (m: ReviewModel): string => {
       <p class="small tertiary card-footer">${m.words} words · <a href="${m.editUrl}" target="_blank" rel="noopener noreferrer">Edit in Knitting ↗</a></p>
     </section>
     <aside class="card decision" aria-label="Decision">
-      ${aiCheckNotice(m.evidence)}<div class="step step-approve"><span class="label">Step 1 · Approve</span>
+      ${aiCheckNotice(m.evidence, m)}<div class="step step-approve"><span class="label">Step 1 · Approve</span>
         <p>${m.step1.text}</p>
         ${m.step1.approve
           ? html`<form method="post" action="/messages/${m.id}/approve">${hiddenCsrf(m.shell.csrf)}
               <input type="hidden" name="contentHash" value="${m.contentHash}">
+              ${approveWhat(m)}
               ${m.step1.approveDisabledReason
-                ? html`<button class="button accent" type="submit" disabled>Approve this version</button>`
-                : guardedSubmit(m.shell, 'Approve this version', 'accent')}
+                ? html`<button class="button accent wrap" type="submit" disabled>${approveLabel(m)}</button>`
+                : guardedSubmit(m.shell, approveLabel(m), 'accent', { arm: true, wrap: true, needs: ['approve-to', 'approve-subject'] })}
             </form>
             ${m.step1.approveDisabledReason ? html`<p class="small">${m.step1.approveDisabledReason}</p>` : ''}`
           : ''}
@@ -253,6 +266,9 @@ export const reviewPage = (m: ReviewModel): string => {
     <h3 class="label-heading">Facts from your profile</h3>
     <p>${m.factsUsed ? html`<span class="prewrap">${marked(m.factsUsed)}</span>` : html`<span class="tertiary">No profile facts recorded. This draft was written by hand.</span>`}</p>
     <h3 class="label-heading">Evidence</h3>
+    ${m.evidence && factCheckIsStale(m.evidence, m)
+      ? html`<p class="small warning-text">The fact check line below was made for different text, so it is out of date. Run the fact check again in Knitting before you approve.</p>`
+      : ''}
     <p>${m.evidence ? html`<span class="prewrap">${marked(m.evidence)}</span>` : html`<span class="tertiary">No evidence attached. Check the email makes no claim you cannot back up.</span>`}</p>
   </section>
   <section><h2>History</h2>

@@ -77,12 +77,32 @@ describe('reading a reply', () => {
     ['Please unsubscribe me.', 'OPT_OUT'],
     ['Do not contact me again', 'OPT_OUT'],
     ['Stop emailing me.', 'OPT_OUT'],
+    // Review finding L3: more ways people say it.
+    ['I would like to opt out.', 'OPT_OUT'],
+    ['Please opt-out my address.', 'OPT_OUT'],
+    ['Take me off your list.', 'OPT_OUT'],
+    ['Please take me off the mailing list', 'OPT_OUT'],
+    ["Don't reach out again.", 'OPT_OUT'],
+    ['Do not reach out to me.', 'OPT_OUT'],
+    ['Stop reaching out, thanks.', 'OPT_OUT'],
+    ['Leave me alone.', 'OPT_OUT'],
     ['Mail Delivery Subsystem: Address not found', 'BOUNCED'],
   ])('suggests %s means no answer, whatever Claude says', async (text, outcome) => {
     const result = await ask(setUpReply(), text);
 
     expect(result.outcome).toBe(outcome);
     expect(result.answer).toBe('');
+  });
+
+  it('drafts no answer to a person marked Do not contact, whatever Claude says (L3)', async () => {
+    const set = setUpReply({}, {
+      people: [{ id: 'person-1', companyId: 'company-1', name: { firstName: 'Asha', lastName: 'Rao' }, contactStatus: 'DO_NOT_CONTACT' }],
+    });
+    const result = await ask(set, 'Sure, when are you free?');
+
+    expect(result.answer).toBe('');
+    expect(result.toDecide).toEqual([]);
+    expect(result.warnings.join(' ')).toContain('Do not contact');
   });
 
   it('withholds an answer with a link or address that no fact has', async () => {

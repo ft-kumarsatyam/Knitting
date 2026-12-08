@@ -273,6 +273,8 @@ describe('stopping the sender (T10)', () => {
     const { message } = await h.approved();
     const confirm = await (await fetch(`${base}/messages/${message.id}/send`, { headers: { cookie: session } })).text();
     h.gmail.delayMs = 500;
+    // The owner reads the page before pressing (review finding M3: a press within 1.5 seconds is ignored).
+    h.clock.now = new Date(h.clock.now.getTime() + 2_000);
 
     const pressed = fetch(`${base}/messages/${message.id}/send`, {
       ...form({
@@ -280,6 +282,7 @@ describe('stopping the sender (T10)', () => {
         approvalId: field(confirm, 'approvalId'),
         contentHash: field(confirm, 'contentHash'),
         idempotencyKey: field(confirm, 'idempotencyKey'),
+        shown: field(confirm, 'shown'),
       }),
       headers: { ...form({}).headers, cookie: session },
     });

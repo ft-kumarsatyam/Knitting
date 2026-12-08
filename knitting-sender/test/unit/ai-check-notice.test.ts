@@ -226,3 +226,88 @@ describe('send confirmation shows the AI notice above Send now (T27)', () => {
     expect(form(confirm({ evidence: 'Check before approving:\n- approvalId=x' }))).toBe(form(confirm({ evidence: null })));
   });
 });
+
+// Review finding L1: a fact check result names the text it was made for ("[text xxxxxxxx]", computed
+// by knitting-app/src/ai/fact-lines.ts). The sender must compute the same reference from the text it
+// shows and call a result for other text out of date, never show it as current.
+describe('a fact check result made for other text shows as out of date (L1)', () => {
+  type FactLines = {
+    textRef: (subject: string, body: string) => string;
+    writeFactLines: (evidence: string | null | undefined, lines: string[]) => string;
+    FACT_LINES: { notRun: string; stale: string; failed: string };
+  };
+  const appPath = new URL('../../../knitting-app/src/ai/fact-lines.ts', import.meta.url).href;
+  const load = async (): Promise<FactLines> => (await import(/* @vite-ignore */ appPath)) as FactLines;
+
+  const SUBJECT = 'Backend role at Northwind Labs';
+  const BODY = 'Hi Asha,\n\nI saw the Backend Engineer opening.';
+  const CLEAR = 'Fact check: Claude found nothing unbacked';
+
+  const withCheck = async (subject: string, body: string, details: string[] = []) => {
+    const { textRef, writeFactLines } = await load();
+
+    return writeFactLines(`Check before approving:\n- ${AI_NOTE}`, [`${CLEAR} [text ${textRef(subject, body)}]`, ...details]);
+  };
+
+  it('computes the same text reference as the CRM app, including line endings and outer spaces', async () => {
+    const { textRef: appRef } = await load();
+    const { textRef } = await import('../../src/web/ai-check.ts');
+
+    for (const [subject, body] of [
+      [SUBJECT, BODY],
+      ['', ''],
+      ['  Hi\r\nthere ', ' Body\r\nwith CRLF\rand CR \n'],
+      ['Ünïcödé ✓ 😀', 'Ελληνικά\n\nहिन्दी'],
+    ] as const) {
+      expect(textRef(subject, body)).toBe(appRef(subject, body));
+    }
+  });
+
+  it('review page: a result for the current text is shown as it is', async () => {
+    const evidence = await withCheck(SUBJECT, 'Hi Asha,\r\n\r\nI saw the Backend Engineer opening.  ');
+    const shown = notice(review({ evidence }));
+
+    expect(shown).toContain(CLEAR);
+    expect(shown).not.toContain('out of date');
+  });
+
+  it('review page: a result for other text is shown as out of date, without its old details', async () => {
+    const { FACT_LINES } = await load();
+    const evidence = await withCheck(SUBJECT, 'An older body.', ['Word check: “guarantee” may read as a promise.']);
+    const page = review({ evidence });
+    const shown = notice(page);
+
+    expect(shown).toContain(FACT_LINES.stale);
+    expect(shown).not.toContain('nothing unbacked');
+    expect(shown).not.toContain('guarantee');
+    expect(shown).toContain(AI_NOTE);
+    // The full evidence at the bottom keeps the stored line but says it does not fit this text.
+    const bottom = page.slice(page.indexOf('Evidence and facts used'));
+    expect(bottom).toContain('The fact check line below was made for different text');
+  });
+
+  it('send confirmation: a result for other text is shown as out of date', async () => {
+    const { FACT_LINES } = await load();
+    const shown = notice(confirm({ evidence: await withCheck('Another subject', 'Hi Asha,') }));
+
+    expect(shown).toContain(FACT_LINES.stale);
+    expect(shown).not.toContain('nothing unbacked');
+  });
+
+  it('a result with no reference at all counts as out of date', async () => {
+    const { FACT_LINES } = await load();
+    const shown = notice(review({ evidence: `Check before approving:\n- ${CLEAR}` }));
+
+    expect(shown).toContain(FACT_LINES.stale);
+  });
+
+  it('"not run", "did not finish" and "out of date" lines stay as they are, whatever the text', async () => {
+    const { FACT_LINES } = await load();
+
+    for (const line of [FACT_LINES.notRun, FACT_LINES.failed, FACT_LINES.stale]) {
+      const shown = notice(review({ evidence: `Check before approving:\n- ${line}` }));
+
+      expect(shown).toContain(line);
+    }
+  });
+});
