@@ -1,5 +1,7 @@
 # Morning report
 
+> **Update 06:05:** milestones 1 and 2 pass. Milestone 3 (AI research and drafts) is merged and its 528 tests pass, but it has not been installed or tried in a browser yet; review and testing are running.
+
 Updated 2026-12-08 06:05 IST. **Milestone 1 passes. Milestone 2 passes** (tested at app 0.6.3). Both were tested on your Mac with fakes: no real email has been sent and no real job board, feed or checker has been contacted. Details: `ACCEPTANCE.md`.
 
 One thing is not clean: the command `npm run test:integration` stops one test short when run in one go, because the CRM allows 100 requests a minute. Every test passes when its two files run one at a time. No test gave a wrong result. It is still to be fixed (T24).

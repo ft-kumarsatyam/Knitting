@@ -20,8 +20,9 @@ The lead updates this after every agent finishes, so a new session can continue 
 | M2 | fix branches | merged; app 421, sender 471 tests pass (lead re-ran); migration 004 applied | `git log` | | App 0.6.3. |
 | M2 | tester (0.6.2) | done: functions work, M1 regression passes, **M2 not passed**: T14 unchecked address (fix now merged, untested live) | | G3 open | New low: T15 (probably fixed by the merge), T16 double SIGINT, T17 install-app on other ports, T18 to T22 screen polish. |
 | M2 | backend (T16), devops (T17) | fixed and committed; sender 476 tests pass | `5658c36` and next | | |
-| M2 | tester retest (address rule) | running | | G3 | |
-| M3 | ai | built; 528 tests pass (agent result) | `71a9322` on `m3-ai`, not merged | G4 | App 0.7.0. After merge: `yarn install` in knitting-app (new `@anthropic-ai/sdk`). Never installed or run with a real key. AI's write limits are enforced by code, not the CRM role. Then reviewer and tester. |
+| M2 | tester retest | **M2 passes** (everything external faked) | see git log | G3 | New low: T23 unstated origin stored as OTHER and accepted after a hand check; T24 integration tests hit the CRM's 100 requests a minute; T25 install-app refuses the same version twice. |
+| M3 | ai | merged; app 528 tests pass (lead re-ran) | see git log | G4 | App 0.7.0. Never installed or run with a real key. |
+| M3 | reviewer, tester | running | | G4 | Then fixes, then M4. |
 | M2 | reviewer (sender changes) | done: 423 tests pass; nothing critical, high or medium | | G2 still passes | For M4 backend: L-A suppression remove page should show and post the listed entry and audit it; L-D block or warn on 'not sent' when a Gmail id is stored; stop-race note. L-B does not affect the owner's database (002 applied while empty). |
 | M1 leftovers | devops (T9) | fixed for `knitting.sh stop` (tested on a throwaway) | next commit | | Plain `docker stop` and a reboot are still affected. Use `knitting.sh stop` (with KNITTING_NAME for copies). Leftover `knitting-t-t9`: removal was denied to the agent, so it is in OWNER_TASKS. |
 | M1 leftovers | backend (T10, T12) | fixed; 423 tests pass (lead re-ran) | next commit | | Ctrl+C not yet tried on a real `npm start`: tester to confirm. |

@@ -3,9 +3,9 @@
 node_modules/
 dist/
 .twenty/
-.yarn/cache/
-.yarn/unplugged/
-.yarn/install-state.gz
+**/.yarn/cache/
+**/.yarn/unplugged/
+**/.yarn/install-state.gz
 .env
 .env.*
 *.env
