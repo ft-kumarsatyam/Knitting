@@ -28,6 +28,7 @@ describe('outreach message', () => {
     expect(names.sort()).toEqual(
       [
         'subject', 'body', 'draftVersion', 'contactMethod', 'pipelineEntry', 'factsUsed', 'evidence',
+        'removedFactIds',
         'promptVersion', 'model', 'senderStatus', 'sentAt', 'gmailMessageId', 'gmailThreadId',
       ].sort(),
     );
@@ -36,7 +37,9 @@ describe('outreach message', () => {
   it('keeps the sender copies read-only on screen and the draft editable', () => {
     const readOnly = fields.filter((candidate: any) => candidate.isUIEditable === false);
 
-    expect(readOnly.map(({ name }) => name)).toEqual(['senderStatus', 'sentAt', 'gmailMessageId', 'gmailThreadId']);
+    expect(readOnly.map(({ name }) => name)).toEqual([
+      'removedFactIds', 'senderStatus', 'sentAt', 'gmailMessageId', 'gmailThreadId',
+    ]);
   });
 
   it('starts as draft version 1 with every sender state of CONTRACT.md section 5', () => {

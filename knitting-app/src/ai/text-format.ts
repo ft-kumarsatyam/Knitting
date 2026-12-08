@@ -5,19 +5,18 @@ const SECTIONS = {
   offered: 'Also given to Claude, not reported as used:',
   removed: 'Removed by you for this draft:',
 };
-// The server keeps these out of every redraft. Wording can change; ids do not.
+// Drafts saved by 0.7.2 and earlier carry the removed ids as a line of this text. Read, never written.
 const REMOVED_IDS = 'Kept out of redrafts:';
 
 export type FactSections = { used: string[]; offered: string[]; removed: string[]; removedIds?: string[] };
 
 const list = (items: string[]) => items.map((item) => `- ${item}`).join('\n');
 
-export const formatFacts = ({ used, offered, removed, removedIds = [] }: FactSections): string =>
+export const formatFacts = ({ used, offered, removed }: Omit<FactSections, 'removedIds'>): string =>
   [
     list(used),
     offered.length > 0 && `${SECTIONS.offered}\n${list(offered)}`,
     removed.length > 0 && `${SECTIONS.removed}\n${list(removed)}`,
-    removedIds.length > 0 && `${REMOVED_IDS} ${removedIds.join(', ')}`,
   ]
     .filter(Boolean)
     .join('\n');

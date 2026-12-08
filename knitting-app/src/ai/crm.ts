@@ -6,7 +6,7 @@
 // send anything; only the Knitting sender can, with its own sign-in.
 import { type CrmClient, listRecords } from 'src/discovery/crm';
 
-const DRAFT_TEXT = ['subject', 'body', 'draftVersion', 'factsUsed', 'evidence', 'promptVersion', 'model'];
+const DRAFT_TEXT = ['subject', 'body', 'draftVersion', 'factsUsed', 'removedFactIds', 'evidence', 'promptVersion', 'model'];
 const RESEARCH = [
   'name', 'summary', 'recommendation', 'score', 'roleScore', 'skillsScore', 'companyScore', 'hiringScore',
   'contactScore', 'explanation', 'hiringSignals', 'technologySignals', 'unknowns', 'evidence', 'factsUsed',

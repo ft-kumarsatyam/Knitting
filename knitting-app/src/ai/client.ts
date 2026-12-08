@@ -3,6 +3,7 @@
 import Anthropic from '@anthropic-ai/sdk';
 
 import { AI_MODEL, type TokenUsage } from 'src/ai/cost';
+import { redactKeys } from 'src/ai/redact';
 
 export type AiRequest = {
   system: string;
@@ -34,7 +35,7 @@ export class AiCallError extends Error {
 const API_URL = 'https://api.anthropic.com';
 export const REQUEST_TIMEOUT_MS = 150_000;
 
-const describeError = (error: unknown): AiCallError => {
+const describeError = (error: unknown, apiKey: string): AiCallError => {
   if (error instanceof Anthropic.AuthenticationError) {
     return new AiCallError('Claude refused the API key. Check it in the Knitting app settings.', 'no');
   }
@@ -45,7 +46,7 @@ const describeError = (error: unknown): AiCallError => {
     return new AiCallError('Claude is limiting requests, or the spend cap is reached. Try again later.', 'no');
   }
   if (error instanceof Anthropic.BadRequestError || error instanceof Anthropic.NotFoundError) {
-    return new AiCallError(`Claude did not accept the request: ${error.message.slice(0, 200)}`, 'no');
+    return new AiCallError(`Claude did not accept the request: ${redactKeys(error.message, apiKey).slice(0, 200)}`, 'no');
   }
   if (error instanceof Anthropic.APIConnectionError) {
     return new AiCallError('Claude did not answer in time. It may still have been charged.', 'maybe');
@@ -94,7 +95,7 @@ export const claudeClient = ({ apiKey, fetch }: { apiKey: string; fetch?: typeof
           output_config: { effort: 'medium', format: { type: 'json_schema', schema } },
         });
       } catch (error) {
-        throw describeError(error);
+        throw describeError(error, apiKey);
       }
 
       // After a fallback, only the text that follows the last switch is the answer.

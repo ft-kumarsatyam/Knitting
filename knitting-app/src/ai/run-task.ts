@@ -2,6 +2,7 @@
 import { reserveBudget, type TaskType } from 'src/ai/budget';
 import { AiCallError, type AiClient, type AiRequest } from 'src/ai/client';
 import { AI_MODEL, worstCaseCostUsd } from 'src/ai/cost';
+import { redactKeys } from 'src/ai/redact';
 import { type AiSettings, KEY_HELP } from 'src/ai/settings';
 import { type CrmClient } from 'src/discovery/crm';
 
@@ -47,7 +48,10 @@ export const runTask = async <TResult>(
     response = await ai.complete(task.request);
   } catch (error) {
     const known = error instanceof AiCallError;
-    const message = known ? error.message : 'Claude could not finish the request. It may still have been charged.';
+    const message = redactKeys(
+      known ? error.message : 'Claude could not finish the request. It may still have been charged.',
+      context.settings.apiKey,
+    );
 
     await (known && error.billed === 'no' ? reservation.notCharged(message) : reservation.unknown(message));
 

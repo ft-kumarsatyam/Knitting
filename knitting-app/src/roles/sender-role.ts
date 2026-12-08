@@ -29,6 +29,7 @@ export const SENDER_LOCKED_FIELDS = [
   'contactMethod',
   'pipelineEntry',
   'factsUsed',
+  'removedFactIds',
   'evidence',
   'promptVersion',
   'model',

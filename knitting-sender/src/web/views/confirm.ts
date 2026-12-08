@@ -1,3 +1,4 @@
+import { aiCheckNotice } from '../ai-check.ts';
 import { verificationWord } from '../format.ts';
 import { html, verbatim, type SafeHtml } from '../html.ts';
 import { hiddenCsrf, page, type Shell } from './layout.ts';
@@ -21,6 +22,8 @@ export type SendConfirmModel = {
   approvalId: string;
   contentHash: string;
   idempotencyKey: string;
+  /** The draft's evidence text, only for its "Check before approving" lines (T27). Decides nothing. */
+  evidence?: string | null;
 };
 
 export const sendConfirmPage = (m: SendConfirmModel): string => {
@@ -41,6 +44,7 @@ export const sendConfirmPage = (m: SendConfirmModel): string => {
       This uses 1 of your 400 emails for ${m.monthLabel}.
       After sending: ${m.usedAfter} used, ${m.leftAfter} left. Today: ${m.todayAfter} of ${m.pace}.
     </section>
+    ${aiCheckNotice(m.evidence)}
     ${m.warnings.length ? html`<section><h2>Before you send:</h2><ul>${m.warnings.map((w) => html`<li>${w}</li>`)}</ul></section>` : ''}
     ${m.blocker
       ? html`<div class="callout warning" role="alert"><span class="title">Something changed since you opened this page: ${m.blocker.replace(/\.$/, '')}. Nothing was sent.</span></div>

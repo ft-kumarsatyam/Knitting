@@ -20,7 +20,7 @@ The sender pulls; the CRM never calls a send or approve endpoint.
 CRM unreachable at step 3 means no send.
 
 ## 3. CRM object `outreachMessage` (new)
-`subject`, `body` (plain text), `draftVersion`, relations to contact method and pipeline entry, `factsUsed`, `evidence`, `promptVersion`, `model`, and read-only copies `senderStatus`, `sentAt`, `gmailMessageId`, `gmailThreadId`.
+`subject`, `body` (plain text), `draftVersion`, relations to contact method and pipeline entry, `factsUsed`, `evidence`, `promptVersion`, `model`, `removedFactIds` (hidden, read-only), and read-only copies `senderStatus`, `sentAt`, `gmailMessageId`, `gmailThreadId`.
 
 ## 3a. When an address may be sent to
 The CRM label alone is not enough. At approve, send confirmation and inside the send checks, all must hold on a fresh read of the contact method:

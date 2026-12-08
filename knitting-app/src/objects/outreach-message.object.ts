@@ -43,6 +43,14 @@ export default defineObject({
       label: 'Facts used',
       universalSettings: { displayedMaxRows: 10 },
     },
+    // Ids of facts the owner removed, kept apart from "Facts used" so that text stays readable.
+    {
+      universalIdentifier: ID.removedFactIds,
+      name: 'removedFactIds',
+      type: FieldType.TEXT,
+      label: 'Removed fact IDs',
+      isUIEditable: false,
+    },
     {
       universalIdentifier: ID.evidence,
       name: 'evidence',

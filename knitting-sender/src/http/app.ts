@@ -488,6 +488,7 @@ export const buildApp = async (deps: AppDeps): Promise<FastifyInstance> => {
         from: service.testMode ? `${message.fromAddress} (test mode)` : message.fromAddress,
         subject: message.subject,
         body: message.body,
+        evidence: message.evidence,
         monthLabel: monthLabel(data.quota.monthKey),
         usedAfter: used + 1,
         leftAfter: Math.max(0, data.quota.remaining - 1),

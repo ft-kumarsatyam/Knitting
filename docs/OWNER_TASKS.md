@@ -18,6 +18,7 @@ Agents add exact file names and setting names here as they build.
   2. At http://localhost:2020, Settings > Developers: create a new API key and choose the role "Knitting sender", not Admin.
   3. Put that key only in the sender's settings, setting `KNITTING_CRM_API_KEY` in `knitting-sender/.env.local`, and switch the sender from the fake CRM: `cd knitting-sender && read -rs K && printf 'KNITTING_CRM_MODE=twenty\nKNITTING_CRM_API_KEY=%s\n' "$K" >> .env.local; unset K` (paste the key, Enter; nothing is shown). Restart the sender. Optional: `KNITTING_CRM_URL` if the CRM is not at http://localhost:2020.
   - If you made the role before app 0.6.0, run step 1 again: it now also locks `deletedAt`, `position`, `createdAt` and `createdBy`.
+  - If you made the role before app 0.7.3, install 0.7.3 and then run step 1 again: it locks the new draft field `removedFactIds`. Until then the sender's key can write that field. The same API key keeps working.
   - Limits of this role: it can read every field of people, contact methods and drafts, workspace member records and the CRM's AI chat thread lists; it can write the four sender fields on any draft.
 - [ ] Add your Claude API key (needs app 0.7.0 or later). Without it everything else works.
   1. In the Anthropic Console, check that API credit is active in that organisation (a Claude chat or Claude Code plan is not API credit) and leave auto-reload off. If you can, create a separate workspace and key for Knitting, with a spend limit there too.

@@ -5,6 +5,7 @@ import { type AiClient } from 'src/ai/client';
 import { AI_MODEL } from 'src/ai/cost';
 import { guardAiClient, readAll } from 'src/ai/crm';
 import { createDraft, prepareDraft, saveDraft } from 'src/ai/draft';
+import { redactKeys } from 'src/ai/redact';
 import { overrideScore, runResearch } from 'src/ai/research';
 import { type AiContext } from 'src/ai/run-task';
 import { readAiSettings } from 'src/ai/settings';
@@ -112,6 +113,6 @@ export const handleAiRequest = async (
     const key = dependencies.settings.KNITTING_CLAUDE_API_KEY?.trim();
     const message = error instanceof Error ? error.message : 'Something went wrong.';
 
-    return { ok: false, error: (key ? message.split(key).join('[key]') : message).slice(0, 400) };
+    return { ok: false, error: redactKeys(message, key).slice(0, 400) };
   }
 };

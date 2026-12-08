@@ -273,7 +273,7 @@ describe('L-1: a removed fact stays removed', () => {
     expect(factTexts(set)).not.toContain('Redis');
     await createDraft(contextOf(set), { draftId });
     expect(factTexts(set)).not.toContain('Redis');
-    expect(parseFacts(set.tables.outreachMessages[0].factsUsed).removedIds).toEqual(['skill:redis']);
+    expect(set.tables.outreachMessages[0].removedFactIds).toBe('skill:redis');
   });
 
   it('after the fact was reworded, matched by id', async () => {
@@ -312,7 +312,7 @@ describe('L-1: a removed fact stays removed', () => {
 
     await createDraft(contextOf(set), { draftId: 'draft-1' });
     expect(factTexts(set)).not.toContain('Redis');
-    expect(parseFacts(set.tables.outreachMessages[0].factsUsed).removedIds).toEqual(['skill:redis']);
+    expect(set.tables.outreachMessages[0].removedFactIds).toBe('skill:redis');
   });
 });
 

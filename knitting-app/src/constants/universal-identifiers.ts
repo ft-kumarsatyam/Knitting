@@ -183,6 +183,7 @@ export const FIELD_IDS = {
     sentAt: 'cbaa7262-f788-46f9-bcdc-4661d059b3a4',
     gmailMessageId: '29fa774f-a246-4bb4-b2aa-6af21f6fed1b',
     gmailThreadId: 'c37ee006-4eb0-4f87-87c7-f46b0766a0d3',
+    removedFactIds: 'b71e4c39-2a85-4f16-9d0b-5e3a7c8f1d24',
   },
   company: {
     careersLink: '0a2f4b77-6b37-4c2d-97a4-cffb75de90a1',

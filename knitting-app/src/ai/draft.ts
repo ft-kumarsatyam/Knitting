@@ -35,10 +35,17 @@ export const AI_NOTE =
 
 const NEEDS_TEXT = 'A draft needs a subject and a body. Nothing was saved.';
 
-// Facts the owner removed from this draft, by id. A draft saved before ids were recorded
-// has only the wording to go by.
-const removedFactIds = (factsUsed: string | null | undefined, facts: Fact[]): string[] => {
-  const { removed, removedIds } = parseFacts(factsUsed);
+// Facts the owner removed from this draft, by id: wording can change, ids do not. A draft
+// saved by 0.7.2 has them inside "Facts used", and an older one has only the wording.
+const removedFactIds = (
+  draft: { removedFactIds?: string | null; factsUsed?: string | null } | undefined,
+  facts: Fact[],
+): string[] => {
+  const stored = draft?.removedFactIds?.split(/[,\s]+/).filter(Boolean);
+
+  if (stored?.length) return stored;
+
+  const { removed, removedIds } = parseFacts(draft?.factsUsed);
 
   return removedIds ?? facts.filter((fact) => removed.includes(fact.text)).map((fact) => fact.id);
 };
@@ -52,6 +59,7 @@ const DRAFT_FIELDS = {
   senderStatus: true,
   draftVersion: true,
   factsUsed: true,
+  removedFactIds: true,
   evidence: true,
   contactMethodId: true,
   pipelineEntryId: true,
@@ -161,7 +169,7 @@ export const prepareDraft = async (client: CrmClient, input: DraftInput) => {
   const target = await loadTarget(client, input);
   const supplied = await loadSupplied(client, target, input.jobOpeningId);
   const { facts } = await loadCandidateFacts(client);
-  const removed = removedFactIds(target.draft?.factsUsed, facts);
+  const removed = removedFactIds(target.draft, facts);
   const offered = facts.filter((fact) => !removed.includes(fact.id));
   const jobs = target.companyId
     ? await readAll(client, 'jobOpenings', { name: true, listingState: true }, { companyId: { eq: target.companyId } })
@@ -217,7 +225,7 @@ export const createDraft = async (
   const candidate = await loadCandidateFacts(client);
   // What was removed before stays removed, whatever this request says.
   const excluded = new Set([
-    ...removedFactIds(target.draft?.factsUsed, candidate.facts),
+    ...removedFactIds(target.draft, candidate.facts),
     ...strings(input.excludedFactIds).filter((id) => candidate.facts.some((fact) => fact.id === id)),
   ]);
   // A removed fact is left out of the prompt, not merely out of the list shown.
@@ -303,8 +311,8 @@ export const createDraft = async (
       used: facts.filter((fact) => used.has(fact.id)).map((fact) => fact.text),
       offered: facts.filter((fact) => !used.has(fact.id)).map((fact) => fact.text),
       removed: candidate.facts.filter((fact) => excluded.has(fact.id)).map((fact) => fact.text),
-      removedIds: [...excluded],
     }),
+    ...(excluded.size > 0 ? { removedFactIds: [...excluded].join(', ') } : {}),
     evidence: [
       section('Check before approving:', [AI_NOTE, ...warnings]),
       section('Evidence the draft relies on:', usedEvidence.map(describeEvidence)),

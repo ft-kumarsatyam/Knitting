@@ -1,4 +1,5 @@
 import type { MessageStatus } from '../../core/states.ts';
+import { aiCheckNotice } from '../ai-check.ts';
 import { STATUS_WORDS, verificationWord } from '../format.ts';
 import { html, marked, type SafeHtml } from '../html.ts';
 import { hiddenCsrf, page, statusTag, type Banner, type Shell } from './layout.ts';
@@ -215,7 +216,7 @@ export const reviewPage = (m: ReviewModel): string => {
       <p class="small tertiary card-footer">${m.words} words · <a href="${m.editUrl}" target="_blank" rel="noopener noreferrer">Edit in Knitting ↗</a></p>
     </section>
     <aside class="card decision" aria-label="Decision">
-      <div class="step step-approve"><span class="label">Step 1 · Approve</span>
+      ${aiCheckNotice(m.evidence)}<div class="step step-approve"><span class="label">Step 1 · Approve</span>
         <p>${m.step1.text}</p>
         ${m.step1.approve
           ? html`<form method="post" action="/messages/${m.id}/approve">${hiddenCsrf(m.shell.csrf)}

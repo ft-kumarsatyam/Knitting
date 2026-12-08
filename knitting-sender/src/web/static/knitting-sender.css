@@ -155,6 +155,9 @@ code, .mono { font-family: var(--mono); font-size: 12px; }
 .checks .blocked > span[aria-hidden], .checks .blocked strong { color: var(--danger-text); }
 .checks .warning > span[aria-hidden], .checks .warning strong { color: var(--warning-text); }
 .blockers { margin: 4px 0 0; padding-left: 18px; }
+/* T27: the "Check before approving" lines from the draft, shown above Approve and Send. */
+.ai-check ul { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 4px; overflow-wrap: anywhere; }
+.ai-check p { margin: 6px 0 0; }
 .step { display: flex; flex-direction: column; gap: 6px; }
 .step .label { font-size: 11px; text-transform: uppercase; letter-spacing: 0.04em; color: var(--t-font-color-tertiary); }
 /* Decoration only: the text carries the numbers, and nearing the limit stays gray. */
