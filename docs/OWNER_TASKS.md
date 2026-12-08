@@ -14,13 +14,7 @@ In order: urgent, before real use, before going live, optional cleanup. Agents a
 ## 2. Before real use
 
 ### 2a. Set up, in this order
-- [ ] Rebuild your local CRM once. It was built before the CRM admin panel was locked out of mail and code settings, it still has the code interpreter on, and it predates a licence fix in the branding step. In the project folder:
-  1. `./local/knitting.sh backup`, then `./local/knitting.sh stop` (the backup needs the CRM and the sender database running: if you stopped them, run `./local/knitting.sh up` first)
-  2. `docker tag knitting-local:2.70.0 knitting-local:2.70.0-before` (keeps the old image)
-  3. `docker rm knitting` (the container only; your records stay in the volumes `knitting-db` and `knitting-files`. Never remove those.)
-  4. `docker build -t knitting-local:2.70.0 local && ./local/knitting.sh start`
-  5. Check: `docker logs knitting 2>&1 | grep -m1 "environment variables only"` prints a line. Sign in and open a record.
-  - You may have to sign in again, and background jobs still waiting are dropped. Anything you changed on the CRM's admin configuration page stops applying. Tried on 8 Dec on a throwaway copy made from your current image: all records and files were unchanged, sign-in worked and step 5 printed its line. Your own CRM has not been rebuilt.
+- [x] Local CRM rebuilt on 8 Dec (you approved it): backup `local/backups/knitting-20261208-110507` taken first, record counts identical afterwards. The old image is kept as `knitting-local:2.70.0-before`.
 - [ ] Put Knitting into your CRM (it is not installed there yet): `./local/knitting.sh backup`, then sign in at http://localhost:2020 (or sign up), Settings > Developers: create an API key with the role Admin, then `./local/knitting.sh install-app` and paste it.
 - [ ] Fill in your candidate profile and mark which facts may be used in emails.
 - [ ] Set up the sender and your approval-page password. In a terminal: `cd knitting-sender && npm ci && npm run db:setup && npm run set-password` (asks for a login name and a password of 12 or more characters; nothing is shown as you type). Then `npm start` and open http://127.0.0.1:3100 (use 127.0.0.1, not localhost). Forgot it later? Run `npm run set-password` again.
