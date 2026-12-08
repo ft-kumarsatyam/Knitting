@@ -4,14 +4,15 @@ import { FIELD_IDS, OBJECT_IDS, VIEW_IDS } from 'src/constants/universal-identif
 
 const ID = FIELD_IDS.outreachMessage;
 
-// Fields on the draft record page. The subject is the record title, so it is not repeated here.
+// Fields on the draft record page. The subject is the record title, so it is not repeated here,
+// and the body is edited in the Draft widget above.
 export default defineView({
   universalIdentifier: VIEW_IDS['draft-record-fields'],
   name: 'Draft record page fields',
   objectUniversalIdentifier: OBJECT_IDS.outreachMessage,
   type: ViewType.FIELDS_WIDGET,
   fields: [
-    { universalIdentifier: '0bdf55b5-077b-4c7a-bebe-3292315501c7', fieldMetadataUniversalIdentifier: ID.body, position: 0, isVisible: true },
+    { universalIdentifier: '0bdf55b5-077b-4c7a-bebe-3292315501c7', fieldMetadataUniversalIdentifier: ID.body, position: 0, isVisible: false },
     { universalIdentifier: '8fb0dbd1-7d73-4d20-9c7b-51c349f0c13f', fieldMetadataUniversalIdentifier: ID.contactMethod, position: 1, isVisible: true },
     { universalIdentifier: 'c0f7734b-6d63-4f9f-bbe7-30da3cadf431', fieldMetadataUniversalIdentifier: ID.pipelineEntry, position: 2, isVisible: true },
     { universalIdentifier: '98692b19-468f-468a-8392-4ab4fdf41c5d', fieldMetadataUniversalIdentifier: ID.senderStatus, position: 3, isVisible: true },

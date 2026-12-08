@@ -1,6 +1,7 @@
 import { definePageLayout, PageLayoutTabLayoutMode } from 'twenty-sdk/define';
 
 import {
+  DRAFT_EDITOR_COMPONENT_ID,
   DRAFT_RECORD_PAGE_ID,
   OBJECT_IDS,
   REVIEW_AND_SEND_COMPONENT_ID,
@@ -31,11 +32,22 @@ export default definePageLayout({
             frontComponentUniversalIdentifier: REVIEW_AND_SEND_COMPONENT_ID,
           },
         },
+        // Replaces the native body field, which saves on Enter (DESIGN_SPEC 4.7).
+        {
+          universalIdentifier: 'b8f4c1a2-6d37-4a59-8e10-2c9a5f7d4e68',
+          title: 'Draft',
+          type: 'FRONT_COMPONENT',
+          position: { layoutMode: PageLayoutTabLayoutMode.VERTICAL_LIST, index: 1 },
+          configuration: {
+            configurationType: 'FRONT_COMPONENT',
+            frontComponentUniversalIdentifier: DRAFT_EDITOR_COMPONENT_ID,
+          },
+        },
         {
           universalIdentifier: '07f46fdc-210d-458b-bb1c-ac147412936e',
           title: 'Fields',
           type: 'FIELDS',
-          position: { layoutMode: PageLayoutTabLayoutMode.VERTICAL_LIST, index: 1 },
+          position: { layoutMode: PageLayoutTabLayoutMode.VERTICAL_LIST, index: 2 },
           configuration: {
             configurationType: 'FIELDS',
             viewUniversalIdentifier: VIEW_IDS['draft-record-fields'],

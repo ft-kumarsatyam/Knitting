@@ -19,7 +19,13 @@ Agents add exact file names and setting names here as they build.
   3. Put that key only in the sender's settings, setting `KNITTING_CRM_API_KEY` in `knitting-sender/.env.local`, and switch the sender from the fake CRM: `cd knitting-sender && read -rs K && printf 'KNITTING_CRM_MODE=twenty\nKNITTING_CRM_API_KEY=%s\n' "$K" >> .env.local; unset K` (paste the key, Enter; nothing is shown). Restart the sender. Optional: `KNITTING_CRM_URL` if the CRM is not at http://localhost:2020.
   - If you made the role before app 0.6.0, run step 1 again: it now also locks `deletedAt`, `position`, `createdAt` and `createdBy`.
   - Limits of this role: it can read every field of people, contact methods and drafts, workspace member records and the CRM's AI chat thread lists; it can write the four sender fields on any draft.
-- [ ] Add your Claude API key, after checking the credit in the Anthropic Console.
+- [ ] Add your Claude API key (needs app 0.7.0 or later). Without it everything else works.
+  1. In the Anthropic Console, check that API credit is active in that organisation (a Claude chat or Claude Code plan is not API credit) and leave auto-reload off. If you can, create a separate workspace and key for Knitting, with a spend limit there too.
+  2. At http://localhost:2020 open Settings, then Apps, then Knitting, and paste the key into "Claude API key" (`KNITTING_CLAUDE_API_KEY`). Type it there, never in chat or a file in this folder.
+  3. Same page: "AI spend alert (USD per month)" starts at 70 and "AI spend stop (USD per month)" at 90. A stop of 0 turns AI off.
+  - Knitting's spend figure is its own estimate from list prices, per calendar month in India. Compare it with the Console after the first few tasks; the Console is the real bill.
+  - Research and drafts send Claude your approved facts and what the CRM holds about that company and person, including their name and job title, never their email address. If a safety check declines a request, Anthropic may answer it with another Claude model.
+  - No real key has been used yet. Treat the first research and the first draft as a test: open the company, then the Knitting tab, and read the result against its sources before using it.
 - [ ] Create a Google OAuth client and connect Gmail (send permission only). Until you do, the sender uses a fake Gmail and says "Test mode" on every page.
   1. Google Cloud Console: a project, OAuth consent screen (Internal if your Workspace allows it), scopes `openid`, `email` and `https://www.googleapis.com/auth/gmail.send` only. Credentials > OAuth client ID > Web application, authorised redirect URI exactly `http://127.0.0.1:3100/oauth/google/callback`.
   2. In `knitting-sender/.env.local` add `GMAIL_MODE=google`, `SENDER_FROM_ADDRESS=<your mailbox>`, `GOOGLE_OAUTH_CLIENT_ID=...` and `GOOGLE_OAUTH_CLIENT_SECRET=...` (type the secret with `read -rs` as above, not in chat). Restart the sender.

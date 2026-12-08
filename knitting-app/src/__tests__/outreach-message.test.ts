@@ -78,14 +78,19 @@ describe('outreach message', () => {
     }
   });
 
-  it('is not writable by the app role', () => {
+  it('can be written by the app role but never deleted by it', () => {
     const objects = (applicationRole.config as any).recordsPermissions.objects;
+    const entries = objects.filter((item: any) => item.objectUniversalIdentifier === OBJECT_IDS.outreachMessage);
 
-    const writes = ['canCreateAllRecords', 'canUpdateAllRecords', 'canSoftDeleteAllRecords', 'canDestroyAllRecords'];
-
-    for (const entry of objects.filter((item: any) => item.objectUniversalIdentifier === OBJECT_IDS.outreachMessage)) {
-      expect(writes.filter((write) => entry[write])).toEqual([]);
-    }
+    expect(entries).toEqual([
+      {
+        objectUniversalIdentifier: OBJECT_IDS.outreachMessage,
+        canReadAllRecords: true,
+        canUpdateAllRecords: true,
+        canSoftDeleteAllRecords: false,
+        canDestroyAllRecords: false,
+      },
+    ]);
   });
 
   it('reuses no identifier', () => {

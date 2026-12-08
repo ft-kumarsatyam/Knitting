@@ -38,6 +38,35 @@ export default defineApplicationRole({
         canSoftDeleteAllRecords: false,
         canDestroyAllRecords: false,
       },
+      // Read only: drafting uses the entries marked "Approved for outreach".
+      {
+        objectUniversalIdentifier: OBJECT_IDS.candidateExperience,
+        canReadAllRecords: true,
+        canUpdateAllRecords: false,
+        canSoftDeleteAllRecords: false,
+        canDestroyAllRecords: false,
+      },
+      {
+        objectUniversalIdentifier: OBJECT_IDS.candidateEducation,
+        canReadAllRecords: true,
+        canUpdateAllRecords: false,
+        canSoftDeleteAllRecords: false,
+        canDestroyAllRecords: false,
+      },
+      {
+        objectUniversalIdentifier: OBJECT_IDS.companyResearch,
+        canReadAllRecords: true,
+        canUpdateAllRecords: true,
+        canSoftDeleteAllRecords: false,
+        canDestroyAllRecords: false,
+      },
+      {
+        objectUniversalIdentifier: OBJECT_IDS.aiUsage,
+        canReadAllRecords: true,
+        canUpdateAllRecords: true,
+        canSoftDeleteAllRecords: false,
+        canDestroyAllRecords: false,
+      },
       {
         objectUniversalIdentifier: OBJECT_IDS.contactMethod,
         canReadAllRecords: true,
@@ -59,11 +88,12 @@ export default defineApplicationRole({
         canSoftDeleteAllRecords: false,
         canDestroyAllRecords: false,
       },
-      // Read only: the review-and-send panel shows a draft and its sender status.
+      // Drafting and the draft editor create and change drafts. An app role cannot limit single
+      // fields, so src/ai/crm.ts is what keeps the sender copy fields from being written.
       {
         objectUniversalIdentifier: OBJECT_IDS.outreachMessage,
         canReadAllRecords: true,
-        canUpdateAllRecords: false,
+        canUpdateAllRecords: true,
         canSoftDeleteAllRecords: false,
         canDestroyAllRecords: false,
       },

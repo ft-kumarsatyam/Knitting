@@ -231,10 +231,11 @@ describe('draft record page', () => {
     expect(tabs.map((tab: any) => tab.title)).toEqual(['Home', 'Timeline', 'Tasks', 'Notes', 'Files']);
     expect(home.widgets.map((widget: any) => [widget.title, widget.position.index])).toEqual([
       ['Review and send', 0],
-      ['Fields', 1],
+      ['Draft', 1],
+      ['Fields', 2],
     ]);
     expect(home.widgets[0].configuration.frontComponentUniversalIdentifier).toBe(REVIEW_AND_SEND_COMPONENT_ID);
-    expect(home.widgets[1].configuration.viewUniversalIdentifier).toBe(VIEW_IDS['draft-record-fields']);
+    expect(home.widgets[2].configuration.viewUniversalIdentifier).toBe(VIEW_IDS['draft-record-fields']);
     expect((reviewAndSend.config as any).universalIdentifier).toBe(REVIEW_AND_SEND_COMPONENT_ID);
   });
 
