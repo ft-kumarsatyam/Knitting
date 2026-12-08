@@ -21,9 +21,9 @@ Your CRM is running at http://localhost:2020. Knitting is **not installed in it 
 - Small polish items are listed in `ACCEPTANCE.md`.
 
 ## Do not go live yet
-A security review found no way around approval, the 400 limit or "Stop all sending". It did find weak points in the server setup. They are changed in the files but **not proven**:
-- The most serious: the server's sender database accepted logins without a password from inside its own container. The new rule has never been run, because the test was refused by the permission system.
-- The new address allow-lists and the reduced container permissions have never been run either.
+A security review found no way around approval, the 400 limit or "Stop all sending". It did find weak points in the server setup, now changed in the files:
+- The most serious, a sender database that accepted logins without a password from inside its own container, is **fixed and checked** on a new, empty database. It was not tried on an existing database or inside the whole server setup.
+- The new address allow-lists and the reduced permissions of the other services have never been run.
 
 The whole server setup needs rehearsing again before use. This does not affect trying Knitting on your Mac. The security gate (G6) and parts of the screen gate (G5: accessibility scan, long text, keyboard on the newest screens) are still unticked.
 
@@ -71,4 +71,4 @@ Claude's permission system refused some agent commands. None was retried in anot
 - Most were deleting test containers, volumes or images. Those leftovers are listed in `OWNER_TASKS.md`.
 - Two test commands were refused as "Undermining Oversight":
   - During milestone 3, a combined command that would have used your `local/sender-db.env` to create test databases, set a password and make a key. The tester used its own throwaway database instead and ran those steps one at a time against throwaway copies. It reports your sender database and env file were not touched.
-  - During the security fixes, the script that would have proved the server database rule. It was not run.
+  - During the security fixes, the script that would have proved the server database rule. It was not run then; you later approved a smaller check, and it passed.

@@ -104,8 +104,8 @@ The rehearsal below ran **before** these changes: sender database login rules, t
 | Config flag | the 2.70.0 image's code leaves out the database settings driver when the value is exactly `false`; not started |
 | Two networks | temporary Redis containers: one on both networks reached Redis, one on the front network only did not; container addresses came from `.128/25` |
 | Restore of the sender | `restore.sh server` and `since` on throwaway Postgres with made-up data |
-| Sender database login rules; dropped capabilities | **not run** (the test command was refused by the permission system) |
-| Caddyfile allow-lists; `install-app` on the new network; CRM and sender with the new limits | **not run** |
+| Sender database login rules; its dropped capabilities | run on a new, empty database with the compose settings (2026-12-08, approved by the owner): over 127.0.0.1 no password and a wrong password are refused, the right one works, the socket still works. Not tried on an existing volume or inside the stack |
+| Caddyfile allow-lists; `install-app` on the new network; CRM, sender and the other services with the new limits | **not run** |
 
 To rehearse on a Mac, add `10.213.47.1/32` to both allow-lists: your own connections arrive from the stack's gateway, which is no longer trusted by itself.
 

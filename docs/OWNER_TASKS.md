@@ -70,7 +70,7 @@ In order: urgent, before real use, before going live, optional cleanup. Agents a
 
 ## 3. Before going live (nothing has been deployed or bought)
 Steps and file names are in `DEPLOY_RUNBOOK.md`.
-- [ ] Have the server setup rehearsed again before using it: the review fixes (database logins, allow-lists, container permissions) have never been run. For the database rule alone, you can ask Claude: "run a check that starts a throwaway sender database with the new settings, confirms a login without a password is refused, and discards it".
+- [ ] Have the server setup rehearsed again before using it: the allow-lists and the new permission limits on most services have never been run. The sender database login rule has been checked on its own.
 - [ ] Licence review, then decide about going live. Questions for the reviewer are under "Licence duties" in `DEPLOY_RUNBOOK.md`.
 - [ ] A Linux server with 4 GB RAM or more, and two DNS names (`CRM_DOMAIN`, `SENDER_DOMAIN` in `/etc/knitting/deploy.env`).
 - [ ] Your own IP address in `CRM_ALLOW_IPS` and `SENDER_ALLOW_IPS` in the same file.
