@@ -25,7 +25,7 @@ export type FeedItem = { title: string; link: string; publishedAt?: string; snip
 
 const MAX_ITEMS = 200;
 
-const tag = (item: string, name: string) => {
+export const tag = (item: string, name: string) => {
   const found = xmlElements(item, name).next().value ?? '';
   const trimmed = found.trim();
 

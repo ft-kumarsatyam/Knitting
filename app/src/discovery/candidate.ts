@@ -12,7 +12,7 @@ import {
 } from 'src/discovery/types';
 import { webLink } from 'src/discovery/urls';
 
-const ORIGINS: string[] = [...BOARD_KINDS, ...FEED_KINDS, 'CAREERS_PAGE', 'HACKER_NEWS', 'REMOTE_OK', 'REMOTIVE', 'HIMALAYAS', 'JOBICY', 'ARBEITNOW', 'YC_DIRECTORY', 'MANUAL', 'CSV'];
+const ORIGINS: string[] = [...BOARD_KINDS, ...FEED_KINDS, 'CAREERS_PAGE', 'HACKER_NEWS', 'REMOTE_OK', 'REMOTIVE', 'HIMALAYAS', 'JOBICY', 'ARBEITNOW', 'WORKING_NOMADS', 'WE_WORK_REMOTELY', 'YC_DIRECTORY', 'HUNTER', 'MANUAL', 'CSV'];
 
 export const EVIDENCE_LENGTH = 300;
 

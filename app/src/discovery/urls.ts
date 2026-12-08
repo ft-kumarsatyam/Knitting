@@ -9,6 +9,13 @@ export const NEVER_FETCHED_DOMAINS = [
   'crunchbase.com',
   'ycombinator.com',
   'workatastartup.com',
+  'wellfound.com',
+  'dealroom.co',
+  'f6s.com',
+  'indeed.com',
+  'glassdoor.com',
+  'naukri.com',
+  'instahyre.com',
 ];
 
 // Archives, caches, translators and reader proxies hand out copies of other sites' pages:
@@ -135,6 +142,9 @@ export const boardPageUrl = (kind: BoardKind, handle: string) =>
     GREENHOUSE: `https://boards.greenhouse.io/${handle}`,
     LEVER: `https://jobs.lever.co/${handle}`,
     ASHBY: `https://jobs.ashbyhq.com/${handle}`,
+    RECRUITEE: `https://${handle}.recruitee.com`,
+    WORKABLE: `https://apply.workable.com/${handle}`,
+    SMARTRECRUITERS: `https://jobs.smartrecruiters.com/${handle}`,
   })[kind];
 
 export const boardFromLink = (value: string | null | undefined): { kind: BoardKind; handle: string } | undefined => {
@@ -154,6 +164,12 @@ export const boardFromLink = (value: string | null | undefined): { kind: BoardKi
     found = { kind: 'LEVER', handle: first };
   } else if (host === 'jobs.ashbyhq.com') {
     found = { kind: 'ASHBY', handle: first };
+  } else if (host.endsWith('.recruitee.com') && host !== 'www.recruitee.com') {
+    found = { kind: 'RECRUITEE', handle: host.slice(0, -'.recruitee.com'.length) };
+  } else if (host === 'apply.workable.com' && first !== 'j' && first !== 'api') {
+    found = { kind: 'WORKABLE', handle: first };
+  } else if (host === 'jobs.smartrecruiters.com' || host === 'careers.smartrecruiters.com') {
+    found = { kind: 'SMARTRECRUITERS', handle: first };
   }
 
   return found && isBoardName(found.handle) ? found : undefined;
@@ -167,6 +183,9 @@ const SHARED_HOSTS = [
   'greenhouse.io',
   'lever.co',
   'ashbyhq.com',
+  'recruitee.com',
+  'workable.com',
+  'smartrecruiters.com',
   'github.com',
   'github.io',
   'twitter.com',
@@ -176,7 +195,6 @@ const SHARED_HOSTS = [
   'google.com',
   'notion.site',
   'medium.com',
-  'wellfound.com',
   'entrackr.com',
   'inc42.com',
   'techcrunch.com',

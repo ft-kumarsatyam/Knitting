@@ -10,13 +10,16 @@ import {
 } from 'src/discovery/crm';
 import { checkUrl, type Fetcher, SourceError } from 'src/discovery/http/fetcher';
 import { previewCandidates } from 'src/discovery/import';
+import { blockedReason, gatedFetcher, readRules, type SourceRule } from 'src/discovery/source-rules';
 import { fetchAshbyJobs } from 'src/discovery/sources/ashby';
 import { fetchCareersPage } from 'src/discovery/sources/careers-page';
 import { FEEDS, fetchFunding } from 'src/discovery/sources/funding-feed';
 import { fetchGreenhouseJobs } from 'src/discovery/sources/greenhouse';
 import { fetchHackerNews, HACKER_NEWS_THREADS_URL } from 'src/discovery/sources/hacker-news';
 import { type BoardContext } from 'src/discovery/sources/job-board';
+import { fetchHunterPeople } from 'src/discovery/sources/hunter-people';
 import { fetchLeverJobs } from 'src/discovery/sources/lever';
+import { fetchRecruiteeJobs, fetchSmartRecruitersJobs, fetchWorkableJobs } from 'src/discovery/sources/more-boards';
 import { isRemoteBoard, REMOTE_BOARDS } from 'src/discovery/sources/remote-boards';
 import { fetchYcDirectory } from 'src/discovery/sources/yc-directory';
 import { cleanLine } from 'src/discovery/text';
@@ -38,7 +41,7 @@ import {
   type SourceRequest,
   type SourceStatus,
 } from 'src/discovery/types';
-import { boardFromLink, isBoardName } from 'src/discovery/urls';
+import { boardFromLink, companyDomain, isBoardName } from 'src/discovery/urls';
 
 export { MAX_SOURCES_PER_RUN };
 const DEFAULT_LIMIT = 50;
@@ -49,6 +52,13 @@ export const MINUTES_BETWEEN_RUNS = 5;
 const MIN_MINUTES_BY_KIND: Partial<Record<SourceKind, number>> = {
   ...Object.fromEntries(Object.keys(REMOTE_BOARDS).map((kind) => [kind, 6 * 60])),
   YC_DIRECTORY: 24 * 60,
+  // Each search is paid for, so the same company is not searched again straight away.
+  HUNTER: 60,
+};
+// Asked at most once in one run, whatever the handles.
+const ONCE_PER_RUN: Partial<Record<SourceKind, string>> = {
+  YC_DIRECTORY: 'The directory is read at most once a day.',
+  HUNTER: 'One company is searched at a time, because each search is paid for.',
 };
 // A refusal is remembered between runs: the source is left alone for this long.
 const WAIT_MINUTES_AFTER: Partial<Record<FailureReason, number>> = {
@@ -63,12 +73,21 @@ export const FETCH_BUDGET_MS = 200_000;
 // A run still "Running" after this was cut off and will never finish.
 export const ABANDONED_AFTER_MS = 2 * FUNCTION_TIMEOUT_SECONDS * 1000;
 
-export type RunDependencies = { client: CrmClient; fetcher: Fetcher; now: () => Date };
+export type RunDependencies = {
+  client: CrmClient;
+  fetcher: Fetcher;
+  now: () => Date;
+  // The app's settings, for sources that need a key. Left out on a schedule, which spends nothing.
+  settings?: Record<string, string | undefined>;
+};
 
 const BOARDS: Record<BoardKind, (fetcher: Fetcher, context: BoardContext) => Promise<Candidate[]>> = {
   GREENHOUSE: fetchGreenhouseJobs,
   LEVER: fetchLeverJobs,
   ASHBY: fetchAshbyJobs,
+  RECRUITEE: fetchRecruiteeJobs,
+  WORKABLE: fetchWorkableJobs,
+  SMARTRECRUITERS: fetchSmartRecruitersJobs,
 };
 
 const isBoardKind = (kind: string): kind is BoardKind => (BOARD_KINDS as readonly string[]).includes(kind);
@@ -99,7 +118,8 @@ const normalizeHandle = (request: SourceRequest): string => {
     const fromLink = boardFromLink(handle);
 
     if (fromLink && fromLink.kind === request.kind) return fromLink.handle;
-    if (isBoardName(handle)) return handle;
+    // A Recruitee name becomes part of the web address, so it cannot hold dots.
+    if (isBoardName(handle) && (request.kind !== 'RECRUITEE' || /^[A-Za-z0-9-]+$/.test(handle))) return handle;
 
     throw new SourceError('not set up', `Give the ${sourceName(request.kind)} board name or its board link.`);
   }
@@ -116,6 +136,14 @@ const normalizeHandle = (request: SourceRequest): string => {
     if (!filters) throw new SourceError('not set up', 'Give the team size as two numbers, such as 11 and 50.');
 
     return encodeYcFilters(filters);
+  }
+
+  if (request.kind === 'HUNTER') {
+    const domain = companyDomain(handle);
+
+    if (!domain) throw new SourceError('not set up', 'Give the company’s own web domain, such as acme.com.');
+
+    return domain;
   }
 
   // Refused here for sites that are never fetched, before anything is asked of them.
@@ -151,11 +179,15 @@ const companyFor = async (
 };
 
 const fetchSource = async (
-  { fetcher, now }: RunDependencies,
+  { fetcher: openFetcher, now, settings }: RunDependencies,
+  rules: SourceRule[],
   request: SourceRequest,
   handle: string,
   company?: { companyId?: string; companyName: string },
 ): Promise<Fetched & { companyId?: string; companyName?: string }> => {
+  // Every source below asks through this, so none of them can skip the owner's rules.
+  const fetcher = gatedFetcher(openFetcher, rules, request.kind, now());
+
   if (isBoardKind(request.kind)) {
     const candidates = await BOARDS[request.kind](fetcher, { handle, ...company!, now: now() });
 
@@ -186,6 +218,15 @@ const fetchSource = async (
     const { candidates, listed } = await REMOTE_BOARDS[request.kind].read(fetcher, now());
 
     return { candidates, message: `${candidates.length} engineering jobs in ${listed} listings from ${sourceName(request.kind)}.` };
+  }
+
+  if (request.kind === 'HUNTER') {
+    return fetchHunterPeople(fetcher, settings?.HUNTER_API_KEY, {
+      domain: handle,
+      companyName: company?.companyName || cleanLine(request.companyName) || undefined,
+      companyId: company?.companyId,
+      now: now(),
+    });
   }
 
   if (request.kind === 'YC_DIRECTORY') return fetchYcDirectory(fetcher, decodeYcFilters(handle)!, now());
@@ -435,6 +476,7 @@ const collect = async (
 ): Promise<RunResult> => {
   const { client, now } = dependencies;
   const savedSources = await readSources(client);
+  const rules = await readRules(client);
   const outcomes: SourceOutcome[] = [];
   const candidates: Candidate[] = [];
   const done = new Set<string>();
@@ -459,10 +501,17 @@ const collect = async (
 
       if (done.has(sourceKey)) continue;
 
-      const askedThisRun = request.kind === 'YC_DIRECTORY' && [...done].some((key) => key.startsWith('YC_DIRECTORY:'));
+      const askedThisRun = request.kind in ONCE_PER_RUN && [...done].some((key) => key.startsWith(`${request.kind}:`));
 
       done.add(sourceKey);
       saved = savedSources.find((source) => source.sourceKey === sourceKey);
+
+      const notApproved = blockedReason(rules, request.kind, now());
+
+      if (notApproved) {
+        skipped = true;
+        throw new SourceError('not approved', notApproved);
+      }
 
       const busy = new SourceError('rate limited', 'This source is being run right now. Try again shortly.');
       const wait =
@@ -472,7 +521,7 @@ const collect = async (
 
       if (wait || askedThisRun) {
         skipped = true;
-        throw wait ?? new SourceError('rate limited', 'The directory is read at most once a day.');
+        throw wait ?? new SourceError('rate limited', ONCE_PER_RUN[request.kind]!);
       }
 
       if (now().getTime() - startedAt.getTime() >= FETCH_BUDGET_MS) {
@@ -480,7 +529,12 @@ const collect = async (
         throw new SourceError('out of time', 'Not run: this run had used its time. Run it again on its own.');
       }
 
-      if (isBoardKind(request.kind) || request.kind === 'CAREERS_PAGE') company = await companyFor(client, request, saved);
+      // For a people search the company name is optional: Hunter names the company itself.
+      const namesCompany = request.companyId || saved?.companyId || cleanLine(request.companyName);
+
+      if (isBoardKind(request.kind) || request.kind === 'CAREERS_PAGE' || (request.kind === 'HUNTER' && namesCompany)) {
+        company = await companyFor(client, request, saved);
+      }
 
       if (saved) {
         claimed = await claim(client, saved.id, now());
@@ -498,7 +552,7 @@ const collect = async (
         await updateRecord(client, 'discoverySource', saved.id, { lastRunAt: now().toISOString() });
       }
 
-      fetched = await fetchSource(dependencies, request, handle, company);
+      fetched = await fetchSource(dependencies, rules, request, handle, company);
     } catch (error) {
       // One source failing, for any reason, must not stop the others.
       ownFault = !(error instanceof SourceError);
@@ -528,7 +582,7 @@ const collect = async (
 
     candidates.push(...(fetched?.candidates ?? []).filter(keep));
 
-    const companyName = company?.companyName ?? (cleanLine(request.companyName) || undefined);
+    const companyName = company?.companyName ?? (cleanLine(request.companyName) || fetched?.companyName);
 
     outcomes.push({
       kind: request.kind,
@@ -543,7 +597,7 @@ const collect = async (
     });
 
     // A skipped run was never made, so the last real result stays.
-    if (skipped || ['not set up', 'never fetched', 'unsafe address'].includes(failure?.reason ?? '')) {
+    if (skipped || ['not set up', 'never fetched', 'unsafe address', 'not approved'].includes(failure?.reason ?? '')) {
       if (claimed) await release(client, saved.id);
       continue;
     }
@@ -608,19 +662,26 @@ export const listSources = async (client: CrmClient, now = new Date()): Promise<
   await closeAbandonedRuns(client, now).catch(() => {});
 
   const saved = await readSources(client);
+  const rules = await readRules(client);
 
-  return SOURCE_CATALOG.flatMap(({ policy, ...entry }): SourceStatus[] => {
+  return SOURCE_CATALOG.flatMap(({ policy: catalogPolicy, ...entry }): SourceStatus[] => {
+    const blocked = blockedReason(rules, entry.kind, now);
+    const rule = rules.find((candidate) => candidate.providerKey === entry.kind);
+    const reviewed = rule?.reviewStatus === 'APPROVED' ? (rule.reviewedOn?.slice(0, 10) ?? null) : null;
+    const policy = { ...catalogPolicy, termsReviewedOn: reviewed };
     // The screen shows "limits", so the policy is written there too.
-    const definition = { ...entry, limits: `${entry.limits} ${policyLine(policy)}` };
+    const definition = { ...entry, limits: `${entry.limits} ${policyLine(policy)}`, ...(blocked ? { blocked } : {}) };
     const records = saved.filter((record) => record.kind === definition.kind);
 
-    if (records.length === 0) return [{ ...definition, policy: { ...policy, enabled: true }, status: 'Ready' }];
+    if (records.length === 0) {
+      return [{ ...definition, policy: { ...policy, enabled: !blocked }, status: blocked ? 'Off' : 'Ready' }];
+    }
 
     return records.map((record) => ({
       ...definition,
       name: record.name || definition.name,
-      policy: { ...policy, enabled: record.isEnabled !== false },
-      status: record.isEnabled === false ? 'Off' : record.lastState === 'FAILED' ? 'Error' : 'Ready',
+      policy: { ...policy, enabled: !blocked && record.isEnabled !== false },
+      status: blocked || record.isEnabled === false ? 'Off' : record.lastState === 'FAILED' ? 'Error' : 'Ready',
       handle: record.handle,
       scheduled: record.runOnSchedule === true,
       recordId: record.id,
@@ -639,7 +700,17 @@ export const setSchedule = async (
 ): Promise<{ recordId: string }> => {
   const saved = await readSources(client);
   const runOnSchedule = on === true;
+  const PAID = 'A people search is paid for each time, so it only runs when you start it.';
   let record = recordId ? saved.find((source) => source.id === recordId) : undefined;
+
+  // The saved record's own kind decides, whatever the caller says.
+  if (runOnSchedule) {
+    if ((record?.kind ?? kind) === 'HUNTER') throw new Error(PAID);
+
+    const reason = blockedReason(await readRules(client), record?.kind ?? kind, new Date());
+
+    if (reason) throw new Error(reason);
+  }
 
   if (!record && !recordId && SOURCE_CATALOG.some((source) => source.kind === kind) && !isBoardKind(kind) && kind !== 'CAREERS_PAGE') {
     const handle = normalizeHandle({ kind });

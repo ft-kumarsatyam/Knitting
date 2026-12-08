@@ -101,12 +101,12 @@ export const errorText = (reason: unknown): string => {
 
 // ---- Sources
 
-const BOARD_KINDS: SourceKind[] = ['GREENHOUSE', 'LEVER', 'ASHBY'];
+const BOARD_KINDS: SourceKind[] = ['GREENHOUSE', 'LEVER', 'ASHBY', 'RECRUITEE', 'WORKABLE', 'SMARTRECRUITERS'];
 
 export const isBoard = (kind: SourceKind) => BOARD_KINDS.includes(kind);
-export const needsHandle = (kind: SourceKind) => isBoard(kind) || kind === 'CAREERS_PAGE';
-// Funding feeds and the YC directory list companies; every other source lists jobs.
-export const findsJobs = (kind: SourceKind) => !['ENTRACKR', 'INC42', 'TECHCRUNCH', 'YC_DIRECTORY'].includes(kind);
+export const needsHandle = (kind: SourceKind) => isBoard(kind) || kind === 'CAREERS_PAGE' || kind === 'HUNTER';
+// Funding feeds and the YC directory list companies, Hunter lists people; every other source lists jobs.
+export const findsJobs = (kind: SourceKind) => !['ENTRACKR', 'INC42', 'TECHCRUNCH', 'YC_DIRECTORY', 'HUNTER'].includes(kind);
 
 export const SOURCE_STATUS: Record<'Ready' | 'NotSetUp' | 'Off' | 'Error', StatusDisplay> = {
   Ready: { word: 'Ready', glyph: '✓', tone: 'green' },
@@ -127,7 +127,8 @@ export type SourceRowModel = {
   status: StatusDisplay;
   lastRun?: string;
   lastLine?: string;
-  action: SourceAction;
+  // Absent when nothing can be done here: the source waits for its rule under Sources.
+  action?: SourceAction;
 };
 
 const retryLine = (retryAfterAt: string | undefined, now: Date) =>
@@ -150,9 +151,13 @@ export const sourceKey = (source: SourceStatus) => source.recordId ?? `${source.
 export const savedCompany = (source?: SourceStatus): string | undefined => source?.name.split(' · ').slice(1).join(' · ') || undefined;
 
 // Sources that can run without typing anything else, so several can run together.
+// A paid people search is left out: it runs one at a time and never on a schedule.
 export const runnableSources = (sources: SourceStatus[]) =>
   sources.filter(
-    (source) => source.status !== 'Off' && (!needsHandle(source.kind) || Boolean(source.handle && (source.companyId || savedCompany(source)))),
+    (source) =>
+      source.kind !== 'HUNTER' &&
+      source.status !== 'Off' &&
+      (!needsHandle(source.kind) || Boolean(source.handle && (source.companyId || savedCompany(source)))),
   );
 
 export const describeSource = (source: SourceStatus, now: Date): SourceRowModel => {
@@ -168,6 +173,17 @@ export const describeSource = (source: SourceStatus, now: Date): SourceRowModel 
     limits: source.limits,
     lastRun: formatDate(source.lastRunAt),
   };
+
+  if (source.blocked) return { ...base, status: SOURCE_STATUS.Off, lastLine: source.blocked };
+
+  if (source.kind === 'HUNTER' && !source.handle) {
+    return {
+      ...base,
+      status: SOURCE_STATUS.NotSetUp,
+      lastLine: 'Needs a company’s web domain.',
+      action: { kind: 'setup', label: 'Find people' },
+    };
+  }
 
   if (needsHandle(source.kind) && !source.handle) {
     return {
@@ -240,7 +256,11 @@ export const SETUP_KINDS: { value: SourceKind; label: string }[] = [
   { value: 'GREENHOUSE', label: 'Greenhouse job board' },
   { value: 'LEVER', label: 'Lever job board' },
   { value: 'ASHBY', label: 'Ashby job board' },
+  { value: 'RECRUITEE', label: 'Recruitee job board' },
+  { value: 'WORKABLE', label: 'Workable job board' },
+  { value: 'SMARTRECRUITERS', label: 'SmartRecruiters job board' },
   { value: 'CAREERS_PAGE', label: 'Careers page' },
+  { value: 'HUNTER', label: 'Find people at a company (Hunter)' },
 ];
 
 export const POSTED_WITHIN_OPTIONS = [
@@ -298,14 +318,18 @@ const list = (value: string) =>
     .filter(Boolean);
 
 export const handleLabel = (kind: SourceKind) =>
-  kind === 'CAREERS_PAGE' ? 'Careers page link' : 'Board name or board link';
+  kind === 'CAREERS_PAGE' ? 'Careers page link' : kind === 'HUNTER' ? 'Company web domain' : 'Board name or board link';
 
 export const handlePlaceholder = (kind: SourceKind) =>
   ({
     GREENHOUSE: 'northwind or https://boards.greenhouse.io/northwind',
     LEVER: 'northwind or https://jobs.lever.co/northwind',
     ASHBY: 'northwind or https://jobs.ashbyhq.com/northwind',
+    RECRUITEE: 'northwind or https://northwind.recruitee.com',
+    WORKABLE: 'northwind or https://apply.workable.com/northwind',
+    SMARTRECRUITERS: 'northwind or https://jobs.smartrecruiters.com/northwind',
     CAREERS_PAGE: 'https://northwind.example/careers',
+    HUNTER: 'northwind.com',
   })[kind as string] ?? '';
 
 type RunRequest = { ok: true; sources: SourceRequest[]; criteria: RunCriteria } | { ok: false; errors: RunFormErrors };
@@ -368,10 +392,15 @@ export const buildRunRequest = (form: RunForm): RunRequest => {
   const companyName = form.companyName.trim();
 
   if (needsHandle(form.kind) && !handle) {
-    errors.handle = form.kind === 'CAREERS_PAGE' ? 'Enter the careers page link.' : 'Enter the board name or the board link.';
+    errors.handle =
+      form.kind === 'CAREERS_PAGE'
+        ? 'Enter the careers page link.'
+        : form.kind === 'HUNTER'
+          ? 'Enter the company’s web domain.'
+          : 'Enter the board name or the board link.';
   }
 
-  if (needsHandle(form.kind) && !companyName && !form.companyId) {
+  if (needsHandle(form.kind) && form.kind !== 'HUNTER' && !companyName && !form.companyId) {
     errors.companyName = 'Enter the company this source belongs to.';
   }
 

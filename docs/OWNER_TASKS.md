@@ -40,8 +40,17 @@ In order: urgent, before real use, before going live, optional cleanup. Agents a
   - Buttons such as Approve stay off for about a second while the page checks nothing covers them. Safari and Firefox have not been tried: there, changes open in the sender's own tab.
 
 ### 2b. Decisions waiting for you
+- [ ] **Sources and people search (app 0.14.0).**
+  1. Install: `./local/knitting.sh backup`, then `./local/knitting.sh install-app` (it asks for your CRM API key).
+  2. In the CRM: Settings, Applications, Knitting, **Hunter API key**: paste the key.
+  3. Open **Sources** in the sidebar. Every source is off until you approve it, except Inc42, Entrackr and the Y Combinator directory, approved on your word and dated 8 December 2026. For each other one you want, including **Hunter**, open its link and click **I checked the terms today: approve**.
+  4. Find people: **Discover**, **Add a source**, Kind **Find people at a company (Hunter)**, enter the domain, **Preview results**, tick who you want, import.
+  5. Before emailing someone: open their company, **Knitting** tab, choose the contact, **Check this address**.
+- [ ] **Replace both keys.** The Hunter and Apollo keys were pasted into a chat on 8 December 2026. Make new ones, delete the old ones, and paste the new Hunter key in step 2.
+- [ ] Apollo: on the Free plan its API refused people search, email lookup and company search (checked 8 December 2026), so Knitting does not use it. Tell us if you move to a paid plan.
+- Hunter on 8 December 2026: Free plan, 48 credits left until 15 December. A search uses 1, an address check 0.5.
 - [ ] Company icons: the CRM asks twenty-icons.com for each company's icon (standard Twenty behaviour, seen in the test browser), so the website domains of your companies reach that service. Say if you want this switched off **before importing real companies**.
-- Recorded: **Unverified owner confirmation** (stated by the owner in chat, 2026-12-08): they hold written permission from Y Combinator, Inc42 and Entrackr (for YC: automated collection of the company directory; Inc42: automated reading; Entrackr: automated collection and use to contact companies). Claude has not seen the replies. No "terms reviewed" date was set.
+- Recorded: **Unverified owner confirmation** (stated by the owner in chat, 2026-12-08): they hold written permission from Y Combinator, Inc42 and Entrackr (for YC: automated collection of the company directory; Inc42: automated reading; Entrackr: automated collection and use to contact companies). Claude has not seen the replies. App 0.13.0 records the three as approved on 8 December 2026, with a note saying so.
 - [ ] Keep the three written replies somewhere safe, and check their wording: does YC's cover reading the unofficial `yc-oss` copy (not run by YC) and storing the companies; does Inc42's cover saving what is read (its published terms also forbid training AI on it)?
 - [ ] Y Combinator directory (app 0.12.0): off until you tick **Check automatically** (or run it from Discover). It adds up to 200 companies a day, 668 matched on 8 Dec with the defaults, and read the company-icons item above first. It has not been run in a CRM: preview it once by hand and compare a few companies before ticking. A preview by hand uses that day's one request.
 - [ ] Before using the Entrackr, Inc42 or TechCrunch sources, check each publisher's reuse terms. Knitting keeps only the headline, link, date and up to 200 characters, but the terms have not been read.

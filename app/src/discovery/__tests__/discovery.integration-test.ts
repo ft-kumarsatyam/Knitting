@@ -11,7 +11,14 @@ import { manualCandidate } from 'src/discovery/manual';
 import { listSources, runSources } from 'src/discovery/run';
 import { fakeWeb, sample } from 'src/discovery/__tests__/helpers';
 
-const client = new CoreApiClient() as unknown as CrmClient;
+const real = new CoreApiClient() as unknown as CrmClient;
+// A test must never write a review into a CRM, so the rule it runs under is answered here.
+const rule = { id: 'test', providerKey: 'GREENHOUSE', reviewStatus: 'APPROVED', reviewedOn: '2026-01-01', isOn: true };
+const client: CrmClient = {
+  query: async (selection) =>
+    'sourceRules' in selection ? { sourceRules: { pageInfo: { hasNextPage: false }, edges: [{ node: rule }] } } : real.query(selection),
+  mutation: (selection) => real.mutation(selection),
+};
 const stamp = Date.now();
 const company = `Discovery test ${stamp}`;
 

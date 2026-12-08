@@ -1,4 +1,4 @@
-// What the three job board adapters share.
+// What the job board adapters share.
 import { SourceError } from 'src/discovery/http/fetcher';
 import { cleanBlock, cleanLine, htmlToText, truncate } from 'src/discovery/text';
 import { type BoardKind, type Candidate, type JobDraft, type RemotePolicy } from 'src/discovery/types';
@@ -6,7 +6,14 @@ import { boardPageUrl } from 'src/discovery/urls';
 
 export type BoardContext = { handle: string; companyName: string; companyId?: string; now: Date };
 
-export const BOARD_NAMES: Record<BoardKind, string> = { GREENHOUSE: 'Greenhouse', LEVER: 'Lever', ASHBY: 'Ashby' };
+export const BOARD_NAMES: Record<BoardKind, string> = {
+  GREENHOUSE: 'Greenhouse',
+  LEVER: 'Lever',
+  ASHBY: 'Ashby',
+  RECRUITEE: 'Recruitee',
+  WORKABLE: 'Workable',
+  SMARTRECRUITERS: 'SmartRecruiters',
+};
 
 export const parseJson = (body: string, source: string): any => {
   try {

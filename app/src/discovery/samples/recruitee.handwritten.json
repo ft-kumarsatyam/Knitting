@@ -1,0 +1,4 @@
+{"offers":[
+{"id":11,"title":"Backend Engineer","careers_url":"https://careers.example.com/o/backend","location":"Pune, India","remote":true,"hybrid":false,"on_site":false,"employment_type_code":"fulltime_permanent","salary":{"min":"1000","max":"2000","currency":"EUR","period":"month"},"description":"<p>Build APIs.</p>","requirements":"<ul><li>Node</li></ul>","published_at":"2026-12-01 10:00:00 UTC"},
+{"id":12,"title":"Office Lead","careers_url":"https://careers.example.com/o/lead","remote":true,"hybrid":true,"employment_type_code":"something_else"}
+]}

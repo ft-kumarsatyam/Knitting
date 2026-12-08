@@ -12,7 +12,11 @@ from pathlib import Path
 from urllib.parse import unquote, urljoin, urlsplit
 
 AGENT = "KnittingDiscovery/1.0"  # generic on purpose: no personal details leave the server
-NEVER = ("linkedin.com", "indeed.com", "glassdoor.com", "naukri.com", "wellfound.com", "instahyre.com")
+# The same list as NEVER_FETCHED_DOMAINS in app/src/discovery/urls.ts; a test keeps them equal.
+NEVER = (
+    "linkedin.com", "linkedin.cn", "lnkd.in", "licdn.com", "crunchbase.com", "ycombinator.com", "workatastartup.com",
+    "wellfound.com", "dealroom.co", "f6s.com", "indeed.com", "glassdoor.com", "naukri.com", "instahyre.com",
+)
 MAX_BYTES, DELAY, BACKOFF_HOURS, KEEP_BACKUPS = 5_000_000, 3.0, 24, 14
 CONTACT_PATH = re.compile(r"career|jobs|contact|about|team|people|hiring|join", re.I)
 EMAIL = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+")

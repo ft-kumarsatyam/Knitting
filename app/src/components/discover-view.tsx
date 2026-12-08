@@ -183,17 +183,19 @@ const SourceRows = ({ props, sources }: { props: DiscoverHomeProps; sources: Sou
           }
           status={<StatusTag status={model.status} />}
           action={
-            <Button
-              onClick={() => props.onSourceAction(source, model.action)}
-              ariaLabel={`${model.action.label}: ${model.title}`}
-            >
-              {model.action.label}
-            </Button>
+            model.action && (
+              <Button
+                onClick={() => props.onSourceAction(source, model.action!)}
+                ariaLabel={`${model.action.label}: ${model.title}`}
+              >
+                {model.action.label}
+              </Button>
+            )
           }
         >
           <Meta parts={[`Finds ${model.finds.toLowerCase()}`, model.handle && model.handle !== model.title ? model.handle : undefined, model.lastRun && `Last run ${model.lastRun}`]} />
           <Small>{model.limits}</Small>
-          {props.onSchedule && runnableSources([source]).length > 0 && (
+          {props.onSchedule && (runnableSources([source]).length > 0 || (source.blocked && source.scheduled)) && (
             <Checkbox
               id={`schedule-${model.key}`}
               label={`${DISCOVER_TEXT.scheduleLabel}: ${model.title}`}
@@ -381,7 +383,11 @@ export const RunFormView = ({ form, sourceName, setup, several, savedCompany, er
               <TextField
                 id="run-company"
                 label="Company"
-                description="The company whose jobs these are. A company already in Knitting with this name is matched in the preview."
+                description={
+                  form.kind === 'HUNTER'
+                    ? 'Optional. Left empty, Hunter’s name for the company is used.'
+                    : 'The company whose jobs these are. A company already in Knitting with this name is matched in the preview.'
+                }
                 value={form.companyName}
                 onChange={(value) => set('companyName', value)}
                 placeholder="Northwind Labs"
@@ -391,6 +397,9 @@ export const RunFormView = ({ form, sourceName, setup, several, savedCompany, er
           </FormGrid>
           {form.kind === 'CAREERS_PAGE' && (
             <Small>Public pages only. Knitting follows robots.txt, does not log in and does not run JavaScript.</Small>
+          )}
+          {form.kind === 'HUNTER' && (
+            <Small>Each search uses one of your Hunter credits. Up to 10 people. Addresses are saved as Unverified.</Small>
           )}
         </Section>
       )}
@@ -442,7 +451,7 @@ export const RunFormView = ({ form, sourceName, setup, several, savedCompany, er
               autoFocus={form.saved}
             />
           )}
-          {(several || form.kind !== 'YC_DIRECTORY') && (
+          {(several || (form.kind !== 'YC_DIRECTORY' && form.kind !== 'HUNTER')) && (
             <SelectField
               id="run-posted"
               label="Posted within"
@@ -492,7 +501,7 @@ export const RunFormView = ({ form, sourceName, setup, several, savedCompany, er
             </FieldGroup>
           </>
         )}
-        {!jobs && form.kind !== 'YC_DIRECTORY' && (
+        {!jobs && form.kind !== 'YC_DIRECTORY' && form.kind !== 'HUNTER' && (
           <Small>Funding feeds list companies, not jobs, so only the date and the number of results apply.</Small>
         )}
       </Section>
@@ -786,7 +795,14 @@ export type PreviewViewProps = {
   onAddBoard?: (kind: BoardKind, handle: string) => void;
 };
 
-const BOARD_NAME: Record<BoardKind, string> = { GREENHOUSE: 'Greenhouse', LEVER: 'Lever', ASHBY: 'Ashby' };
+const BOARD_NAME: Record<BoardKind, string> = {
+  GREENHOUSE: 'Greenhouse',
+  LEVER: 'Lever',
+  ASHBY: 'Ashby',
+  RECRUITEE: 'Recruitee',
+  WORKABLE: 'Workable',
+  SMARTRECRUITERS: 'SmartRecruiters',
+};
 
 const PreviewRowView = ({ row, checked, props }: { row: PreviewRow; checked: boolean; props: PreviewViewProps }) => {
   const selectable = isSelectable(row);

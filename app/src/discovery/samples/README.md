@@ -10,3 +10,5 @@ the samples here are hand-written like the others.
 
 `yc-directory.handwritten.json` is hand-written in the shape of the yc-oss file. The real file was read once
 on 8 December 2026 to try the parser (668 matches with the default filters); it is not in the repository.
+
+Recruitee, Workable, SmartRecruiters, Working Nomads, We Work Remotely and Hunter samples are shortened, made-up answers in the shape each service returned or documents.

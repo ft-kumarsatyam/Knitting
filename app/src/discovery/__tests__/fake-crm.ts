@@ -1,6 +1,7 @@
 // An in-memory stand-in for the CRM API: enough of the query shapes used by discovery.
 // It is not the real server. It enforces only the unique values listed below.
 import { type CrmClient } from 'src/discovery/crm';
+import { PROVIDERS } from 'src/discovery/registry';
 
 const OBJECTS: Record<string, string> = {
   company: 'companies',
@@ -9,13 +10,24 @@ const OBJECTS: Record<string, string> = {
   jobOpening: 'jobOpenings',
   discoverySource: 'discoverySources',
   discoveryRun: 'discoveryRuns',
+  sourceRule: 'sourceRules',
 };
+
+// Unless a test seeds its own rules, every source Knitting can read is approved.
+const APPROVED = PROVIDERS.filter((provider) => provider.connector).map(({ key }) => ({
+  id: `rule-${key}`,
+  providerKey: key,
+  reviewStatus: 'APPROVED',
+  reviewedOn: '2026-01-01',
+  isOn: true,
+}));
 
 const UNIQUE: Record<string, (record: any) => string | undefined> = {
   companies: (record) => record.domainName?.primaryLinkUrl,
   contactMethods: (record) => record.name,
   jobOpenings: (record) => record.externalKey,
   discoverySources: (record) => record.sourceKey,
+  sourceRules: (record) => record.providerKey,
 };
 
 const capitalise = (value: string) => value[0].toUpperCase() + value.slice(1);
@@ -38,7 +50,7 @@ const mentions = (filter: any, name: string): boolean => JSON.stringify(filter ?
 
 export const fakeCrm = (seed: Record<string, any[]> = {}) => {
   const tables: Record<string, any[]> = Object.fromEntries(
-    Object.values(OBJECTS).map((plural) => [plural, structuredClone(seed[plural] ?? [])]),
+    Object.values(OBJECTS).map((plural) => [plural, structuredClone(seed[plural] ?? (plural === 'sourceRules' ? APPROVED : []))]),
   );
   const calls: string[] = [];
   const refuse = new Set<string>();

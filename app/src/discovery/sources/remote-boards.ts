@@ -1,13 +1,15 @@
-// Remote OK, Remotive, Himalayas, Jobicy and Arbeitnow: job boards with a public API. Written from
-// one answer of each, read on 8 December 2026 together with their terms.
+// Remote OK, Remotive, Himalayas, Jobicy, Arbeitnow, Working Nomads and We Work Remotely: job boards
+// with a public API or feed. Written from one answer of each, read on 8 December 2026. The terms of
+// the first five were read then; those of the last two were not.
 //
 // All require a link back to their own listing and their name as the source, so only their own
 // links are kept and every record says where it came from. run.ts allows one request per 6 hours
 // for each. Arbeitnow is not a remote-only board.
 import { type Fetcher } from 'src/discovery/http/fetcher';
+import { tag } from 'src/discovery/sources/funding-feed';
 import { isRole } from 'src/discovery/sources/hacker-news';
 import { description, formatPay, parseJson, statedRemotePolicy, unexpected } from 'src/discovery/sources/job-board';
-import { cleanLine, htmlToText, toIsoDate } from 'src/discovery/text';
+import { cleanLine, htmlToText, MAX_PAGE_CHARACTERS, toIsoDate, xmlElements } from 'src/discovery/text';
 import { type Candidate, type EmploymentType, type Origin, type RemotePolicy } from 'src/discovery/types';
 import { hostOf } from 'src/discovery/urls';
 
@@ -17,6 +19,8 @@ export const REMOTIVE_URL = 'https://remotive.com/api/remote-jobs';
 export const HIMALAYAS_URL = 'https://himalayas.app/jobs/api/search?q=engineer&sort=recent';
 export const JOBICY_URL = 'https://jobicy.com/api/jobs?count=100&industry=engineering';
 export const ARBEITNOW_URL = 'https://www.arbeitnow.com/api/job-board-api';
+export const WORKING_NOMADS_URL = 'https://www.workingnomads.com/api/exposed_jobs/';
+export const WE_WORK_REMOTELY_URL = 'https://weworkremotely.com/categories/remote-programming-jobs.rss';
 
 // Remote OK ends descriptions with an anti-spam request carrying a code made from the caller's address.
 const SPAM_TRAP = /(?:<br\s*\/?>\s*)*Please mention the word \*\*[\s\S]*$/i;
@@ -293,6 +297,62 @@ export const parseArbeitnow = (body: string, now: Date) => {
   );
 };
 
+export const parseWorkingNomads = (body: string, now: Date) => {
+  const jobs = parseJson(body, 'Working Nomads');
+
+  if (!Array.isArray(jobs)) throw unexpected('Working Nomads');
+
+  return found(
+    jobs.map((job) =>
+      candidate(
+        'WORKING_NOMADS',
+        'Working Nomads',
+        'workingnomads.com',
+        {
+          // Their answer has no id field; the number in their link is one.
+          id: /\/job\/go\/(\d+)/.exec(String(job?.url))?.[1],
+          url: job?.url,
+          title: job?.title,
+          company: job?.company_name,
+          location: job?.location,
+          html: String(job?.description ?? ''),
+          postedAt: job?.pub_date,
+        },
+        now,
+      ),
+    ),
+  );
+};
+
+export const parseWeWorkRemotely = (body: string, now: Date) => {
+  if (body.length > MAX_PAGE_CHARACTERS || !/<rss\b/i.test(body)) throw unexpected('We Work Remotely');
+
+  return found(
+    [...xmlElements(body, 'item')].slice(0, 200).map((item) => {
+      // Titles read "Company: Role".
+      const [company, ...role] = cleanLine(htmlToText(tag(item, 'title'))).split(': ');
+      const link = tag(item, 'guid').trim();
+
+      return candidate(
+        'WE_WORK_REMOTELY',
+        'We Work Remotely',
+        'weworkremotely.com',
+        {
+          id: /\/remote-jobs\/([^/?#]+)/.exec(link)?.[1],
+          url: link,
+          title: role.join(': '),
+          company,
+          location: tag(item, 'region'),
+          html: tag(item, 'description'),
+          employmentType: tag(item, 'type').trim(),
+          postedAt: tag(item, 'pubDate').trim(),
+        },
+        now,
+      );
+    }),
+  );
+};
+
 // Documented APIs, so robots.txt (written for crawlers) is not consulted, as for the other APIs.
 const OPTIONS = { obeyRobots: false, accept: 'application/json' };
 
@@ -311,12 +371,23 @@ export const fetchJobicy = async (fetcher: Fetcher, now: Date) =>
 export const fetchArbeitnow = async (fetcher: Fetcher, now: Date) =>
   parseArbeitnow((await fetcher.get(ARBEITNOW_URL, OPTIONS)).body, now);
 
+export const fetchWorkingNomads = async (fetcher: Fetcher, now: Date) =>
+  parseWorkingNomads((await fetcher.get(WORKING_NOMADS_URL, OPTIONS)).body, now);
+
+export const fetchWeWorkRemotely = async (fetcher: Fetcher, now: Date) => {
+  const { body } = await fetcher.get(WE_WORK_REMOTELY_URL, { obeyRobots: true, accept: 'application/rss+xml, application/xml' });
+
+  return parseWeWorkRemotely(body, now);
+};
+
 export const REMOTE_BOARDS = {
   REMOTE_OK: { url: REMOTE_OK_URL, read: fetchRemoteOk },
   REMOTIVE: { url: REMOTIVE_URL, read: fetchRemotive },
   HIMALAYAS: { url: HIMALAYAS_URL, read: fetchHimalayas },
   JOBICY: { url: JOBICY_URL, read: fetchJobicy },
   ARBEITNOW: { url: ARBEITNOW_URL, read: fetchArbeitnow },
+  WORKING_NOMADS: { url: WORKING_NOMADS_URL, read: fetchWorkingNomads },
+  WE_WORK_REMOTELY: { url: WE_WORK_REMOTELY_URL, read: fetchWeWorkRemotely },
 };
 
 export const isRemoteBoard = (kind: string): kind is keyof typeof REMOTE_BOARDS => Object.hasOwn(REMOTE_BOARDS, kind);

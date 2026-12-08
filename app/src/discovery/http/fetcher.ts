@@ -36,7 +36,12 @@ export class SourceError extends Error {
 export type Page = { url: string; body: string };
 
 export type Fetcher = {
-  get: (url: string, options?: { obeyRobots?: boolean; accept?: string; maxBytes?: number }) => Promise<Page>;
+  get: (
+    url: string,
+    // allow is asked about the address and every redirect before anything is sent there; it throws to refuse.
+    // headers carry a provider's key: they are sent to the address asked for, never on to a redirect elsewhere.
+    options?: { obeyRobots?: boolean; accept?: string; maxBytes?: number; allow?: (url: URL) => void; headers?: Record<string, string> },
+  ) => Promise<Page>;
 };
 
 const MAX_REDIRECTS = 4;
@@ -114,7 +119,7 @@ export const createFetcher = ({
   const timeLeft = () => deadline - now().getTime();
   const outOfTime = (host: string) => new SourceError('out of time', `Not enough time was left to ask ${host}.`);
 
-  const send = async (url: URL, accept: string, maxBytes = MAX_BYTES): Promise<TransportResponse> => {
+  const send = async (url: URL, accept: string, maxBytes = MAX_BYTES, extra: Record<string, string> = {}): Promise<TransportResponse> => {
     const known = refused.get(url.hostname);
 
     if (known) throw known;
@@ -128,7 +133,7 @@ export const createFetcher = ({
 
       try {
         const response = await transport(url, {
-          headers: { ...HEADERS, Accept: accept },
+          headers: { ...extra, ...HEADERS, Accept: accept },
           timeoutMs: Math.min(TIMEOUT_MS, timeLeft()),
           maxBytes,
         });
@@ -168,13 +173,15 @@ export const createFetcher = ({
     accept: string,
     beforeHop: (url: URL) => Promise<void>,
     maxBytes?: number,
+    headers?: Record<string, string>,
   ): Promise<{ url: URL; response: TransportResponse }> => {
     let url = checkUrl(start);
+    const { origin } = url;
 
     for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
       await beforeHop(url);
 
-      const response = await send(url, accept, maxBytes);
+      const response = await send(url, accept, maxBytes, url.origin === origin ? headers : undefined);
       const target = redirectTarget(response, url);
 
       if (!target) return { url, response };
@@ -227,8 +234,12 @@ export const createFetcher = ({
   };
 
   return {
-    get: async (start, { obeyRobots = true, accept = 'text/html,application/xhtml+xml', maxBytes } = {}) => {
-      const { url, response } = await follow(start, accept, obeyRobots ? assertAllowed : async () => {}, maxBytes);
+    get: async (start, { obeyRobots = true, accept = 'text/html,application/xhtml+xml', maxBytes, allow, headers } = {}) => {
+      const beforeHop = async (url: URL) => {
+        allow?.(url);
+        if (obeyRobots) await assertAllowed(url);
+      };
+      const { url, response } = await follow(start, accept, beforeHop, maxBytes, headers);
 
       if (response.status !== 200) {
         const error = refusal(response.status, response.headers, url.hostname, now());

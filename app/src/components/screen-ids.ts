@@ -28,3 +28,7 @@ export const APPROVALS_HEADER_COMPONENT_ID = 'a08bc21c-ed99-4076-8d84-1880e2cae8
 export const JOB_FIT_COMPONENT_ID = '5d0c7a52-3c1e-4b8a-9f64-2a7d1e9b4c01';
 export const JOB_RECORD_PAGE_ID = '5d0c7a52-3c1e-4b8a-9f64-2a7d1e9b4c02';
 export const JOB_RECORD_FIELDS_VIEW_ID = '5d0c7a52-3c1e-4b8a-9f64-2a7d1e9b4c03';
+
+// Source rules: which sources the owner has reviewed.
+export const SOURCES_PAGE_ID = '1f7c9a52-4d38-4b0e-8a26-c5e913f7b084';
+export const SOURCES_COMPONENT_ID = '9b2e64d0-7a15-4c93-b4f8-3d0a8c51e2f6';

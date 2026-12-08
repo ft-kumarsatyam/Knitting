@@ -3,11 +3,11 @@
 export const MAX_SOURCES_PER_RUN = 20;
 
 export const FEED_KINDS = ['ENTRACKR', 'INC42', 'TECHCRUNCH'] as const;
-export const BOARD_KINDS = ['GREENHOUSE', 'LEVER', 'ASHBY'] as const;
+export const BOARD_KINDS = ['GREENHOUSE', 'LEVER', 'ASHBY', 'RECRUITEE', 'WORKABLE', 'SMARTRECRUITERS'] as const;
 
 export type FeedKind = (typeof FEED_KINDS)[number];
 export type BoardKind = (typeof BOARD_KINDS)[number];
-export type SourceKind = BoardKind | FeedKind | 'CAREERS_PAGE' | 'HACKER_NEWS' | 'REMOTE_OK' | 'REMOTIVE' | 'HIMALAYAS' | 'JOBICY' | 'ARBEITNOW' | 'YC_DIRECTORY';
+export type SourceKind = BoardKind | FeedKind | 'CAREERS_PAGE' | 'HACKER_NEWS' | 'REMOTE_OK' | 'REMOTIVE' | 'HIMALAYAS' | 'JOBICY' | 'ARBEITNOW' | 'WORKING_NOMADS' | 'WE_WORK_REMOTELY' | 'YC_DIRECTORY' | 'HUNTER';
 export type Origin = SourceKind | 'MANUAL' | 'CSV';
 
 export const REMOTE_POLICIES = ['UNKNOWN', 'REMOTE', 'HYBRID', 'ONSITE'] as const;
@@ -193,6 +193,7 @@ export type FailureReason =
   | 'unreadable'
   | 'unreachable'
   | 'not set up'
+  | 'not approved'
   | 'off';
 
 export type RunState = 'RUNNING' | 'DONE' | 'PARTLY_DONE' | 'FAILED';
@@ -233,7 +234,7 @@ export type SourcePolicy = {
 export type SourceStatus = {
   kind: SourceKind;
   name: string;
-  finds: 'Jobs' | 'Companies';
+  finds: 'Jobs' | 'Companies' | 'People';
   limits: string;
   policy?: SourcePolicy & { enabled: boolean };
   status: 'Ready' | 'Off' | 'Error';
@@ -246,4 +247,55 @@ export type SourceStatus = {
   retryAfterAt?: string;
   // The owner turned on automatic checking.
   scheduled?: boolean;
+  // Why Knitting will not fetch this source until the owner changes its rule under Sources.
+  blocked?: string;
+};
+
+export const REVIEW_STATUSES = ['UNREVIEWED', 'APPROVED', 'RESTRICTED', 'MANUAL_ONLY', 'DISABLED'] as const;
+export type ReviewStatus = (typeof REVIEW_STATUSES)[number];
+
+export type SourceCategory = 'job_board' | 'ats' | 'company_intelligence' | 'funding_news' | 'professional_network' | 'talent_network' | 'people_intelligence' | 'community';
+
+// A reading of public pages in docs/JOB_SOURCES_RESEARCH.md, not legal advice.
+export type Verdict = 'OK with conditions' | 'Not allowed' | 'Manual only' | 'Terms not read' | 'Depends on each site' | 'Not researched';
+
+// What is known about a provider. The owner's decision about it is kept in the CRM.
+export type Provider = {
+  key: string;
+  name: string;
+  category: SourceCategory;
+  // False: Knitting has no way to read it, and never asks it anything.
+  connector: boolean;
+  access: string;
+  // Requests to these hosts need this provider approved.
+  hosts: string[];
+  website: string;
+  docsUrl?: string;
+  termsUrl?: string;
+  verdict: Verdict;
+  condition?: string;
+  stores?: string;
+  rateLimit?: string;
+  retention?: string;
+};
+
+export type RegistryEntry = Provider & {
+  reviewStatus: ReviewStatus;
+  reviewedOn?: string;
+  reviewNote?: string;
+  isOn: boolean;
+  // Why Knitting will not fetch it. Absent when it may.
+  blocked?: string;
+  lastRunAt?: string;
+  lastError?: string;
+  // Saved boards or feeds set to check automatically that are waiting on this rule.
+  paused: number;
+};
+
+export type ReviewInput = {
+  providerKey: string;
+  reviewStatus: ReviewStatus;
+  // YYYY-MM-DD, chosen by the owner. The server never fills it in.
+  reviewedOn?: string;
+  reviewNote?: string;
 };

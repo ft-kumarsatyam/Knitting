@@ -8,7 +8,7 @@ import { type Fetcher } from 'src/discovery/http/fetcher';
 import { importCandidates, previewCandidates, recordImportRun } from 'src/discovery/import';
 import { manualCandidate } from 'src/discovery/manual';
 import { listSources, runSources, setSchedule } from 'src/discovery/run';
-import { addGreenhousePay } from 'src/discovery/sources/greenhouse';
+import { gatedPay, listRegistry, recordReview, setSourceOn } from 'src/discovery/source-rules';
 import { cleanLine } from 'src/discovery/text';
 
 export type RequestDependencies = {
@@ -24,6 +24,12 @@ const handle = async (request: DiscoveryRequest, dependencies: RequestDependenci
   switch (request?.action) {
     case 'listSources':
       return listSources(client, now());
+    case 'listRegistry':
+      return listRegistry(client, now());
+    case 'recordReview':
+      return recordReview(client, request.input, now());
+    case 'setSourceOn':
+      return setSourceOn(client, request);
     case 'previewManual':
       return previewCandidates(client, [manualCandidate(request.input, now())]);
     case 'previewCsv':
@@ -31,12 +37,12 @@ const handle = async (request: DiscoveryRequest, dependencies: RequestDependenci
     case 'setSchedule':
       return setSchedule(client, request);
     case 'run':
-      return runSources({ client, fetcher, now }, request);
+      return runSources({ client, fetcher, now, settings }, request);
     case 'import': {
       if (!Array.isArray(request.candidates)) throw new Error('Choose at least one row to import.');
 
       const result = await importCandidates(client, request.candidates, {
-        enrichJobs: (jobs) => addGreenhousePay(fetcher, jobs),
+        enrichJobs: gatedPay(client, fetcher, now),
       });
 
       if (request.candidates.some((candidate) => candidate?.origin === 'CSV')) {

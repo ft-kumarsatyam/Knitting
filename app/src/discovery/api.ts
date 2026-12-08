@@ -13,6 +13,8 @@ import {
   type ImportResult,
   type ManualInput,
   type PreviewResult,
+  type RegistryEntry,
+  type ReviewInput,
   type RunCriteria,
   type RunResult,
   type SourceKind,
@@ -23,7 +25,7 @@ import {
 export { SOURCE_CATALOG } from 'src/discovery/catalog';
 export { MAX_CSV_CHARACTERS, readCsv, suggestMapping } from 'src/discovery/csv';
 export type * from 'src/discovery/types';
-export { MAX_SOURCES_PER_RUN } from 'src/discovery/types';
+export { MAX_SOURCES_PER_RUN, REVIEW_STATUSES } from 'src/discovery/types';
 export type { VerifyResult } from 'src/contacts/verification';
 
 export const DISCOVERY_ROUTE_PATH = '/knitting/discovery';
@@ -31,6 +33,9 @@ export const IMPORT_CHUNK_SIZE = 500;
 
 export type DiscoveryRequest =
   | { action: 'listSources' }
+  | { action: 'listRegistry' }
+  | { action: 'recordReview'; input: ReviewInput }
+  | { action: 'setSourceOn'; providerKey: string; on: boolean }
   | { action: 'previewManual'; input: ManualInput }
   | { action: 'previewCsv'; input: CsvInput }
   | { action: 'setSchedule'; kind: SourceKind; recordId?: string; on: boolean }
@@ -53,6 +58,9 @@ export const createDiscoveryApi = (rest: RestPoster) => {
 
   return {
     listSources: () => call<SourceStatus[]>({ action: 'listSources' }),
+    listRegistry: () => call<RegistryEntry[]>({ action: 'listRegistry' }),
+    recordReview: (input: ReviewInput) => call<{ recordId: string }>({ action: 'recordReview', input }),
+    setSourceOn: (providerKey: string, on: boolean) => call<{ recordId: string }>({ action: 'setSourceOn', providerKey, on }),
     previewManual: (input: ManualInput) => call<PreviewResult>({ action: 'previewManual', input }),
     previewCsv: (input: CsvInput) => call<PreviewResult>({ action: 'previewCsv', input }),
     setSchedule: (kind: SourceKind, recordId: string | undefined, on: boolean) =>

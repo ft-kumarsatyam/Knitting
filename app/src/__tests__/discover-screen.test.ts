@@ -132,7 +132,7 @@ describe('source rows', () => {
   });
 
   it('sends a switched-off source to its record and marks a fresh feed as not run', () => {
-    expect(describeSource(catalog({ handle: 'x', status: 'Off', recordId: 'r1' }), NOW).action.kind).toBe('open');
+    expect(describeSource(catalog({ handle: 'x', status: 'Off', recordId: 'r1' }), NOW).action!.kind).toBe('open');
     expect(describeSource(catalog({ kind: 'ENTRACKR', name: 'Entrackr', finds: 'Companies' }), NOW)).toMatchObject({
       status: { word: 'Ready' },
       lastLine: 'Not run yet.',
@@ -676,7 +676,7 @@ describe('Discover page, views and sidebar', () => {
       .sort((a, b) => a[1] - b[1])
       .map(([name]) => name);
 
-    expect(order).toEqual(['Overview', 'Approvals', 'companies', 'people', 'jobOpening', 'Discover', 'Morning shortlist', 'Analytics', 'campaignContact', 'outreachCampaign', 'outreachMessage', 'Follow-ups', 'My profile']);
+    expect(order).toEqual(['Overview', 'Approvals', 'companies', 'people', 'jobOpening', 'Discover', 'Sources', 'Morning shortlist', 'Analytics', 'campaignContact', 'outreachCampaign', 'outreachMessage', 'Follow-ups', 'My profile']);
     expect(items.filter((item) => item.parentUniversalIdentifier).map(label).sort()).toEqual(
       ['candidateEducation', 'candidateExperience', 'candidateProfile', 'candidateProject', 'candidateSkill'].sort(),
     );

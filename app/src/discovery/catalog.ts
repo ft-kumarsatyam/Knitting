@@ -4,7 +4,7 @@ import { type SourcePolicy, type SourceKind } from 'src/discovery/types';
 export type SourceDefinition = {
   kind: SourceKind;
   name: string;
-  finds: 'Jobs' | 'Companies';
+  finds: 'Jobs' | 'Companies' | 'People';
   limits: string;
   policy: SourcePolicy;
 };
@@ -43,6 +43,15 @@ export const SOURCE_CATALOG: SourceDefinition[] = [
   },
   { kind: 'LEVER', name: 'Lever', finds: 'Jobs', limits: 'One company board at a time. Pay only when published.', policy: BOARD_POLICY },
   { kind: 'ASHBY', name: 'Ashby', finds: 'Jobs', limits: 'One company board at a time. Pay only when published.', policy: BOARD_POLICY },
+  { kind: 'RECRUITEE', name: 'Recruitee', finds: 'Jobs', limits: 'One company board at a time.', policy: BOARD_POLICY },
+  { kind: 'WORKABLE', name: 'Workable', finds: 'Jobs', limits: 'One company board at a time.', policy: BOARD_POLICY },
+  {
+    kind: 'SMARTRECRUITERS',
+    name: 'SmartRecruiters',
+    finds: 'Jobs',
+    limits: 'One company board at a time. No descriptions or pay.',
+    policy: BOARD_POLICY,
+  },
   { kind: 'ENTRACKR', name: 'Entrackr', finds: 'Companies', limits: FEED_LIMITS, policy: FEED_POLICY },
   { kind: 'INC42', name: 'Inc42', finds: 'Companies', limits: FEED_LIMITS, policy: FEED_POLICY },
   {
@@ -116,6 +125,31 @@ export const SOURCE_CATALOG: SourceDefinition[] = [
         'company name, website, directory link, team size, locations, batch, stated remote and hiring, one-line summary',
       ),
       rateLimit: 'at most once a day',
+    },
+  },
+  {
+    kind: 'WORKING_NOMADS',
+    name: 'Working Nomads',
+    finds: 'Jobs',
+    limits: 'Source: Working Nomads. Engineering roles only; every row links back.',
+    policy: remotePolicy('Working Nomads public feed'),
+  },
+  {
+    kind: 'WE_WORK_REMOTELY',
+    name: 'We Work Remotely',
+    finds: 'Jobs',
+    limits: 'Source: We Work Remotely. Programming jobs from its newest listings; every row links back.',
+    policy: remotePolicy('We Work Remotely RSS feed, following robots.txt'),
+  },
+  {
+    kind: 'HUNTER',
+    name: 'Hunter people search',
+    finds: 'People',
+    limits:
+      'One company domain at a time: up to 10 people in leadership, engineering, management and HR. Each search uses your Hunter allowance and runs only when you start it.',
+    policy: {
+      ...policy('Hunter API, with your key', 'name, job title, work email, profile link, the public page it was seen on'),
+      rateLimit: 'the same company at most once an hour',
     },
   },
 ];

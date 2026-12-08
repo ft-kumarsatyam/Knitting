@@ -117,8 +117,8 @@ describe('Hacker News source', () => {
 });
 
 describe('source policy', () => {
-  it('says that no terms are reviewed, and whether each source is on', async () => {
-    const crm = fakeCrm({ discoverySources: [{ id: 's1', kind: 'HACKER_NEWS', isEnabled: false }] });
+  it('says that no terms are reviewed, and that each source is off until they are', async () => {
+    const crm = fakeCrm({ sourceRules: [], discoverySources: [{ id: 's1', kind: 'HACKER_NEWS', isEnabled: false }] });
     const sources = await listSources(crm.client, NOW);
 
     for (const source of sources) {

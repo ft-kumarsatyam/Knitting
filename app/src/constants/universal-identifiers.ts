@@ -37,6 +37,7 @@ export const OBJECT_IDS = {
   outreachMessage: 'a555d6d9-6de4-4622-9fbe-bb7d40a63786',
   discoverySource: '63f7ef39-39a9-442b-b86c-686c4a6c71f9',
   discoveryRun: '70e0b4d1-1653-45b9-92bb-2d35fae30c21',
+  sourceRule: 'c4a1f6d2-8b3e-4f57-9a1c-2d7e5b904a31',
   companyResearch: '1b5d6ed3-5046-4391-8117-853e2f2a747d',
   aiUsage: '5f6f7d50-af97-4f85-a08c-6c3ad26908b9',
 };
@@ -223,6 +224,14 @@ export const FIELD_IDS = {
     runOnSchedule: '92bdf579-a938-4ec8-965c-352ce10244a7',
     runningSince: '32e0ac73-0465-489e-b8e2-9d54f3786be4',
     company: '2b93a235-c45e-4b6b-987a-de698fe22be2',
+  },
+  sourceRule: {
+    name: 'a9d3c17e-5f24-4b86-8c0a-71e4f2b6d593',
+    providerKey: '3e8b5a90-1c7d-4a2f-b964-0f5d8e3c7a12',
+    reviewStatus: 'f2749c1b-6a83-4de5-a1f0-94b7c25e8d46',
+    reviewedOn: '7b50e2d4-39fa-4c18-8e6b-a12d7f04c9b5',
+    reviewNote: '0d96a4f7-b2c5-41e3-9f78-5c3a1e8d6b20',
+    isOn: '584fc03a-e71b-4d29-a5c6-b8092f4d1e7a',
   },
   discoveryRun: {
     name: 'ecbdf207-a060-4d56-a73d-2d25b7f61e81',

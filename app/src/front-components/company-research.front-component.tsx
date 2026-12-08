@@ -11,6 +11,7 @@ import { type OverrideForm, type ResearchForm, ResearchFormView, ResearchResultV
 import { FactPicker } from 'src/components/draft-facts-view';
 import { Button, Callout, color, ErrorMessage, Note, Section, SelectField, SkeletonRows, Small } from 'src/components/ui';
 import { COMPANY_RESEARCH_COMPONENT_ID } from 'src/constants/universal-identifiers';
+import { createDiscoveryApi } from 'src/discovery/api';
 
 type Loaded = { research?: ResearchRecord; status: AiStatus; context: CompanyContext };
 
@@ -20,6 +21,9 @@ const message = (reason: unknown) => (reason instanceof Error ? reason.message :
 
 const openDraft = (draftId: string) =>
   navigate(AppPath.RecordShowPage, { objectNameSingular: 'outreachMessage', objectRecordId: draftId });
+
+const describeCheck = ({ state, reason, errors }: { state: string; reason: string; errors: string[] }) =>
+  [`Result: ${state.toLowerCase().replace(/_/g, ' ')}.`, reason, ...errors].filter(Boolean).join(' ');
 
 const CompanyResearch = () => {
   const companyId = useRecordId();
@@ -32,7 +36,8 @@ const CompanyResearch = () => {
   const [picker, setPicker] = useState<Picker>();
   // Which button gets focus back when what replaced it is closed.
   const [returnTo, setReturnTo] = useState<'override' | 'facts'>();
-  const [busy, setBusy] = useState<'research' | 'override' | 'prepare' | 'draft'>();
+  const [busy, setBusy] = useState<'research' | 'override' | 'prepare' | 'draft' | 'verify'>();
+  const [checked, setChecked] = useState<{ contactMethodId: string; text: string }>();
   const [problem, setProblem] = useState<{ at: 'research' | 'draft'; text: string }>();
   const [notice, setNotice] = useState<string>();
 
@@ -97,6 +102,16 @@ const CompanyResearch = () => {
       await api.overrideScore(data.research!.id, Number(override!.score.trim() || NaN), override!.reason);
       setOverride(undefined);
       setReturnTo('override');
+      await load();
+    });
+
+  const chosen = data.context.contacts.find((contact) => contact.contactMethodId === contactMethodId);
+
+  const checkAddress = () =>
+    act('verify', 'draft', async () => {
+      const result = await createDiscoveryApi(new RestApiClient()).verifyEmail(contactMethodId);
+
+      setChecked({ contactMethodId, text: describeCheck(result) });
       await load();
     });
 
@@ -188,11 +203,20 @@ const CompanyResearch = () => {
               ]}
               onChange={setContactMethodId}
             />
-            <div>
+            <div style={{ display: 'flex', gap: 8 }}>
               <Button takeFocus={returnTo === 'facts'} onClick={() => void prepare('')} disabled={!contactMethodId || Boolean(busy)}>
                 Choose facts
               </Button>
+              {chosen && chosen.verificationState !== 'VALID' && (
+                <Button onClick={() => void checkAddress()} disabled={Boolean(busy)}>
+                  {busy === 'verify' ? 'Checking…' : 'Check this address'}
+                </Button>
+              )}
             </div>
+            {chosen && chosen.verificationState !== 'VALID' && (
+              <Small>Only a Valid address can be emailed. A check with Hunter uses half a credit.</Small>
+            )}
+            {checked && checked.contactMethodId === contactMethodId && <Note role="status">{checked.text}</Note>}
           </>
         )}
         {problem?.at === 'draft' && <ErrorMessage message={problem.text} />}

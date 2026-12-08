@@ -4,7 +4,7 @@ import { type CrmClient, listRecords, updateRecord } from 'src/discovery/crm';
 import { type Fetcher } from 'src/discovery/http/fetcher';
 import { importCandidates } from 'src/discovery/import';
 import { ABANDONED_AFTER_MS, runSources } from 'src/discovery/run';
-import { addGreenhousePay } from 'src/discovery/sources/greenhouse';
+import { blockedReason, gatedPay, readRules } from 'src/discovery/source-rules';
 import { isRole } from 'src/discovery/sources/hacker-news';
 import { type Candidate, type RunResult, type SourceKind } from 'src/discovery/types';
 
@@ -44,6 +44,8 @@ export const dueSources = (sources: any[], now: Date): any[] => {
       return (
         source.runOnSchedule === true &&
         source.isEnabled !== false &&
+        // Paid for each time, even if the box was ticked in the record itself.
+        source.kind !== 'HUNTER' &&
         (source.kind !== 'YC_DIRECTORY' || ycRested) &&
         // Jobicy asks that timed requests avoid the first minute of an hour.
         !(source.kind === 'JOBICY' && now.getUTCMinutes() === 0) &&
@@ -71,7 +73,7 @@ const importFound = async ({ client, fetcher, now }: ScheduleDependencies, sourc
 
   try {
     const { created, signalsAdded, failed } = await importCandidates(client, chosen, {
-      enrichJobs: (jobs) => addGreenhousePay(fetcher, jobs),
+      enrichJobs: gatedPay(client, fetcher, now),
     });
 
     lines.push(
@@ -120,8 +122,11 @@ export const runScheduledDiscovery = async (dependencies: ScheduleDependencies) 
     {},
   );
   const summary = { checked: 0, added: 0, failed: 0 };
+  const rules = await readRules(client);
+  // Left out before the slice, so sources waiting for a review do not use up the places.
+  const allowed = saved.filter((source) => !blockedReason(rules, source.kind, now()));
 
-  for (const source of dueSources(saved, now()).slice(0, MAX_SOURCES_PER_TICK)) {
+  for (const source of dueSources(allowed, now()).slice(0, MAX_SOURCES_PER_TICK)) {
     if (elapsedMs() >= START_CUTOFF_MS) break;
 
     summary.checked += 1;
@@ -150,7 +155,7 @@ export const runScheduledDiscovery = async (dependencies: ScheduleDependencies) 
         summary.failed += 1;
 
         // The run leaves these unrecorded; without a time they would be tried again every tick.
-        if (['not set up', 'never fetched', 'unsafe address'].includes(outcome.reason ?? '')) {
+        if (['not set up', 'never fetched', 'unsafe address', 'not approved'].includes(outcome.reason ?? '')) {
           await updateRecord(client, 'discoverySource', source.id, {
             lastRunAt: now().toISOString(),
             lastState: 'FAILED',

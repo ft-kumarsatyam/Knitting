@@ -127,6 +127,14 @@ export default defineApplicationRole({
         canSoftDeleteAllRecords: false,
         canDestroyAllRecords: false,
       },
+      // The owner's review decisions. Only discovery/source-rules.ts and the install seed write them.
+      {
+        objectUniversalIdentifier: OBJECT_IDS.sourceRule,
+        canReadAllRecords: true,
+        canUpdateAllRecords: true,
+        canSoftDeleteAllRecords: false,
+        canDestroyAllRecords: false,
+      },
       {
         objectUniversalIdentifier: OBJECT_IDS.discoveryRun,
         canReadAllRecords: true,

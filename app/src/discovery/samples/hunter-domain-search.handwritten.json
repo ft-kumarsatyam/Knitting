@@ -1,0 +1,6 @@
+{"data":{"domain":"example.com","organization":"Example Co","emails":[
+{"value":"dev@example.com","type":"personal","confidence":80,"first_name":"Dee","last_name":"Vale","position":"Software Engineer","phone_number":"+10000000000","sources":[]},
+{"value":"rita@example.com","type":"personal","confidence":95,"first_name":"Rita","last_name":"Rao","position":"Technical Recruiter","linkedin":"https://www.linkedin.com/in/example-rita","sources":[{"domain":"example.com","uri":"https://example.com/team","last_seen_on":"2026-11-01"}]},
+{"value":"info@example.com","type":"generic","first_name":null,"last_name":null},
+{"value":"sam@other.example","type":"personal","first_name":"Sam","last_name":"Else","position":"CTO"}
+]},"meta":{"results":14}}

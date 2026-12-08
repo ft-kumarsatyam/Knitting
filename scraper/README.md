@@ -63,6 +63,10 @@ add rows; importing a file again does not duplicate records.
 - Imported addresses are unverified, so Knitting will not send to them until you check them.
 - It does not send email or write to the CRM.
 
+It does **not** check the approvals on the CRM's Sources screen, because it has no CRM access. `--hn`,
+`--remote-boards`, `--yc` and your links are read whatever that screen says. The two share only the list of
+sites that are never fetched.
+
 ## Backup
 `data/backups/` keeps 14 days of the collected data, on the same disk: copy it elsewhere too.
 It is not a CRM backup; for that use `deploy/knitting-prod.sh backup`.
