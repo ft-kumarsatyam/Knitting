@@ -15,6 +15,15 @@ export const CHECKER_VARIABLE_IDS = {
 
 export const DISCOVERY_ROUTE_FUNCTION_ID = '7193cff7-69ae-4c7d-be4b-79697a8ad895';
 
+export const AI_ROUTE_FUNCTION_ID = 'b282b7c3-e543-4fe7-8ded-755e42d3b6a1';
+export const AI_VARIABLE_IDS = {
+  claudeApiKey: '7db0aeed-56e2-42ef-9e65-fad9f310a8d0',
+  softAlertUsd: 'd39c2d25-2a15-457f-8097-b7a3e1324ef1',
+  hardStopUsd: 'f19c44df-6ad2-4089-9a8f-797fc3e1699f',
+};
+export const COMPANY_RESEARCH_COMPONENT_ID = '9e9c55d9-d4d7-48c6-b1cc-7cdbeae9169f';
+export const DRAFT_EDITOR_COMPONENT_ID = '9f5efa0f-5d0d-4191-a771-b60588666bff';
+
 export const OBJECT_IDS = {
   candidateProfile: 'c2772ad6-92f8-4fc6-a7da-c1dee63c672b',
   candidateSkill: 'e663611c-f06c-47c2-8cb8-6aacab9abf28',
@@ -28,6 +37,8 @@ export const OBJECT_IDS = {
   outreachMessage: 'a555d6d9-6de4-4622-9fbe-bb7d40a63786',
   discoverySource: '63f7ef39-39a9-442b-b86c-686c4a6c71f9',
   discoveryRun: '70e0b4d1-1653-45b9-92bb-2d35fae30c21',
+  companyResearch: '1b5d6ed3-5046-4391-8117-853e2f2a747d',
+  aiUsage: '5f6f7d50-af97-4f85-a08c-6c3ad26908b9',
 };
 
 export const VIEW_IDS = {
@@ -184,6 +195,7 @@ export const FIELD_IDS = {
     jobOpenings: '60968d28-bf66-405f-a6c9-6d74e307621f',
     campaignEntries: '81b1a1e3-c1e6-40fe-922b-0ebe037bb8db',
     discoverySources: 'a44fdb74-61ac-46f5-9d21-3a86860d7796',
+    researchRecords: '81f4dedf-496b-422d-928d-6774201397ed',
   },
   person: {
     relevanceRationale: '13241eea-c780-4d5d-b6bb-ca2787a2f188',
@@ -219,5 +231,48 @@ export const FIELD_IDS = {
     duplicateCount: '110c6c3d-6b67-4206-b27b-8da4fae9576f',
     errorCount: 'a0d1461d-def1-4360-9739-7e68304d499f',
     message: '360f84a8-e294-4407-88e0-ebb778e3f67c',
+  },
+  companyResearch: {
+    name: 'cf885f79-eaf1-4bf5-85e5-0dfd81176275',
+    company: '89cee7b1-8237-4172-b50d-4ed30ac05a35',
+    summary: 'd68e9faf-42c1-4733-b4dc-058b375480d7',
+    recommendation: '74a5af2c-a479-4b2c-bf02-a7ade216c9de',
+    score: 'fdf198c4-8b6e-457e-9c4a-899b4a2c4e9a',
+    roleScore: '7c34ac5f-93e1-41f2-9d82-5d1fbe72fd6d',
+    skillsScore: '73c1f299-6ee8-4ac5-96eb-58e7c2673c9d',
+    companyScore: '739fd25e-ae67-4f6a-8009-3c01dc8b0753',
+    hiringScore: 'fa1fd9b1-5089-4882-ba18-464e2d9e1f63',
+    contactScore: '92f1915a-377c-4638-bc2e-cc5982407c23',
+    explanation: 'a265c5e2-211d-49b9-b2ce-f443c85a14e7',
+    hiringSignals: '025f5057-23e7-4605-b06e-695cd7760755',
+    technologySignals: 'cb5f33d8-7b2c-457d-8d71-a454e693c3b7',
+    unknowns: '3801e215-9695-477b-b456-4dfe5e6cfbbe',
+    evidence: 'a13ad7c9-7d44-4ae6-8b2c-d0d9795bd593',
+    factsUsed: '3f3928a1-fdd0-4866-b0ef-b608de1eb12e',
+    contactName: '68932508-0c23-4288-a36c-6c370d622772',
+    pastedNote: '152abdaa-8d42-4568-9dea-c2b01426bacc',
+    pastedLink: '717652bb-cbe9-4ebf-9d51-0d35b2aacce7',
+    inputHash: 'cc3f1a84-872e-410d-a4b0-bf76c6b5818a',
+    model: 'b484c20a-97bb-44df-8b8b-e6086e955bd4',
+    promptVersion: '7c6d524a-1245-4cdf-b527-8c6492b97055',
+    researchedAt: '02439961-4cb4-4494-96e5-f552214fc77a',
+    overrideScore: '297077b9-22cd-4f57-9654-6dc81b0064ee',
+    overrideReason: '161dcfb4-442b-448f-a959-ad816e6d48ea',
+    overriddenAt: 'e5f05060-d5ba-4961-a4cb-e1d8046a6cd8',
+    overrideHistory: 'c1dd195e-be13-407f-8c53-2252af01fc63',
+  },
+  aiUsage: {
+    name: '00b9640a-1d4c-45cb-a652-8e01f3398582',
+    taskType: 'bb6c506a-cdbd-4649-b07a-0ebfd80b7c3b',
+    state: 'ad238be2-a542-4570-b5a3-5c4cfdb0744b',
+    model: '76f784c5-baf0-4a59-aa09-8aeb0ce9dcd2',
+    promptVersion: '77f776b0-685e-4b95-b0f3-ef1146761585',
+    inputTokens: '5b9a80a3-c7ba-4e1f-9b83-d4d79b0db14d',
+    outputTokens: '4f6f10be-58ba-4c4c-8e3f-0bec3ba3d50f',
+    cacheReadTokens: 'c2d453e3-b20f-4343-b2e8-255d134f67ff',
+    cacheWriteTokens: '44f596d0-e335-44ef-b941-375fc5ab0cb3',
+    estimatedCostUsd: 'adf4da5b-261c-463d-9b95-dc74d9aa2773',
+    startedAt: '95911e5f-4db0-41ff-9e44-4d5830a47588',
+    note: 'bfdfefb4-6b3e-4ffb-82f4-d92e42b39623',
   },
 };

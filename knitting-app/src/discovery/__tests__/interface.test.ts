@@ -119,10 +119,12 @@ describe('data model for discovery', () => {
   it('lets the app create what it discovers and delete nothing', () => {
     const permissions = (applicationRole.config as any).recordsPermissions.objects;
 
-    // Pipeline entries and messages stay read-only for the app.
+    // Pipeline entries, experience and education stay read-only for the app. Drafts became
+    // writable in M3; src/ai/__tests__ covers which of their fields the code writes.
     expect(permissions.filter((entry: any) => !entry.canUpdateAllRecords).map((entry: any) => entry.objectUniversalIdentifier)).toEqual([
+      OBJECT_IDS.candidateExperience,
+      OBJECT_IDS.candidateEducation,
       OBJECT_IDS.campaignContact,
-      OBJECT_IDS.outreachMessage,
     ]);
     expect(permissions.some((entry: any) => entry.canSoftDeleteAllRecords || entry.canDestroyAllRecords)).toBe(false);
     expect((applicationRole.config as any).permissionFlags ?? []).toEqual([]);

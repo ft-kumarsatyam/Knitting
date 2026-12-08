@@ -1,0 +1,52 @@
+// What the screens call. Nothing here needs Node.
+import { type BudgetStatus } from 'src/ai/budget';
+import { type DraftInput, type DraftResult, type DraftText, type PreparedDraft } from 'src/ai/draft';
+import { type ResearchInput, type ResearchResult } from 'src/ai/research';
+
+export const AI_ROUTE_PATH = '/knitting/ai';
+
+export type AiStatus = BudgetStatus & { hasKey: boolean; model: string; problem?: string };
+
+export type CompanyContext = {
+  contacts: { contactMethodId: string; personId: string; name: string; jobTitle: string; address: string; verificationState: string }[];
+  people: { id: string; name: string }[];
+  jobs: { id: string; name: string }[];
+};
+
+export type AiRouteRequest =
+  | { action: 'status' }
+  | { action: 'companyContext'; companyId: string }
+  | ({ action: 'research' } & ResearchInput)
+  | { action: 'overrideScore'; researchId: string; score: number; reason: string }
+  | ({ action: 'prepareDraft' } & DraftInput)
+  | ({ action: 'draft'; excludedFactIds: string[] } & DraftInput)
+  | ({ action: 'saveDraft'; draftId: string; base: DraftText } & DraftText);
+
+export type AiRouteResponse<TData> = { ok: true; data: TData } | { ok: false; error: string };
+
+export type RestPoster = { post: <TResponse>(path: string, body?: unknown) => Promise<TResponse> };
+
+export const createAiApi = (rest: RestPoster) => {
+  const call = async <TData>(request: AiRouteRequest): Promise<TData> => {
+    const response = await rest.post<AiRouteResponse<TData>>(`/s${AI_ROUTE_PATH}`, request);
+
+    if (!response?.ok) throw new Error(response?.error ?? 'Knitting did not answer.');
+
+    return response.data;
+  };
+
+  return {
+    status: () => call<AiStatus>({ action: 'status' }),
+    companyContext: (companyId: string) => call<CompanyContext>({ action: 'companyContext', companyId }),
+    research: (input: ResearchInput) => call<ResearchResult>({ action: 'research', ...input }),
+    overrideScore: (researchId: string, score: number, reason: string) =>
+      call<{ researchId: string }>({ action: 'overrideScore', researchId, score, reason }),
+    prepareDraft: (input: DraftInput) => call<PreparedDraft>({ action: 'prepareDraft', ...input }),
+    draft: (input: DraftInput, excludedFactIds: string[]) =>
+      call<DraftResult>({ action: 'draft', ...input, excludedFactIds }),
+    saveDraft: (draftId: string, text: DraftText, base: DraftText) =>
+      call<DraftText & { draftVersion: number }>({ action: 'saveDraft', draftId, base, ...text }),
+  };
+};
+
+export type AiApi = ReturnType<typeof createAiApi>;

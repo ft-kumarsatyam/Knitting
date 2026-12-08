@@ -3,6 +3,7 @@ import { fileURLToPath } from 'node:url';
 import { STANDARD_OBJECT_UNIVERSAL_IDENTIFIERS } from 'twenty-sdk/define';
 import { describe, expect, it } from 'vitest';
 
+import { fetchEditorDraft, fetchResearch } from 'src/components/ai-screens';
 import { fetchRuns } from 'src/components/discover-model';
 import { fetchOverviewExtras } from 'src/components/overview-extras';
 import { fetchDraft } from 'src/components/review-and-send';
@@ -13,6 +14,9 @@ import { fetchOverview } from 'src/utils/fetch-overview';
 // What each front component asks the CRM for. Panels run with the application role.
 // Discover's other calls go through the discovery route, which runs with the same role.
 const READS: Record<string, (client: any) => Promise<unknown>> = {
+  // These two also call the AI route; src/ai/__tests__/interface.test.ts checks what it reads and writes.
+  'company-research.front-component.tsx': (client) => fetchResearch(client, 'company-id'),
+  'draft-editor.front-component.tsx': (client) => fetchEditorDraft(client, 'draft-id'),
   'discover.front-component.tsx': (client) => fetchRuns(client),
   'overview.front-component.tsx': (client) => Promise.all([fetchOverview(client), fetchOverviewExtras(client, new Date())]),
   'review-and-send.front-component.tsx': (client) => fetchDraft(client, 'draft-id'),
@@ -22,6 +26,8 @@ const OBJECT_BY_QUERY_NAME: Record<string, string> = {
   campaignContacts: OBJECT_IDS.campaignContact,
   candidateSkills: OBJECT_IDS.candidateSkill,
   companies: STANDARD_OBJECT_UNIVERSAL_IDENTIFIERS.company.universalIdentifier,
+  companyResearches: OBJECT_IDS.companyResearch,
+  contactMethod: OBJECT_IDS.contactMethod,
   contactMethods: OBJECT_IDS.contactMethod,
   discoveryRuns: OBJECT_IDS.discoveryRun,
   discoverySources: OBJECT_IDS.discoverySource,
@@ -39,7 +45,8 @@ const recordQueries = async (read: (client: any) => Promise<unknown>) => {
       queries.push([name, request[name]]);
 
       // A non-empty total makes the overview ask for every stage as well.
-      return { [name]: { totalCount: 1 } };
+      // A draft with a contact method makes the editor ask for that as well.
+      return { [name]: { totalCount: 1, contactMethodId: 'method-id' } };
     },
   });
 

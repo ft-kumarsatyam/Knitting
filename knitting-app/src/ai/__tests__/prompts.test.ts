@@ -1,0 +1,25 @@
+// A prompt or schema may only change together with its version, so every record says which
+// wording produced it. After a deliberate change: bump the version and record the new value.
+import { createHash } from 'node:crypto';
+import { describe, expect, it } from 'vitest';
+
+import {
+  DRAFT_PROMPT_VERSION,
+  DRAFT_SCHEMA,
+  DRAFT_SYSTEM,
+  RESEARCH_PROMPT_VERSION,
+  RESEARCH_SCHEMA,
+  RESEARCH_SYSTEM,
+} from 'src/ai/prompts';
+
+const fingerprint = (system: string, schema: object) =>
+  createHash('sha256').update(system + JSON.stringify(schema)).digest('hex').slice(0, 16);
+
+describe('prompt versions', () => {
+  it('match the wording they were recorded with', () => {
+    expect({
+      [RESEARCH_PROMPT_VERSION]: fingerprint(RESEARCH_SYSTEM, RESEARCH_SCHEMA),
+      [DRAFT_PROMPT_VERSION]: fingerprint(DRAFT_SYSTEM, DRAFT_SCHEMA),
+    }).toEqual({ 'research-v1': 'ef0bf6896d7ebd32', 'draft-v1': '67ec27ca7cc168d5' });
+  });
+});

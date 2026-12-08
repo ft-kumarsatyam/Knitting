@@ -1,7 +1,13 @@
 import { defineApplication, FieldType } from 'twenty-sdk/define';
 
+import { AI_VARIABLES, DEFAULT_HARD_STOP_USD, DEFAULT_SOFT_ALERT_USD } from 'src/ai/settings';
 import { DEFAULT_SENDER_URL, SENDER_URL_VARIABLE } from 'src/components/sender-url';
-import { APPLICATION_ID, CHECKER_VARIABLE_IDS, SENDER_URL_VARIABLE_ID } from 'src/constants/universal-identifiers';
+import {
+  AI_VARIABLE_IDS,
+  APPLICATION_ID,
+  CHECKER_VARIABLE_IDS,
+  SENDER_URL_VARIABLE_ID,
+} from 'src/constants/universal-identifiers';
 
 export default defineApplication({
   universalIdentifier: APPLICATION_ID,
@@ -39,6 +45,31 @@ export default defineApplication({
       description: 'Each address check uses your Hunter allowance. Leave empty to not use Hunter.',
       type: FieldType.TEXT,
       isSecret: true,
+    },
+    // AI research and drafting (src/ai). Without a key everything else works and nothing is spent.
+    [AI_VARIABLES.apiKey]: {
+      universalIdentifier: AI_VARIABLE_IDS.claudeApiKey,
+      label: 'Claude API key',
+      description:
+        'For research and drafts. Check the credit in the Anthropic Console first and leave auto-reload off. Leave empty to not use Claude.',
+      type: FieldType.TEXT,
+      isSecret: true,
+    },
+    [AI_VARIABLES.softAlert]: {
+      universalIdentifier: AI_VARIABLE_IDS.softAlertUsd,
+      label: 'AI spend alert (USD per month)',
+      description: 'Screens warn once the estimated spend this month reaches this.',
+      type: FieldType.TEXT,
+      isSecret: false,
+      value: String(DEFAULT_SOFT_ALERT_USD),
+    },
+    [AI_VARIABLES.hardStop]: {
+      universalIdentifier: AI_VARIABLE_IDS.hardStopUsd,
+      label: 'AI spend stop (USD per month)',
+      description: 'No new AI task starts if it could take the estimated spend this month past this.',
+      type: FieldType.TEXT,
+      isSecret: false,
+      value: String(DEFAULT_HARD_STOP_USD),
     },
   },
 });
