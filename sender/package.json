@@ -15,9 +15,13 @@
     "start": "node src/main.ts",
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "test": "node scripts/run-vitest.ts",
-    "test:repeat": "node scripts/repeat-tests.ts"
+    "test:repeat": "node scripts/repeat-tests.ts",
+    "providers:setup": "node scripts/providers-setup.ts",
+    "providers:set-password": "node scripts/set-password.ts --providers",
+    "providers": "node src/providers/main.ts"
   },
   "dependencies": {
+    "@anthropic-ai/sdk": "1.17.0",
     "fastify": "5.12.8",
     "pg": "8.23.1"
   },

@@ -39,17 +39,17 @@ export const ensureDatabase = async (admin: pg.Client, name: string): Promise<bo
   return true;
 };
 
-export const ensureServiceGroup = async (admin: pg.Client): Promise<void> => {
+export const ensureServiceGroup = async (admin: pg.Client, group = SERVICE_GROUP_ROLE): Promise<void> => {
   await admin.query(`DO $$ BEGIN
-    IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = '${SERVICE_GROUP_ROLE}') THEN
-      CREATE ROLE ${SERVICE_GROUP_ROLE} NOLOGIN;
+    IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = '${group}') THEN
+      CREATE ROLE ${group} NOLOGIN;
     END IF;
   END $$`);
 };
 
 /** Creates or updates a login role that only has the service grants. Never a superuser. */
-export const ensureLoginRole = async (admin: pg.Client, role: string, password: string): Promise<void> => {
-  await ensureServiceGroup(admin);
+export const ensureLoginRole = async (admin: pg.Client, role: string, password: string, group = SERVICE_GROUP_ROLE): Promise<void> => {
+  await ensureServiceGroup(admin, group);
 
   const exists = await admin.query('SELECT 1 FROM pg_roles WHERE rolname = $1', [role]);
   const verb = exists.rowCount ? 'ALTER' : 'CREATE';
@@ -58,7 +58,7 @@ export const ensureLoginRole = async (admin: pg.Client, role: string, password: 
   await admin.query(
     `${verb} ROLE ${quoteIdent(role)} LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS INHERIT PASSWORD ${quoteLiteral(password)}`,
   );
-  await admin.query(`GRANT ${SERVICE_GROUP_ROLE} TO ${quoteIdent(role)}`);
+  await admin.query(`GRANT ${group} TO ${quoteIdent(role)}`);
 };
 
 /** Non-superuser login roles that can connect to `database`, directly or through membership. */

@@ -1,0 +1,17 @@
+.topbar { display: flex; justify-content: space-between; align-items: center; padding: 10px 20px; background: var(--sidebar-bg); color: var(--sidebar-text); }
+.topbar a, .topbar button { color: var(--sidebar-strong); text-decoration: none; }
+.settings-page { max-width: 860px; margin: 0 auto; padding: 20px; display: grid; gap: 16px; }
+.card { background: var(--t-background-primary); border: 1px solid var(--t-border-color-medium); border-radius: 8px; padding: 16px; margin: 0; }
+.card form { margin-top: 8px; }
+.row { display: flex; flex-wrap: wrap; gap: 12px; align-items: flex-end; }
+.row .field { margin: 0; }
+.capability { min-width: 200px; align-self: center; font-weight: 600; }
+.provider { border-top: 1px solid var(--t-border-color-light); padding: 8px 0 0; }
+progress { width: 100%; accent-color: var(--accent-fill); }
+table { width: 100%; border-collapse: collapse; }
+th, td { text-align: left; padding: 4px 8px 4px 0; vertical-align: top; }
+form.row { display: grid; grid-template-columns: 200px 1fr 1fr auto; }
+.card > form.row:first-of-type:has(input[name='capInr']) { grid-template-columns: repeat(4, minmax(0, 1fr)) auto; }
+.row .field input, .row .field select { display: block; width: 100%; }
+.topbar button { background: none; border: 0; cursor: pointer; font: inherit; }
+@media (max-width: 640px) { form.row, .card > form.row:first-of-type:has(input[name='capInr']) { grid-template-columns: 1fr; } }

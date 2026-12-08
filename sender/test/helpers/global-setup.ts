@@ -4,10 +4,12 @@ import type { TestProject } from 'vitest/node';
 import { connectAdmin, ensureDatabase, ensureLoginRole, loadAdminSettings, resetTestSchema, restrictDatabase } from '../../src/db/admin.ts';
 import type { ConnectionSettings } from '../../src/db/env-file.ts';
 import { TEST_DATABASE, TEST_DB_ROLE } from '../../src/db/paths.ts';
+import { setupProvidersDb } from '../providers/global.ts';
 
 declare module 'vitest' {
   export interface ProvidedContext {
     db: { admin: ConnectionSettings; app: ConnectionSettings };
+    providersDb: { admin: ConnectionSettings; app: ConnectionSettings };
   }
 }
 
@@ -40,4 +42,5 @@ export default async function setup(project: TestProject): Promise<void> {
     admin: { ...settings, database: TEST_DATABASE },
     app: { ...settings, user: TEST_DB_ROLE, password: appPassword, database: TEST_DATABASE },
   });
+  project.provide('providersDb', await setupProvidersDb());
 }

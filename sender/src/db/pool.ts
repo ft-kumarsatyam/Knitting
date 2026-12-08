@@ -19,12 +19,13 @@ export const createPool = (
   settings: ConnectionSettings,
   max = 10,
   onIdleError: (error: Error) => void = () => undefined,
+  schema: 'sender' | 'providers' = 'sender',
 ): Db => {
   const pool = new pg.Pool({
     ...settings,
     max,
-    options: '-c search_path=sender',
-    application_name: 'knitting-sender',
+    options: `-c search_path=${schema}`,
+    application_name: `knitting-${schema}`,
     connectionTimeoutMillis: 5_000,
   });
 

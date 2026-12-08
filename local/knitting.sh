@@ -12,9 +12,24 @@ SENDER_DIR=${KNITTING_SENDER_DIR:-$HERE/../sender}
 SENDER_DB=${KNITTING_SENDER_DB:-knitting-sender-db}
 SENDER_PID=$HERE/logs/sender.pid
 SENDER_LOG=$HERE/logs/sender.log
+PROVIDERS_PID=$HERE/logs/providers.pid
+PROVIDERS_LOG=$HERE/logs/providers.log
 # True when the saved process id is still our sender (ids are reused after a reboot).
 sender_up() {
   [ -f "$SENDER_PID" ] && ps -p "$(cat "$SENDER_PID")" -o command= 2>/dev/null | grep -q 'src/main.ts'
+}
+
+providers_up() {
+  [ -f "$PROVIDERS_PID" ] && ps -p "$(cat "$PROVIDERS_PID")" -o command= 2>/dev/null | grep -q 'providers/main.ts'
+}
+# Integrations & Providers (keys, limits, usage), once "npm run providers:setup" has run.
+start_providers() {
+  [ -f "$SENDER_DIR/.env.providers" ] || return 0
+  if providers_up || curl -s -m 2 -o /dev/null http://127.0.0.1:3200/healthz; then return 0; fi
+  mkdir -p "$HERE/logs"
+  (cd "$SENDER_DIR" && umask 077 && exec nohup node src/providers/main.ts >"$PROVIDERS_LOG" 2>&1) &
+  echo $! > "$PROVIDERS_PID"
+  echo "Settings (providers and keys): http://127.0.0.1:3200 (log: $PROVIDERS_LOG)"
 }
 
 wait_healthy() {
@@ -114,6 +129,7 @@ case "${1:-}" in
       echo "No sender database container ($SENDER_DB), so the sender is not started."
       exit 0
     fi
+    start_providers
     if [ ! -f "$SENDER_DIR/.env.local" ] || [ ! -d "$SENDER_DIR/node_modules" ]; then
       echo "The sender is not set up yet. See docs/OWNER_TASKS.md."
     elif sender_up || curl -s -m 2 -o /dev/null http://127.0.0.1:3100/healthz; then
@@ -136,6 +152,7 @@ case "${1:-}" in
     fi
     ;;
   down)
+    if providers_up; then kill -INT "$(cat "$PROVIDERS_PID")"; rm -f "$PROVIDERS_PID"; echo "Settings service stopped."; fi
     if sender_up; then
       kill -INT "$(cat "$SENDER_PID")"
       tries=0

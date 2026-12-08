@@ -99,3 +99,12 @@ The frontend can restyle `src/web/` without touching rules: views receive plain 
 - Failed, rejected and cancelled are final; write a new draft in Knitting to try again.
 - The `suppression.removed` audit event keeps the removed address (the audit log is append-only), so a removed address stays in the audit log.
 - The CRM's `source` field defaults to `OTHER`. The sender treats `OTHER` as a stated origin; only an empty `source` counts as unstated. If the CRM ever stores "not stated" as `OTHER`, such addresses would pass this rule.
+
+## Integrations & Providers (Settings)
+A second service in this package, with its own database, login and encryption key (`.env.providers`). It keeps provider keys, picks the provider for each job, enforces monthly caps and records usage. It cannot send mail or read the sender's data.
+
+    npm run providers:setup          # once: database and secrets
+    npm run providers:set-password   # once, and to change it
+    npm run providers                # http://127.0.0.1:3200  (also started by local/knitting.sh up)
+
+A new service with its own API is one adapter in `src/providers/` added to `registry.ts`. The CRM app calls `POST /v1/invoke` with `PROVIDERS_SERVICE_TOKEN`; **it does not use this yet**, so AI and address checks still read the keys in the CRM app settings.
