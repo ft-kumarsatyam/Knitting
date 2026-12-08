@@ -1,9 +1,12 @@
+import { BLOCKING_OUTCOMES, type RecipientOutcome } from '../core/recipient-outcome.ts';
+import { addressSearchPatterns, matchRecipientOutcomes, recipientLinks, type RecipientRef } from './recipient-outcomes.ts';
 import { CrmUnavailableError, type CrmClient, type CrmDraft, type CrmStatusUpdate } from './types.ts';
 
 /**
  * Reads `outreachMessage` drafts from the Knitting CRM (Twenty GraphQL API) with the
  * sender's own limited API key (role "Knitting sender": reads outreach messages,
- * contact methods and people; writes only the four copy fields).
+ * contact methods and people, and only the id, outcome and person of pipeline entries;
+ * writes only the four copy fields).
  * The CRM never calls the sender.
  */
 export type TwentyCrmOptions = {
@@ -21,7 +24,11 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const DRAFT_FIELDS = `
   id subject body draftVersion factsUsed evidence promptVersion model senderStatus pipelineEntryId
   contactMethod { id name methodType verificationState source verificationProvider verifiedAt verificationReason verifiedAddress
-                  person { name { firstName lastName } } }`;
+                  personId person { name { firstName lastName } } }`;
+
+/** Pages of 100; a recipient with more matches than this is not decided on part of the list. */
+const PAGE_SIZE = 100;
+const MAX_PAGES = 10;
 
 const LOCAL_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]']);
 
@@ -53,6 +60,7 @@ const toDraft = (node: any): CrmDraft => {
           verifiedAt: text(contact.verifiedAt),
           verifiedAddress: text(contact.verifiedAddress),
           verificationReason: text(contact.verificationReason),
+          personId: text(contact.personId),
         }
       : null,
     pipelineEntryId: text(node.pipelineEntryId),
@@ -145,6 +153,76 @@ export class TwentyCrm implements CrmClient {
     if (data.notFound || data.outreachMessage === null) return null;
 
     return toDraft(data.outreachMessage);
+  }
+
+  /** Every record matching `filter`, page by page. Too many, or an unexpected shape, counts as unreachable. */
+  async #all(list: string, filterType: string, filter: object, fields: string): Promise<Record<string, unknown>[]> {
+    const query = `query All($filter: ${filterType}, $after: String) {
+      ${list}(filter: $filter, first: ${PAGE_SIZE}, after: $after) { edges { node { ${fields} } } pageInfo { hasNextPage endCursor } } }`;
+    const nodes: Record<string, unknown>[] = [];
+    let after: string | null = null;
+
+    for (let page = 0; page < MAX_PAGES; page++) {
+      const data = await this.#request(query, { filter, after });
+      const connection = data?.[list];
+
+      if (data?.notFound || !Array.isArray(connection?.edges)) throw new CrmUnavailableError('Knitting sent an unexpected list.');
+
+      for (const edge of connection.edges) {
+        if (!edge?.node || typeof edge.node.id !== 'string') throw new CrmUnavailableError('Knitting sent an unexpected list.');
+        nodes.push(edge.node);
+      }
+
+      if (connection.pageInfo?.hasNextPage !== true) return nodes;
+
+      after = typeof connection.pageInfo.endCursor === 'string' ? connection.pageInfo.endCursor : null;
+
+      if (!after) throw new CrmUnavailableError('Knitting sent an unexpected list.');
+    }
+
+    throw new CrmUnavailableError(`Too many ${list} to check. Nothing can be approved or sent to this address.`);
+  }
+
+  async blockingOutcomes(recipient: RecipientRef): Promise<RecipientOutcome[]> {
+    // 1. Contact methods that may share the address (a superset; only exact key matches are kept).
+    const contactMethods = (
+      await this.#all(
+        'contactMethods',
+        'ContactMethodFilterInput',
+        { or: addressSearchPatterns(recipient.address).map((pattern) => ({ name: { ilike: pattern } })) },
+        'id name personId',
+      )
+    ).map((node) => ({ id: node.id as string, address: text(node.name) ?? '', personId: text(node.personId) }));
+    const { contactMethodIds, personIds } = recipientLinks(recipient, contactMethods);
+
+    // 2. Emails sent through any of them, for their pipeline entries.
+    const messages = (
+      await this.#all('outreachMessages', 'OutreachMessageFilterInput', { contactMethodId: { in: contactMethodIds } }, 'id contactMethodId pipelineEntryId')
+    ).map((node) => ({ contactMethodId: text(node.contactMethodId) ?? '', pipelineEntryId: text(node.pipelineEntryId) }));
+    const entryIds = [
+      ...new Set([
+        ...(recipient.pipelineEntryId ? [recipient.pipelineEntryId] : []),
+        ...messages.flatMap((message) => (message.pipelineEntryId && contactMethodIds.includes(message.contactMethodId) ? [message.pipelineEntryId] : [])),
+      ]),
+    ];
+    const ties = [
+      ...(personIds.length > 0 ? [{ personId: { in: personIds } }] : []),
+      ...(entryIds.length > 0 ? [{ id: { in: entryIds } }] : []),
+    ];
+
+    if (ties.length === 0) return [];
+
+    // 3. Only the blocking entries, and only the three fields the sender key may read.
+    const entries = (
+      await this.#all(
+        'campaignContacts',
+        'CampaignContactFilterInput',
+        { and: [{ outcome: { in: [...BLOCKING_OUTCOMES] } }, { or: ties }] },
+        'id outcome personId',
+      )
+    ).map((node) => ({ id: node.id as string, personId: text(node.personId), outcome: node.outcome }));
+
+    return matchRecipientOutcomes(recipient, { contactMethods, messages, entries });
   }
 
   async writeStatus(id: string, update: CrmStatusUpdate): Promise<void> {

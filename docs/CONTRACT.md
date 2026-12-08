@@ -8,13 +8,13 @@ Binding for every agent. Change it only through the lead, and update tests with 
 | Companies, people, jobs, contact methods, profile, research, draft text | CRM | sender reads |
 | Approval, send state, quota, suppression, kill switch, Gmail token, send audit | sender | CRM shows a copy |
 
-A value in the CRM can never cause or permit a send. Editing a CRM status or stage changes nothing in the sender.
+A value in the CRM can never cause or permit a send. Editing a CRM status or stage changes nothing in the sender. The one exception only stops sends: an `OPT_OUT` or `BOUNCED` pipeline entry outcome (3a).
 
 ## 2. How data moves
 The sender pulls; the CRM never calls a send or approve endpoint.
 1. Owner opens a draft on the sender page. Sender reads draft and contact method from the CRM with its own limited API key.
 2. Sender stores a snapshot and hash. Owner approves that snapshot.
-3. Owner presses Send (separate action). Sender reads the CRM again. Any difference in the hash, or contact no longer `VALID`, blocks the send and voids the approval.
+3. Owner presses Send (separate action). Sender reads the CRM again. Any difference in the hash, a contact that fails 3a, or an opt-out or bounce recorded on a pipeline entry for the recipient (3a) blocks the send and voids the approval.
 4. Sender writes the status back to the CRM. A failed write-back is retried and never changes the sender's record.
 
 CRM unreachable at step 3 means no send.
@@ -30,6 +30,8 @@ The CRM label alone is not enough. At approve, send confirmation and inside the 
 - `verifiedAddress` (new text field) equals the recipient, trimmed and lowercased
 
 A checker writes `verifiedAddress` with the address it actually checked, and writes nothing if the address changed meanwhile. For a check the owner records by hand, the CRM fills an empty `verifiedAddress` only when that same update did not change the address. Any address change clears it. An origin the owner did not state is treated as a guess.
+
+On the same fresh reads, no pipeline entry (`campaignContact`) for the recipient may have outcome `OPT_OUT` or `BOUNCED`. An entry counts when it is the draft's own pipeline entry, belongs to the contact method's person, or belongs to (or was emailed through, by `outreachMessage.contactMethod`) any contact method whose address has the same `sender.address_key` as the recipient (+tags dropped; Gmail dots dropped and `googlemail.com` treated as `gmail.com`). If those entries cannot be read, nothing is approved or sent. The review page shows which outcome blocked it and links to the entry. A recorded outcome can only stop a send; it never adds to or removes from the sender's suppression list. The sender's key reads only `id`, `outcome` and `person` of pipeline entries (role script `knitting-app/src/roles/sender-role.ts`, app 0.8.1).
 
 ## 4. Content hash
 SHA-256 of canonical JSON: `{from, to, subject, body, contactMethodId, draftVersion}`. `to` is trimmed and lowercased; line endings are `\n`.
@@ -68,4 +70,4 @@ Commit, then call Gmail once. No automatic retry. `unknown` keeps its reservatio
 Listens on 127.0.0.1 and is addressed as `http://127.0.0.1:3100`, never `localhost`: cookies are not separated by port, so on `localhost` the CRM would receive the session cookie. Daily pacing cannot be set above 20. Owner password stored with a slow salted hash, set from the command line. HttpOnly, SameSite=Strict session cookie; CSRF token and Origin check on every change; Host header allow-list; login rate limit. No API token can approve or send. Message text is shown escaped.
 
 ## 9. Tests that must exist
-Every row in section 5, including forbidden ones; every check in section 6; the one-slot race with at least 20 parallel requests; crash between commit and Gmail; month and day boundaries in Asia/Kolkata; CRM edit after approval.
+Every row in section 5, including forbidden ones; every check in section 6; the one-slot race with at least 20 parallel requests; crash between commit and Gmail; month and day boundaries in Asia/Kolkata; CRM edit after approval; an opt-out or bounce recorded on a CRM pipeline entry (by the draft, the person, and an address variant) at approve, confirmation and send, and unreadable pipeline entries.

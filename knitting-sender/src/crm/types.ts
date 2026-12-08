@@ -1,3 +1,6 @@
+import type { RecipientOutcome } from '../core/recipient-outcome.ts';
+import type { RecipientRef } from './recipient-outcomes.ts';
+
 /** The CRM `senderStatus` select values (uppercase copies of the sender states). */
 export type CrmSenderStatus =
   | 'DRAFT'
@@ -27,6 +30,8 @@ export type CrmContactMethod = {
   /** The address the check actually ran on; must equal the recipient (CONTRACT 3a). */
   verifiedAddress?: string | null;
   verificationReason?: string | null;
+  /** The person the contact method belongs to (M3: opt-outs and bounces are matched by person too). */
+  personId?: string | null;
 };
 
 /** An `outreachMessage` record as the sender needs it (CONTRACT section 3). */
@@ -37,7 +42,7 @@ export type CrmDraft = {
   draftVersion: number;
   contactMethod: CrmContactMethod | null;
   pipelineEntryId: string | null;
-  /** Display only, from contactMethod.person (the sender key cannot read pipeline entries or companies). */
+  /** Display only, from contactMethod.person. The sender key reads only id, outcome and person of pipeline entries, and no companies. */
   personName?: string | null;
   factsUsed: string | null;
   evidence: string | null;
@@ -64,6 +69,12 @@ export interface CrmClient {
   listDrafts(): Promise<CrmDraft[]>;
   getDraft(id: string): Promise<CrmDraft | null>;
   writeStatus(id: string, update: CrmStatusUpdate): Promise<void>;
+  /**
+   * Pipeline entries with outcome OPT_OUT or BOUNCED for this recipient: the draft's own entry,
+   * the person's entries, and entries of any contact method with the same address under the
+   * sender's variant rule (review finding M3). Any thrown error means unreachable: no approval, no send.
+   */
+  blockingOutcomes(recipient: RecipientRef): Promise<RecipientOutcome[]>;
 }
 
 export class CrmUnavailableError extends Error {

@@ -666,6 +666,102 @@ describe('a proven address on the review page, at approve and at confirmation (C
   });
 });
 
+describe('an opt-out or bounce recorded on a pipeline entry in the CRM (review finding M3)', () => {
+  const TO = 'asha@northwind.example';
+  const PERSON = 'person-asha';
+  const approveButton = (body: string) => /<button[^>]*>Approve this version<\/button>/.exec(body)?.[0] ?? '';
+
+  it('the review page says why, links to the pipeline entry and disables Approve', async () => {
+    const { cookie } = await login();
+    const entry = h.crm.addPipelineEntry({ personId: PERSON, outcome: 'OPT_OUT' });
+    const { message } = await h.pending({ to: TO, personId: PERSON });
+    const page = await get(`/messages/${message.id}`, cookie);
+
+    expect(page.body).toContain('A pipeline entry for this person in Knitting records an opt-out.');
+    expect(page.body).toMatch(/Opt-out or bounce in Knitting: <strong>Blocked<\/strong>/);
+    expect(page.body).toContain(`http://localhost:2020/object/campaignContact/${entry.id}`);
+    expect(approveButton(page.body)).toContain('disabled');
+  });
+
+  it('with nothing recorded the check is OK and Approve is enabled', async () => {
+    const { cookie } = await login();
+    const { message } = await h.pending({ to: TO, personId: PERSON });
+    const page = await get(`/messages/${message.id}`, cookie);
+
+    expect(page.body).toMatch(/Opt-out or bounce in Knitting: <strong>OK<\/strong>/);
+    expect(approveButton(page.body)).not.toContain('disabled');
+  });
+
+  it('approving after an opt-out was recorded approves nothing and shows the reason', async () => {
+    const { cookie, csrf } = await signedIn();
+    const entry = h.crm.addPipelineEntry({ personId: PERSON, outcome: 'NONE' });
+    const { message } = await h.pending({ to: TO, personId: PERSON });
+    const page = await get(`/messages/${message.id}`, cookie);
+    h.crm.setOutcome(entry.id, 'OPT_OUT');
+
+    const res = await post(`/messages/${message.id}/approve`, { csrf, contentHash: hidden(page.body, 'contentHash') }, cookie);
+
+    expect(res.headers.location).toBe(`/messages/${message.id}?notice=approve_outcome#result`);
+    expect(await h.status(message.id)).toBe('pending_approval');
+    const after = await get(res.headers.location as string, cookie);
+    expect(after.body).toContain('records an opt-out');
+    expect(after.body).toContain('Nothing was approved.');
+  });
+
+  it('the send confirmation reads the CRM again and blocks with the reason', async () => {
+    await h.enableSending();
+    const { cookie } = await login();
+    const entry = h.crm.addPipelineEntry({ personId: PERSON, outcome: 'NONE' });
+    const { message } = await h.approved({ to: TO, personId: PERSON });
+    h.crm.setOutcome(entry.id, 'BOUNCED');
+
+    const confirm = await get(`/messages/${message.id}/send`, cookie);
+
+    expect(confirm.body).toContain('A pipeline entry for this person in Knitting records a bounce.');
+    expect(confirm.body).not.toContain('Send now');
+    expect(h.gmail.calls).toBe(0);
+  });
+
+  it('the send confirmation sends nothing when the pipeline entries cannot be read', async () => {
+    await h.enableSending();
+    const { cookie } = await login();
+    const { message } = await h.approved({ to: TO, personId: PERSON });
+    h.crm.outcomesUnreachable = true;
+
+    const confirm = await get(`/messages/${message.id}/send`, cookie);
+
+    expect(confirm.body).toContain('Knitting could not be read');
+    expect(confirm.body).not.toContain('Send now');
+  });
+
+  it('pressing Send after an opt-out was recorded shows the reason and withdraws the approval', async () => {
+    await h.enableSending();
+    const { cookie, csrf } = await signedIn();
+    const entry = h.crm.addPipelineEntry({ personId: PERSON, outcome: 'NONE' });
+    const { message } = await h.approved({ to: TO, personId: PERSON });
+    const confirm = await get(`/messages/${message.id}/send`, cookie);
+    h.crm.setOutcome(entry.id, 'OPT_OUT');
+
+    const res = await post(
+      `/messages/${message.id}/send`,
+      {
+        csrf,
+        approvalId: hidden(confirm.body, 'approvalId'),
+        contentHash: hidden(confirm.body, 'contentHash'),
+        idempotencyKey: hidden(confirm.body, 'idempotencyKey'),
+      },
+      cookie,
+    );
+
+    expect(res.headers.location).toBe(`/messages/${message.id}?notice=recipient_outcome#result`);
+    expect(h.gmail.calls).toBe(0);
+    const page = await get(res.headers.location as string, cookie);
+    expect(page.body).toContain('Not sent.');
+    expect(page.body).toContain('records an opt-out');
+    expect(page.body).toContain('Approval withdrawn: an opt-out is recorded in Knitting');
+  });
+});
+
 describe('removing an address from the suppression list', () => {
   it('the confirmation shows the entry as listed and its reason, even when opened with a variant', async () => {
     const { cookie } = await login();
