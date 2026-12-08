@@ -7,6 +7,7 @@ Done means working inside the owner's own CRM, not only on test copies:
 3. Open screen defects fixed (`fix/polish`).
 4. Security review, then a live test in a real CRM (the owner's CRM is paused for it; announce first).
 5. Knitting installed in the owner's CRM and walked through there. **Needs the owner:** an Admin API key typed into `./local/knitting.sh install-app`.
+After the live test and review (owner asked): rename `knitting-app/` to `app/` and `knitting-sender/` to `sender/`, fix every path, re-run tests. (The nested `knitting/` folder was deleted on 8 Dec with the owner's approval; its rename commit is in `local/backups/twenty-rename-dd0d1af8.patch`.)
 Only the owner can do: that API key, the sender password, the Claude API key, the Google OAuth client and mailbox, a server.
 
 The lead updates this after every agent finishes, so a new session can continue after a stop or usage limit. Never mark work done without its evidence.
