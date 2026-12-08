@@ -2,6 +2,8 @@
 
 The tester fills in evidence (command and result, or screenshot path). A box is ticked only with evidence. A gate that fails blocks the work that depends on it.
 
+**Live check of 0.9.0: 2026-12-08 11:48 to 12:55 IST: passes after one blocking fix.** App 0.9.0 as merged (`dbacbc0`) **did not build, so it could not be installed or upgraded**; fixed in `9662089`. With the fix: new install, upgrade from 0.8.1, the sender inside the CRM, the new AI helpers (fake Claude) and the screen fixes behave in headless Chrome. Fake Gmail and made-up data only. Details: "Live check of 0.9.0" below. Screenshots are in `docs/screenshots/v09/`.
+
 **Live check: 2026-12-08 08:00 to 08:30 IST, commit `1d19d2b` (app 0.8.1): the rebuilt image and the opt-out and bounce block pass on throwaway copies.** The two things never run before now have: the changed `local/Dockerfile` (built, started fresh, and used to upgrade a copy made from the old image with no record or file changed) and the sender stopping at a CRM opt-out or bounce, against a real CRM with the limited key. One low finding: that key can still read a pipeline entry's name (T36), although the documents said it could not. Fake Gmail and made-up data only; the owner's CRM was not rebuilt. Details: "Live check of 1d19d2b" below. Screenshots are in `docs/screenshots/verify/`.
 
 **Final check: 2026-12-08 07:20 to 08:00 IST, commit `fbd49b1` (app 0.8.0): passes on fakes.** New install and two upgrades from 0.7.2 keep every record; the outcome widget, pipeline entry page, Analytics page, draft body, AI warnings and one widget-to-fake-send run behave in headless Chrome; `test:integration` now passes in one run (T24 closed). Open: low defects only (T34, T35 and the older ones below). No real email or Claude call. Details: "Final check" below. Screenshots are in `docs/screenshots/m4/`.
@@ -160,6 +162,71 @@ Review fixes made after this check (sender database logins, networks, allow-list
   - `MORNING_REPORT.md` for the owner; this file for detail.
 
 ---
+
+## Live check of 0.9.0 (2026-12-08, `dbacbc0` plus `9662089`, `0558b96`)
+
+Throwaway CRMs from the current `knitting-local:2.70.0` image (ports 2120 and 2121), a copy of the sender on port 3190 with its own Postgres, the limited "Knitting sender" key, fake Gmail, fake Claude inside the container with its internet route removed. The test browser (headless Chrome) blocked outside requests, and on the default build also port 3100. The upgrade and screen checks used a build with only `SENDER_EMBED_URL` changed to port 3190; the new install used the unchanged build.
+
+### Fixed during the check
+| Defect | Fix |
+|---|---|
+| **Blocking.** `install-app` failed: `src/ai/draft.ts: Could not resolve "node:crypto"`. Three screens imported values from `draft.ts`, which gained a Node import in `8a4f537`. 890 unit tests and typecheck did not see it | `src/ai/editable.ts`; new test builds every front component for the browser (`9662089`) |
+| "Finished: 1 drafts waiting for your review." | `0558b96` |
+
+### Install and upgrade
+| Check | Result |
+|---|---|
+| New install of 0.9.0, unchanged build | passed (one expected retry while the workspace builds); sidebar has Approvals after Overview; the frame address is `http://127.0.0.1:3100/embed`; shortlist says the schedule is off |
+| Upgrade 0.8.1 to 0.9.0 | passed: 83 records, 1658 values, 0 differences, no field removed; added object `shortlistRun`; new outcome colours applied |
+
+### Single screen (`SINGLE_SCREEN_DESIGN.md` live checks)
+| Check | Result |
+|---|---|
+| 1 Approvals page, header line and frame | passed. The frame is about 100px taller than the room left at 1440x950, so the CRM page scrolls a little |
+| 2 Sign in through the window | passed: no password field in the frame, window at `127.0.0.1:3190/embed/sign-in`, closes itself, queue appears |
+| 3 Guard | passed: Approve off at load, on within 2.5 s; a CRM-page element over half the button turns it off and removing it turns it on |
+| 4 Approve, turn on, send | passed: one fake outbox line, 399 left, CRM draft shows Sent |
+| 4 Stop all sending, suppression add and remove | passed: no Send while off or suppressed. A suppressed address can still be approved; it is refused at Send (contract section 6) |
+| Opt out recorded in the CRM after approval | passed: no Send, reason shown |
+| 5 CRM command menu over the page | passed: button off while open, on after closing |
+| 6 Sign out in the frame | passed: frame asks again, the sender's own tab stays signed in |
+| 7 Without `SENDER_FRAME_ANCESTOR` | passed: the browser refuses the frame (grey broken-page box), header link remains |
+| 8 Safari | not tested |
+| 9 Keyboard, narrow | partly: focus ring on the controls page buttons and links; no sideways scroll at 390px. Tabbing from the CRM into the frame was not tried |
+| 10 Draft record | passed: "Review in the sender" and the line naming Approvals |
+| Direct address, headers | passed: own tab works; top-level load `frame-ancestors 'none'` and DENY, frame load `frame-ancestors http://localhost:2120` |
+
+### AI helpers (fake Claude; screens, signed-in user, real server)
+Research, override, draft from a company, **fact check**, **reply helper** (suggests, records nothing), **follow-up** (only after other unsent drafts to that person were removed, as designed), **interview briefing** and **morning shortlist** by hand (1 draft, fact checked) all worked with no permission refusal. The AI route refuses an API key. The unattended morning run was **not** tried; the CRM has its cron job registered. Follow-up age was made by backdating the CRM's sent time.
+
+### Screen fixes
+| Id | Result in the running CRM |
+|---|---|
+| T18 | passed: lists opened from Overview show the row's count (the CRM drops the filter from the address bar) |
+| T19 | passed on Overview (with a failed run) and Discover with form errors, light and dark: axe 0 contrast or name findings. The green and orange tags were not measured |
+| T20 | passed: focus on the step heading; breadcrumb returns to Discover. Sidebar link unchanged, as recorded |
+| T21 | passed: "2 found, 2 new", "Import 2 rows" |
+| T22 | passed: two feeds in one run, each with its reason (no internet in the test CRM) |
+| T30 | passed: focus after Override score, Save override, Choose facts and Discard changes stays in the panel |
+| T31 | passed: at 390px row names wrap between words |
+| T32 | passed: five at once with room for about one: 2 done, 3 refused, spent and held shown apart, stop not passed |
+| T33 | passed: hostile answer saved score 0, no recommendation |
+| T34 | passed: no table overflows at 390px |
+| T35 | passed for colours and "Not recorded" (read from the CRM's field settings; the open list was not looked at). "No Outcome" unchanged, as recorded |
+
+### Suites
+| Command | Result |
+|---|---|
+| App `tsc`, `vitest run` | clean, 891 tests in 44 files |
+| `test:integration` inside the new throwaway copy | 10 of 10. The first run gave 5 of 10: the CRM server was killed for lack of memory (`oom_kill` 2) during it |
+| Sender typecheck, `npm test` | clean, 619 tests in 35 files (holds the section 14 cases) |
+| Sender `npm run test:repeat` | 20 of 20 runs passed, 619 each |
+
+Section 14 cases were not repeated by the live HTTP script. Section 16 is unchanged from the table below (all passes still hold; "runs on the selected deployment", Gmail OAuth and real Claude calls remain not testable without the owner).
+
+**Memory.** With the 3.8 GB VM and the other containers running, a CRM server was killed or stopped answering more than once. Another session started the owner's CRM at 11:53 while a test copy ran; both stopped answering until the owner's was stopped again.
+
+Not tested: a real Gmail, Claude or source; the owner's own CRM and sender; Safari, Firefox, a headed browser, a screen reader.
 
 ## Final check (2026-12-08, `fbd49b1`, app 0.8.0)
 
