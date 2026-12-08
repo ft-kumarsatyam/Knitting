@@ -20,7 +20,7 @@ const run = (more: Partial<ShortlistRun> = {}): ShortlistRun => ({
     { companyId: 'c2', company: 'Other', contactMethodId: 'm2', personId: 'p2', contact: 'Ben', step: 'DONE', outcome: 'SKIPPED', note: 'This person opted out.' },
   ],
   costUsd: 0.1234,
-  note: 'Finished: 1 drafts waiting for your review.',
+  note: 'Finished: 1 draft waiting for your review.',
   remarks: ['New companies with nobody to write to yet: Zed.'],
   startedAt: '2026-12-08T06:00:00.000Z',
   ...more,

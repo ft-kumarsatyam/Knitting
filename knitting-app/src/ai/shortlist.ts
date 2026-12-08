@@ -23,6 +23,9 @@ const MAX_LOOKED_AT = 40;
 // Longer than one step can take.
 const STEP_LOCK_MS = 5 * 60 * 1000;
 // A scheduled run starts no step it might not have time to finish.
+export const finishedNote = (drafts: number) =>
+  `Finished: ${drafts} ${drafts === 1 ? 'draft' : 'drafts'} waiting for your review.`;
+
 export const SCHEDULE_WORK_MS = 6 * 60 * 1000;
 
 export type ShortlistItem = {
@@ -453,7 +456,7 @@ export const stepShortlist = async (context: AiContext, runId: string): Promise<
   if (current.state === 'STOPPED') Object.assign(run, { state: 'STOPPED', note: current.note });
   else if (run.state === 'RUNNING' && run.items.every((entry) => entry.step === 'DONE')) {
     run.state = 'DONE';
-    run.note = `Finished: ${run.items.filter((entry) => entry.draftId).length} drafts waiting for your review.`;
+    run.note = finishedNote(run.items.filter((entry) => entry.draftId).length);
   }
 
   await save(context, run);
