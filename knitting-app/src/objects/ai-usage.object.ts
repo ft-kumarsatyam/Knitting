@@ -45,7 +45,7 @@ export default defineObject({
       options: [
         { id: '96b3dfca-9090-474a-a915-3c3d0203f05c', value: 'RUNNING', label: 'Running', position: 0, color: 'gray' },
         { id: '111036a7-1f29-4057-848c-cc52320c0180', value: 'DONE', label: 'Done', position: 1, color: 'green' },
-        { id: '54760492-187b-4ae9-84ee-c2ec08c70c4c', value: 'FAILED', label: 'Failed, not charged', position: 2, color: 'red' },
+        { id: '54760492-187b-4ae9-84ee-c2ec08c70c4c', value: 'FAILED', label: 'Failed (not charged)', position: 2, color: 'red' },
         { id: '0dcd88d0-30b6-40a0-80c7-82a93dfe6573', value: 'UNKNOWN', label: 'Cost unknown', position: 3, color: 'orange' },
         { id: 'fe72e0f8-9830-4886-a4c8-fe5fc45c4f73', value: 'REFUSED', label: 'Stopped by budget', position: 4, color: 'yellow' },
       ],

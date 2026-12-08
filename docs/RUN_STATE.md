@@ -22,7 +22,10 @@ The lead updates this after every agent finishes, so a new session can continue 
 | M2 | backend (T16), devops (T17) | fixed and committed; sender 476 tests pass | `5658c36` and next | | |
 | M2 | tester retest | **M2 passes** (everything external faked) | see git log | G3 | New low: T23 unstated origin stored as OTHER and accepted after a hand check; T24 integration tests hit the CRM's 100 requests a minute; T25 install-app refuses the same version twice. |
 | M3 | ai | merged; app 528 tests pass (lead re-ran) | see git log | G4 | App 0.7.0. Never installed or run with a real key. |
-| M3 | reviewer, tester | running | | G4 | Then fixes, then M4. |
+| M3 | reviewer | done: nothing critical or high; 3 medium (untrusted text outside evidence, invented claims can be saved, one shared app role) | | G4 stays unticked | |
+| M3 | ai fixes | merged (0.7.1) | see git log | G4 | |
+| M3 | install blocker (comma in a label) | lead fixed in 0.7.2 with a guard test; 656 tests pass; install not yet proven | see git log | | |
+| M3 | tester | running, asked to retest install at 0.7.2 | | G4 | |
 | M2 | reviewer (sender changes) | done: 423 tests pass; nothing critical, high or medium | | G2 still passes | For M4 backend: L-A suppression remove page should show and post the listed entry and audit it; L-D block or warn on 'not sent' when a Gmail id is stored; stop-race note. L-B does not affect the owner's database (002 applied while empty). |
 | M1 leftovers | devops (T9) | fixed for `knitting.sh stop` (tested on a throwaway) | next commit | | Plain `docker stop` and a reboot are still affected. Use `knitting.sh stop` (with KNITTING_NAME for copies). Leftover `knitting-t-t9`: removal was denied to the agent, so it is in OWNER_TASKS. |
 | M1 leftovers | backend (T10, T12) | fixed; 423 tests pass (lead re-ran) | next commit | | Ctrl+C not yet tried on a real `npm start`: tester to confirm. |
