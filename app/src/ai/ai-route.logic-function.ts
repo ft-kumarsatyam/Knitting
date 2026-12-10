@@ -1,6 +1,7 @@
 import { CoreApiClient } from 'twenty-client-sdk/core';
 import { defineLogicFunction, type RoutePayload } from 'twenty-sdk/define';
 
+import { claudeAgentClient } from 'src/ai/agent/agent-client';
 import { AI_ROUTE_PATH } from 'src/ai/api';
 import { claudeClient } from 'src/ai/client';
 import { handleAiRequest } from 'src/ai/handle-request';
@@ -10,6 +11,7 @@ const handler = async (event: RoutePayload) =>
   handleAiRequest(event, {
     client: new CoreApiClient() as any,
     createAi: (apiKey) => claudeClient({ apiKey }),
+    createAgentAi: (apiKey) => claudeAgentClient({ apiKey }),
     now: () => new Date(),
     settings: process.env,
   });

@@ -7,10 +7,15 @@ import { readAll } from 'src/ai/crm';
 import { type AiSettings } from 'src/ai/settings';
 import { createRecord, type CrmClient, updateRecord } from 'src/discovery/crm';
 
-export type TaskType = 'RESEARCH' | 'DRAFT' | 'CHECK' | 'TRIAGE' | 'REPLY' | 'INTERVIEW';
+export type TaskType = 'RESEARCH' | 'DRAFT' | 'CHECK' | 'TRIAGE' | 'REPLY' | 'INTERVIEW' | 'AGENT';
 
 // Refused before anything was sent to Claude.
 export class BudgetStopError extends Error {}
+
+// A task with a fixed reservation id was already reserved, so this one must not run. The CRM
+// refuses a second record with the same id, which makes "once only" hold even for two requests at
+// the same moment, and for a repeat of a request that crashed after it had paid.
+export class AlreadyReservedError extends Error {}
 
 // Calendar month in India, like the sending limit.
 const IST_OFFSET_MS = 5.5 * 60 * 60 * 1000;
@@ -64,19 +69,32 @@ export type Reservation = {
 export const reserveBudget = async (
   client: CrmClient,
   settings: AiSettings,
-  task: { type: TaskType; name: string; model: string; promptVersion: string; worstCaseUsd: number },
+  task: { type: TaskType; name: string; model: string; promptVersion: string; worstCaseUsd: number; id?: string },
   now: Date,
 ): Promise<Reservation> => {
   const estimate = money(task.worstCaseUsd);
-  const id = await createRecord(client, 'aiUsage', {
-    name: task.name,
-    taskType: task.type,
-    state: 'RUNNING',
-    model: task.model,
-    promptVersion: task.promptVersion,
-    estimatedCostUsd: estimate,
-    startedAt: now.toISOString(),
-  });
+  const fixedId = task.id;
+  let id: string;
+
+  try {
+    id = await createRecord(client, 'aiUsage', {
+      ...(fixedId ? { id: fixedId } : {}),
+      name: task.name,
+      taskType: task.type,
+      state: 'RUNNING',
+      model: task.model,
+      promptVersion: task.promptVersion,
+      estimatedCostUsd: estimate,
+      startedAt: now.toISOString(),
+    });
+  } catch (error) {
+    // Only an id that is already taken means "reserved before"; any other failure is the CRM's own.
+    if (fixedId && (await readAll(client, 'aiUsages', { state: true }, { id: { eq: fixedId } })).length > 0) {
+      throw new AlreadyReservedError('This task was already reserved, so it was not run a second time.');
+    }
+
+    throw error;
+  }
 
   // A task goes ahead only on a reading, taken after its own hold was written, that is under the stop.
   for (let check = 1; ; check += 1) {

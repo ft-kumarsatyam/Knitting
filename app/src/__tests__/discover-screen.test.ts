@@ -26,6 +26,7 @@ import {
 import { CsvMappingView, DiscoverHome, type DiscoverHomeProps, ImportedView, ManualAddView, PreviewView, RunFormView } from 'src/components/discover-view';
 import { extraAttention, OverviewError, OverviewView } from 'src/components/overview-view';
 import { DISCOVER_COMPONENT_ID, DISCOVER_PAGE_ID } from 'src/components/screen-ids';
+import { AGENT_OBJECT_IDS } from 'src/constants/agent-identifiers';
 import { FIELD_IDS, OBJECT_IDS } from 'src/constants/universal-identifiers';
 import { type PreviewResult, type PreviewRow, readCsv, type SourceStatus, suggestMapping } from 'src/discovery/api';
 import discover from 'src/front-components/discover.front-component';
@@ -670,13 +671,13 @@ describe('Discover page, views and sidebar', () => {
     const topLevel = items.filter((item) => !item.parentUniversalIdentifier);
     const label = (item: any) =>
       item.name ??
-      Object.entries(OBJECT_IDS).find(([, id]) => id === item.targetObjectUniversalIdentifier)?.[0];
+      Object.entries({ ...OBJECT_IDS, ...AGENT_OBJECT_IDS }).find(([, id]) => id === item.targetObjectUniversalIdentifier)?.[0];
     // Companies (0) and People (1) are the CRM's own items.
     const order = [...topLevel.map((item) => [label(item), item.position]), ['companies', 0], ['people', 1]]
       .sort((a, b) => a[1] - b[1])
       .map(([name]) => name);
 
-    expect(order).toEqual(['Overview', 'Approvals', 'companies', 'people', 'jobOpening', 'Discover', 'Sources', 'Morning shortlist', 'Analytics', 'campaignContact', 'outreachCampaign', 'outreachMessage', 'Follow-ups', 'My profile']);
+    expect(order).toEqual(['Overview', 'Approvals', 'companies', 'people', 'jobOpening', 'Discover', 'Sources', 'Morning shortlist', 'Agent runs', 'agentProposal', 'Analytics', 'campaignContact', 'outreachCampaign', 'outreachMessage', 'Follow-ups', 'My profile']);
     expect(items.filter((item) => item.parentUniversalIdentifier).map(label).sort()).toEqual(
       ['candidateEducation', 'candidateExperience', 'candidateProfile', 'candidateProject', 'candidateSkill'].sort(),
     );

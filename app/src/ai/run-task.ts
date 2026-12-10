@@ -16,6 +16,9 @@ export type AiContext = {
   onCost?: (usd: number) => void;
 };
 
+// The task could cost more than the run it belongs to has left. Raised before anything is reserved or sent.
+export class RunCapError extends Error {}
+
 export const requireAi = ({ ai, settings }: AiContext): AiClient => {
   if (!ai || !settings.apiKey) throw new Error(KEY_HELP);
   if (settings.problem) throw new Error(settings.problem);
@@ -25,13 +28,29 @@ export const requireAi = ({ ai, settings }: AiContext): AiClient => {
 
 export const runTask = async <TResult>(
   context: AiContext,
-  task: { type: TaskType; name: string; promptVersion: string; request: AiRequest },
+  task: {
+    type: TaskType;
+    name: string;
+    promptVersion: string;
+    request: AiRequest;
+    // Dollars the caller (an agent run) has left. The task's worst case must fit, so the run's cap cannot be passed.
+    capUsd?: number;
+    // A fixed id for the usage record: the task can then be reserved only once (budget.ts).
+    reservationId?: string;
+  },
   read: (data: unknown) => TResult,
 ): Promise<{ result: TResult; model: string; costUsd: number }> => {
   const ai = requireAi(context);
   const { system, user, schema, maxTokens, model = AI_MODEL } = task.request;
   const bytes = new TextEncoder().encode(system + user + JSON.stringify(schema)).length;
   const worstCaseUsd = worstCaseCostUsd(bytes, maxTokens, model);
+
+  if (task.capUsd !== undefined && worstCaseUsd > task.capUsd) {
+    throw new RunCapError(
+      `This check could cost up to $${worstCaseUsd.toFixed(2)}, and this run has only $${Math.max(task.capUsd, 0).toFixed(2)} left under its dollar cap, so it was not started.`,
+    );
+  }
+
   const reservation = await reserveBudget(
     context.client,
     context.settings,
@@ -41,6 +60,7 @@ export const runTask = async <TResult>(
       model,
       promptVersion: task.promptVersion,
       worstCaseUsd,
+      ...(task.reservationId ? { id: task.reservationId } : {}),
     },
     context.now(),
   );

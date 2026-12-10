@@ -5,7 +5,11 @@
 // workspace role through the metadata API. Run once after installing the app,
 // and again after any change to outreach message or pipeline entry fields:
 //
-//   TWENTY_API_KEY=<an Admin key> node app/src/roles/sender-role.ts
+//   read -rs TWENTY_API_KEY && export TWENTY_API_KEY    (paste the Admin key; nothing is shown)
+//   node app/src/roles/sender-role.ts; unset TWENTY_API_KEY
+//
+// The key is read from the environment only: never put it on the command line, where the shell
+// history and the process list keep it.
 //
 // No imports from the app on purpose: plain Node must be able to run this file.
 import { realpathSync } from 'node:fs';
@@ -71,6 +75,46 @@ const ROLE_SETTINGS = {
 };
 
 export type Gql = (query: string, variables?: object) => Promise<any>;
+
+// Talks to the CRM's metadata API with the Admin key. Whatever goes wrong, the text that is thrown (and
+// so printed) never holds the key, even when the CRM or the network echoes it back (Part B review L8).
+export const redactSenderAdminKey = (text: string, key: string): string => {
+  let clean = String(text);
+
+  if (key) clean = clean.split(key).join('[key removed]');
+
+  return clean.replace(/Bearer\s+\S+/gi, 'Bearer [key removed]').slice(0, 300);
+};
+
+export const createSenderGql = ({ url, key, fetch: send = fetch }: { url: string; key: string; fetch?: typeof fetch }): Gql =>
+  async (query, variables) => {
+    let response: Response;
+
+    try {
+      response = await send(`${url.replace(/\/+$/, '')}/metadata`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${key}` },
+        body: JSON.stringify({ query, variables }),
+        // The key must not follow a redirect to another address.
+        redirect: 'error',
+      });
+    } catch (error) {
+      throw new Error(`The CRM could not be reached: ${redactSenderAdminKey(error instanceof Error ? error.message : 'unknown error', key)}`);
+    }
+
+    let payload: { data?: any; errors?: { message?: string }[] } | undefined;
+
+    try {
+      payload = (await response.json()) as typeof payload;
+    } catch {
+      throw new Error(`The CRM answered HTTP ${response.status} with something that is not JSON.`);
+    }
+
+    if (payload?.errors?.length) throw new Error(redactSenderAdminKey(payload.errors[0]?.message ?? 'The CRM refused the request.', key));
+    if (!payload?.data) throw new Error(`The CRM answered HTTP ${response.status} and sent no data.`);
+
+    return payload.data;
+  };
 
 type Field = { id: string; name: string; type: string; isSystem: boolean };
 type ObjectMetadata = { id: string; nameSingular: string; fields: Field[] };
@@ -310,18 +354,7 @@ const main = async () => {
 
   if (!key) throw new Error('Set TWENTY_API_KEY to an Admin API key first.');
 
-  const { lockedFields, hiddenPipelineFields } = await applySenderRole(async (query, variables) => {
-    const response = await fetch(`${url}/metadata`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${key}` },
-      body: JSON.stringify({ query, variables }),
-    });
-    const { data, errors } = (await response.json()) as { data: any; errors?: { message: string }[] };
-
-    if (errors) throw new Error(errors[0].message);
-
-    return data;
-  });
+  const { lockedFields, hiddenPipelineFields } = await applySenderRole(createSenderGql({ url, key }));
 
   console.log(`Role "${SENDER_ROLE_LABEL}" is ready. Locked fields: ${lockedFields.join(', ')}.`);
   console.log(`Pipeline entry fields it cannot read: ${hiddenPipelineFields.filter((name) => name !== 'name').join(', ')}.`);
@@ -331,7 +364,7 @@ const main = async () => {
 
 if (process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) {
   main().catch((error: Error) => {
-    console.error(error.message);
+    console.error(redactSenderAdminKey(error.message, process.env.TWENTY_API_KEY ?? ''));
     process.exitCode = 1;
   });
 }

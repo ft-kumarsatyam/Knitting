@@ -1,6 +1,7 @@
 import { defineApplication, FieldType } from 'twenty-sdk/define';
 
 import { AI_VARIABLES, DEFAULT_HARD_STOP_USD, DEFAULT_SOFT_ALERT_USD } from 'src/ai/settings';
+import { DEFAULT_MAX_CONCURRENT, MAX_CONCURRENT_VARIABLE } from 'src/ai/agent/settings';
 import { DEFAULT_SHORTLIST_SIZE, SHORTLIST_VARIABLES } from 'src/ai/shortlist-settings';
 import { DEFAULT_SENDER_URL, SENDER_URL_VARIABLE } from 'src/components/sender-url';
 import {
@@ -71,6 +72,14 @@ export default defineApplication({
       type: FieldType.TEXT,
       isSecret: false,
       value: String(DEFAULT_HARD_STOP_USD),
+    },
+    [MAX_CONCURRENT_VARIABLE]: {
+      universalIdentifier: '66a60664-2d27-4bcc-8718-55dd97a64d43',
+      label: 'Agent runs at once (1 to 5)',
+      description: 'The most agent runs that may be active at the same time. Only one run per company is ever allowed.',
+      type: FieldType.TEXT,
+      isSecret: false,
+      value: String(DEFAULT_MAX_CONCURRENT),
     },
     [SHORTLIST_VARIABLES.size]: {
       universalIdentifier: '0c0b2a0e-6a8d-4f57-9a43-5d2f1e7b9c09',

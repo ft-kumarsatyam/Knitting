@@ -1,5 +1,12 @@
 // The server side of api.ts.
-import { type AiRouteRequest, type AiRouteResponse, type AiStatus, type CompanyContext } from 'src/ai/api';
+import { type AgentAiClient } from 'src/ai/agent/agent-client';
+import { verifyRunChain } from 'src/ai/agent/chain';
+import { readStopAll, setStopAll } from 'src/ai/agent/control';
+import { cancelRun, readMaxConcurrent } from 'src/ai/agent/lifecycle';
+import { type LogLine } from 'src/ai/agent/loop';
+import { startResearchRun } from 'src/ai/agent/research-run';
+import { listAgentRuns } from 'src/ai/agent/run-list';
+import { type AgentRunView, type AiRouteRequest, type AiRouteResponse, type AiStatus, type CompanyContext } from 'src/ai/api';
 import { budgetStatus } from 'src/ai/budget';
 import { type AiClient } from 'src/ai/client';
 import { AI_MODEL } from 'src/ai/cost';
@@ -21,8 +28,12 @@ export type AiDependencies = {
   client: CrmClient;
   // Called only when a key is set.
   createAi: (apiKey: string) => AiClient;
+  // For agent runs. Called only when a key is set; without it agent runs are not available.
+  createAgentAi?: (apiKey: string) => AgentAiClient;
   now: () => Date;
   settings: Record<string, string | undefined>;
+  // Structured log lines of agent runs. Default: one JSON line each on stdout.
+  log?: (line: LogLine) => void;
 };
 
 const companyContext = async (client: CrmClient, companyId: string): Promise<CompanyContext> => {
@@ -62,6 +73,29 @@ const companyContext = async (client: CrmClient, companyId: string): Promise<Com
       }),
     jobs: jobs.filter((job) => job.listingState !== 'CLOSED').map((job) => ({ id: job.id, name: job.name })),
   };
+};
+
+const RUN_FIELDS = {
+  name: true, source: true, goal: true, state: true, stepCount: true, maxSteps: true, maxUsd: true, costUsd: true, note: true,
+  model: true, promptVersion: true, companyKey: true, heartbeatAt: true, leaseUntil: true, chainHead: true, startedAt: true, finishedAt: true,
+  cancelRequestedAt: true,
+};
+const STEP_FIELDS = {
+  stepNumber: true, toolName: true, argumentsSummary: true, resultSummary: true, outcome: true, costUsd: true, at: true, prevHash: true, hash: true,
+};
+
+const readAgentRun = async (client: CrmClient, runId: string): Promise<AgentRunView> => {
+  if (typeof runId !== 'string' || !/^[A-Za-z0-9_:.-]{1,64}$/.test(runId)) throw new Error('No run.');
+
+  const [run] = await readAll(client, 'agentRuns', RUN_FIELDS, { id: { eq: runId } });
+
+  if (!run) throw new Error('That run was not found.');
+
+  const steps = (await readAll(client, 'agentSteps', STEP_FIELDS, { runId: { eq: runId } })).sort(
+    (a, b) => Number(a.stepNumber) - Number(b.stepNumber),
+  );
+
+  return { run, steps, chain: await verifyRunChain(client, runId) };
 };
 
 const handle = async (request: AiRouteRequest, dependencies: AiDependencies): Promise<unknown> => {
@@ -116,6 +150,26 @@ const handle = async (request: AiRouteRequest, dependencies: AiDependencies): Pr
       return stepShortlist(context, request.runId);
     case 'shortlistStop':
       return stopShortlist(context, request.runId);
+    case 'agentResearch':
+      return startResearchRun(
+        {
+          ...context,
+          agentAi: settings.apiKey && dependencies.createAgentAi ? dependencies.createAgentAi(settings.apiKey) : undefined,
+          maxConcurrent: readMaxConcurrent(dependencies.settings),
+          log: dependencies.log,
+        },
+        request,
+      );
+    case 'agentRunList':
+      return listAgentRuns(client);
+    case 'agentRunGet':
+      return readAgentRun(client, request.runId);
+    case 'agentCancel':
+      return cancelRun(client, request.runId, dependencies.now());
+    case 'agentStopAllStatus':
+      return readStopAll(client);
+    case 'agentStopAllSet':
+      return setStopAll(client, request.stopped, dependencies.now());
     default:
       throw new Error('Knitting does not know that request.');
   }

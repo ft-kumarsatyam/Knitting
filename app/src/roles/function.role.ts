@@ -1,5 +1,6 @@
 import { defineApplicationRole, STANDARD_OBJECT_UNIVERSAL_IDENTIFIERS } from 'twenty-sdk/define';
 
+import { AGENT_OBJECT_IDS } from 'src/constants/agent-identifiers';
 import { FUNCTION_ROLE_ID, OBJECT_IDS } from 'src/constants/universal-identifiers';
 
 // No permission flags: Knitting must never be able to send email through the CRM.
@@ -70,6 +71,39 @@ export default defineApplicationRole({
       // The morning shortlist's own record of what it did (src/objects/shortlist-run.object.ts).
       {
         objectUniversalIdentifier: 'b1f369d6-7181-44e4-a66d-39f69ff5b1ea',
+        canReadAllRecords: true,
+        canUpdateAllRecords: true,
+        canSoftDeleteAllRecords: false,
+        canDestroyAllRecords: false,
+      },
+      // The agent loop's own record of each run and its steps (src/ai/agent). An app role cannot
+      // refuse updates to one object, so "steps are never changed" is kept by src/ai/crm.ts,
+      // which has no update for them.
+      {
+        objectUniversalIdentifier: AGENT_OBJECT_IDS.agentRun,
+        canReadAllRecords: true,
+        canUpdateAllRecords: true,
+        canSoftDeleteAllRecords: false,
+        canDestroyAllRecords: false,
+      },
+      // The "Stop all agents" switch.
+      {
+        objectUniversalIdentifier: AGENT_OBJECT_IDS.agentControl,
+        canReadAllRecords: true,
+        canUpdateAllRecords: true,
+        canSoftDeleteAllRecords: false,
+        canDestroyAllRecords: false,
+      },
+      // A draft proposed over MCP: the app reads it and writes its state and reasons. No delete.
+      {
+        objectUniversalIdentifier: AGENT_OBJECT_IDS.agentProposal,
+        canReadAllRecords: true,
+        canUpdateAllRecords: true,
+        canSoftDeleteAllRecords: false,
+        canDestroyAllRecords: false,
+      },
+      {
+        objectUniversalIdentifier: AGENT_OBJECT_IDS.agentStep,
         canReadAllRecords: true,
         canUpdateAllRecords: true,
         canSoftDeleteAllRecords: false,

@@ -1,5 +1,6 @@
 // The morning shortlist: pick new jobs, rank them, then research, draft and fact-check the best
 // few. It works one step at a time so no request runs too long, and it only ever leaves drafts.
+import { newestResearch } from 'src/ai/agent-note';
 import { BudgetStopError, budgetStatus } from 'src/ai/budget';
 import { TRIAGE_MODEL } from 'src/ai/cost';
 import { guardAiClient, readAll, readOne } from 'src/ai/crm';
@@ -199,11 +200,11 @@ export const findCandidates = async (context: AiContext) => {
 
     if (written.length > 0) continue;
 
-    const [research] = (
-      await readAll(client, 'companyResearches', { recommendation: true, researchedAt: true }, { companyId: { eq: company.id } })
-    ).sort((a, b) => String(b.researchedAt).localeCompare(String(a.researchedAt)));
+    const research = newestResearch(
+      await readAll(client, 'companyResearches', { recommendation: true, researchedAt: true, promptVersion: true }, { companyId: { eq: company.id } }),
+    );
 
-    if (research?.recommendation === 'SKIP' && String(research.researchedAt) >= newest) continue;
+    if (research?.recommendation === 'SKIP' && String(research.researchedAt ?? '') >= newest) continue;
 
     const title = (method: any) => String(people.find((person) => person.id === method.personId)?.jobTitle ?? '');
     const reachable = methods

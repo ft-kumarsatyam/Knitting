@@ -30,10 +30,10 @@ import { type AiContext, requireAi, runTask } from 'src/ai/run-task';
 import { type CrmClient, updateRecord } from 'src/discovery/crm';
 import { cleanLine } from 'src/discovery/text';
 
-const MAX_TOKENS = 16_000;
+export const MAX_TOKENS = 16_000;
 // A longer text is refused whole: checking only part of it could read as checking all of it.
-const MAX_SENTENCES = 60;
-const MAX_CHARS = 8000;
+export const MAX_SENTENCES = 60;
+export const MAX_CHARS = 8000;
 
 export const splitSentences = (subject: string, body: string): string[] =>
   [
@@ -50,7 +50,7 @@ const strings = (value: unknown): string[] =>
   Array.isArray(value) ? value.filter((entry): entry is string => typeof entry === 'string') : [];
 
 // One verdict per sentence at most. Two that disagree count as the worse one.
-const readVerdicts = (data: any, sentences: string[], facts: Fact[], evidence: Evidence[]) => {
+export const readVerdicts = (data: any, sentences: string[], facts: Fact[], evidence: Evidence[]) => {
   if (!Array.isArray(data?.sentences)) throw new Error('Claude’s answer could not be read. Nothing is confirmed.');
 
   const factIds = new Set(facts.map((_fact, at) => factRef(at)));
@@ -87,7 +87,7 @@ const readVerdicts = (data: any, sentences: string[], facts: Fact[], evidence: E
 const count = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 
 // What the draft may be checked against: the approved facts it was allowed, and what is on record.
-const loadBacking = async (client: CrmClient, draft: any) => {
+export const loadBacking = async (client: CrmClient, draft: any) => {
   const method = draft.contactMethodId
     ? await readOne(client, 'contactMethod', draft.contactMethodId, { personId: true })
     : undefined;

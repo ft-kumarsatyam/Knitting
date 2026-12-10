@@ -1,4 +1,5 @@
 // What the research and draft screens read and say. Pure, so it can be tested without a browser.
+import { newestResearch } from 'src/ai/agent-note';
 import { type AiStatus } from 'src/ai/api';
 import { KEY_HELP } from 'src/ai/settings';
 import { parseFacts } from 'src/ai/text-format';
@@ -25,7 +26,8 @@ export type ResearchRecord = Record<string, any>;
 export const fetchResearch = async (client: QueryClient, companyId: string): Promise<ResearchRecord | undefined> => {
   const result = await client.query({
     companyResearches: {
-      __args: { filter: { companyId: { eq: companyId } }, orderBy: [{ researchedAt: 'DescNullsLast' }], first: 1 },
+      // Agent notes are filtered out below, so more than one is read.
+      __args: { filter: { companyId: { eq: companyId } }, orderBy: [{ researchedAt: 'DescNullsLast' }], first: 25 },
       totalCount: true,
       edges: {
         node: {
@@ -56,7 +58,7 @@ export const fetchResearch = async (client: QueryClient, companyId: string): Pro
     },
   });
 
-  return result?.companyResearches?.edges?.[0]?.node;
+  return newestResearch((result?.companyResearches?.edges ?? []).map((edge: { node: ResearchRecord }) => edge.node));
 };
 
 const textLines = (value: string | null | undefined) => (value ?? '').split('\n').filter(Boolean);
@@ -64,16 +66,21 @@ const textLines = (value: string | null | undefined) => (value ?? '').split('\n'
 export const describeResearch = (record: ResearchRecord) => {
   const explanation = textLines(record.explanation);
   const overridden = record.overrideScore !== null && record.overrideScore !== undefined;
+  // An agent's note has no score at all. Showing it as "0 of 30" would read as a poor score.
+  const scored = [record.score, ...BREAKDOWN.map(([field]) => record[field])].some((value) => value !== null && value !== undefined);
 
   return {
+    scored: scored || overridden,
     score: overridden ? record.overrideScore : record.score,
     override: overridden
-      ? `Overridden by you on ${String(record.overriddenAt).slice(0, 10)}: ${record.overrideReason}. Claude’s score was ${record.score}.`
+      ? `Overridden by you on ${String(record.overriddenAt).slice(0, 10)}: ${record.overrideReason}. ${
+          typeof record.score === 'number' ? `Claude’s score was ${record.score}.` : 'There was no score from Claude.'
+        }`
       : undefined,
     recommendation: RECOMMENDATIONS[record.recommendation],
     breakdown: BREAKDOWN.map(([field, label, of]) => ({
       label,
-      points: `${record[field] ?? 0} of ${of}`,
+      points: record[field] === null || record[field] === undefined ? 'Not scored' : `${record[field]} of ${of}`,
       reason: explanation.find((line) => line.startsWith(`${label} `))?.split(': ').slice(1).join(': ') ?? '',
     })),
     why: explanation.find((line) => line.startsWith('Recommendation: ')),

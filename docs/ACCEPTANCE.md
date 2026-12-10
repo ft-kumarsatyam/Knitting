@@ -448,6 +448,38 @@ As of `1d19d2b` (app 0.8.1). Rows not touched by the live check keep their earli
 | Tests and documentation updated | passed: app 707, sender 562 (`1d19d2b`); integration 10 of 10 last run at `fbd49b1`. T36 doc mismatch corrected afterwards |
 | Licence and deployment implications documented | passed: `DEPLOY_RUNBOOK.md`. The licence review itself is an owner task |
 
+## Step B4 (tester): attacks on Part B (2026-12-10, MCP 0.3.0, tools-v2, app proposal queue)
+
+Fakes only: a stand-in CRM (no permissions enforced) and a scripted Claude. No real CRM, Claude call, install, commit or push. The live checks of B3 (`npm run check:role`, one real session) are still the owner's and are **not done**.
+
+New tests: `mcp/test/attack.test.ts` (63), `mcp/test/attack.stdio.ts` (10), `app/src/ai/__tests__/agent-proposal-attack.test.ts` (44). Each new file was run 10 times with no failure.
+
+Suites after the fixes: `mcp` `npm test` 173 pass; `npm run test:stdio` 29 pass; `npm run typecheck` and `npm run check:tools` clean; `app` `yarn typecheck` clean, `yarn test` 1706 pass, 3 skipped (live), 1 file skipped. `test:integration` not run (needs the local server on port 2020; nothing it covers changed).
+
+### Real bugs the tests found, fixed in the smallest way
+| # | Bug | Fix |
+|---|---|---|
+| 1 | The CRM key survived in the audit step when split by hidden characters (zero-width space, joiner, soft hyphen, word joiner, BOM): `redactSecrets` ran before the cleaner took the hidden characters out, so the pieces joined again after the check. Also in a CRM error echo. | `mcp/src/redact.ts` searches a copy without hidden characters, as the app's `redactKeys` does. |
+| 2 | A tool named with the key (or its first 80 characters) was written to the step's `toolName` and `name` unredacted: the name was cut before redaction. | `mcp/src/server.ts` and `audit.ts` redact before cutting. |
+| 3 | `run_fact_check` cut a draft into sentences before redacting, so a key with a sentence break in it left pieces no later redaction could match. | `mcp/src/tools.ts` redacts subject and body first. |
+| 4 | A call whose arguments are nested too deeply (JSON.stringify throws) was not recorded as a step, though refused calls must be. | `mcp/src/audit.ts` records "(arguments too deeply nested to show)". |
+| 5 | A tool name with a leading space, a hidden character, or given as an array was matched to a real tool after cleaning; an object with a throwing `toString` made `callTool` throw. | `mcp/src/server.ts` looks the tool up by the exact name. |
+| 6 | "Stop all agents" turned on while the paid check ran did not stop the draft being saved. | `app/src/ai/agent/proposal.ts` reads the switch again in `beforeSave`; the proposal ends REJECTED, the paid check is noted. |
+| 7 | An MCP-source run that carried a lease held a slot and a company for the app's runs. | `app/src/ai/agent/lifecycle.ts` ignores MCP-source runs when counting active runs. |
+| 8 | An MCP run whose last-sign time could not be read as a date was never closed. | `lifecycle.ts` treats an unreadable time as old, as proposals do. |
+
+### Cases that held (did not fail where a failure was expected)
+Prototype keys and prototype tool names; extra `to`, `bcc`, `contactMethodId`, `key`, `url`, `companyId`, `runId`, `state` on every tool; ids with whitespace, unicode lookalikes, null bytes, a million characters; Admin-capable key (rows or none, every tool, every later call); the stand-in returning pipeline entries, addresses and sender fields (no query asks, no output carries them); 40 calls at once against a cap of 5; four proposals at once (exactly three taken, in every arrival order); eleven in a day (exactly ten); the day boundary in India; five identical events at once (one paid check, one draft); a rewound state (no second payment); twin proposals (second refused by the existing "unsent draft to this address" rule before any check is paid); no Claude key; budget stop; a crash after the claim (cleanup closes it); a malformed line flood (3000 lines, one over 1 MB, 3 MB of garbage); two requests in one write (run in order); stdin closed or SIGTERM during a CRM call (run closed DONE, exit 0, stdout clean); `check:tools` fails on 20 kinds of edit including one space, a tab, CRLF, BOM and a zero-width character.
+
+### Gaps that remain (not fixed, not a defect of the tests)
+- SIGTERM or stdin closing waits for the call in progress. With a CRM that never answers the process ended after about 10 s (one CRM timeout); a call with several reads and writes could take several timeouts. A supervisor that sends SIGKILL first leaves the run RUNNING until the 2-hour cleanup. Closing stdin during a call also drops that call's answer (the client has gone).
+- A line over 1 MB is read in full (3 MB was tried); there is no size limit in the SDK path. Memory use was not measured.
+- A key-shaped string or the configured Claude key planted in company text is copied into a draft's "Also given to Claude" section and into the checker's prompt (`evidence.ts` strips email addresses only). The proposal answer, usage records and draft subject and body are free of it. Low; the planted text is already in the CRM.
+- `runId` on a proposal is free text. A raw key (not this server) can use a fresh run id for each proposal, so only the 10 a day cap bounds it.
+- Obfuscated addresses in a proposal ("name at example dot com") were not tried; a pattern cannot catch every spelling, and the owner reads every draft.
+- Two proposals for one address at the same instant rely on the deterministic draft id (the CRM refuses a repeated id); the stand-in refuses it, the real CRM was not tried.
+- A real CRM may answer the key check with a schema error rather than "forbidden" for an object the role cannot see; the server then refuses everything (fails closed). Only `check:role` shows which.
+
 ## Open defects
 
 | Id | Severity | Defect | Owner |

@@ -12,6 +12,8 @@ export type AiRequest = {
   maxTokens: number;
   // Absent for the main model.
   model?: string;
+  // A shorter wait than REQUEST_TIMEOUT_MS, for a call that is made inside a run with little time left.
+  timeoutMs?: number;
 };
 
 export type AiResponse = {
@@ -37,7 +39,7 @@ export class AiCallError extends Error {
 const API_URL = 'https://api.anthropic.com';
 export const REQUEST_TIMEOUT_MS = 150_000;
 
-const describeError = (error: unknown, apiKey: string): AiCallError => {
+export const describeError = (error: unknown, apiKey: string): AiCallError => {
   if (error instanceof Anthropic.AuthenticationError) {
     return new AiCallError('Claude refused the API key. Check it in the Knitting app settings.', 'no');
   }
@@ -57,7 +59,7 @@ const describeError = (error: unknown, apiKey: string): AiCallError => {
   return new AiCallError('Claude could not finish the request. It may still have been charged.', 'maybe');
 };
 
-const tokens = (usage: any, model: string): TokenUsage => ({
+export const tokens = (usage: any, model: string): TokenUsage => ({
   model,
   inputTokens: usage.input_tokens ?? 0,
   outputTokens: usage.output_tokens ?? 0,
@@ -81,7 +83,7 @@ export const claudeClient = ({ apiKey, fetch }: { apiKey: string; fetch?: typeof
   });
 
   return {
-    complete: async ({ system, user, schema, maxTokens, model = AI_MODEL }) => {
+    complete: async ({ system, user, schema, maxTokens, model = AI_MODEL, timeoutMs }) => {
       let message: Anthropic.Beta.BetaMessage;
 
       try {
@@ -95,7 +97,7 @@ export const claudeClient = ({ apiKey, fetch }: { apiKey: string; fetch?: typeof
           messages: [{ role: 'user', content: user }],
           // No tools: whatever the supplied text says, the model can only answer in this shape.
           output_config: { effort: model === AI_MODEL ? 'medium' : 'low', format: { type: 'json_schema', schema } },
-        });
+        }, { timeout: Math.min(timeoutMs ?? REQUEST_TIMEOUT_MS, REQUEST_TIMEOUT_MS) });
       } catch (error) {
         throw describeError(error, apiKey);
       }

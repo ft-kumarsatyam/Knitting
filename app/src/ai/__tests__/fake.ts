@@ -14,6 +14,10 @@ const OBJECTS: Record<string, string> = {
   campaignContact: 'campaignContacts',
   companyResearch: 'companyResearches',
   aiUsage: 'aiUsages',
+  agentRun: 'agentRuns',
+  agentControl: 'agentControls',
+  agentStep: 'agentSteps',
+  agentProposal: 'agentProposals',
   shortlistRun: 'shortlistRuns',
   candidateProfile: 'candidateProfiles',
   candidateSkill: 'candidateSkills',
@@ -27,6 +31,11 @@ const matches = (record: any, filter: any): boolean =>
     if (field === 'or') return condition.some((entry: any) => matches(record, entry));
     if (field === 'and') return condition.every((entry: any) => matches(record, entry));
     if ('eq' in condition) return record[field] === condition.eq;
+    if ('ilike' in condition) {
+      const wanted = String(condition.ilike).replace(/^%|%$/g, '').replace(/\\([%_\\])/g, '$1').toLowerCase();
+
+      return String(record[field] ?? '').toLowerCase().includes(wanted);
+    }
     if ('in' in condition) return condition.in.includes(record[field]);
     if ('gte' in condition) return String(record[field] ?? '') >= condition.gte;
     if (condition.is === 'NULL') return record[field] === undefined || record[field] === null;
@@ -231,12 +240,15 @@ export const setUp = (
 ) => {
   const crm = fakeCrm(seed(options.changes));
   const claude = options.ai ?? fakeAi(answer(draftAnswer()));
+  // Structured log lines of agent runs, kept instead of printed.
+  const logs: Record<string, unknown>[] = [];
   const dependencies: AiDependencies = {
     client: crm.client,
+    log: (line) => logs.push(line),
     createAi: () => claude.ai,
     now: () => NOW,
     settings: options.settings ?? { [AI_VARIABLES.apiKey]: KEY },
   };
 
-  return { ...crm, claude, dependencies };
+  return { ...crm, claude, dependencies, logs };
 };

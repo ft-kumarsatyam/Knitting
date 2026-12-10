@@ -2,6 +2,7 @@
 // sending happen in the sender exactly as for a draft written by hand.
 import { createHash } from 'node:crypto';
 
+import { newestResearch } from 'src/ai/agent-note';
 import { readAll, readOne } from 'src/ai/crm';
 import { checkDraft } from 'src/ai/draft-checks';
 import { EDITABLE_STATUSES, isEditable, NOT_EDITABLE, SENT_MARKS } from 'src/ai/editable';
@@ -74,6 +75,18 @@ const draftsEverTo = async (client: CrmClient, contactMethodId: string) =>
     })
   ).length;
 
+// Why a draft was refused, by type and not by words (Part B review M1). 'recipient' is about the
+// person, the address or what was sent to it; 'content' is about the draft's own text. The agent
+// code reads the kind to decide what an MCP key may be told (src/ai/agent/proposal.ts).
+export class DraftRefusal extends Error {
+  readonly kind: 'recipient' | 'content';
+
+  constructor(kind: 'recipient' | 'content', message: string) {
+    super(message);
+    this.kind = kind;
+  }
+}
+
 export type DraftInput = {
   // One of the two: a new draft names the address, a redraft names the draft.
   contactMethodId?: string;
@@ -94,7 +107,7 @@ const loadTarget = async (client: CrmClient, input: DraftInput) => {
   const draft = input.draftId ? await readDraft(client, input.draftId) : undefined;
   const contactMethodId = draft ? draft.contactMethodId : input.contactMethodId;
 
-  if (!contactMethodId) throw new Error('Choose a contact method on this draft first.');
+  if (!contactMethodId) throw new DraftRefusal('recipient', 'Choose a contact method on this draft first.');
 
   const method = await readOne(client, 'contactMethod', contactMethodId, {
     name: true,
@@ -104,12 +117,12 @@ const loadTarget = async (client: CrmClient, input: DraftInput) => {
     personId: true,
   });
 
-  if (!method) throw new Error('That contact method was not found.');
-  if (!method.personId) throw new Error('This contact method has no person.');
+  if (!method) throw new DraftRefusal('recipient', 'That contact method was not found.');
+  if (!method.personId) throw new DraftRefusal('recipient', 'This contact method has no person.');
 
   const person = await readOne(client, 'person', method.personId, { companyId: true, contactStatus: true });
 
-  if (!person) throw new Error('That person was not found.');
+  if (!person) throw new DraftRefusal('recipient', 'That person was not found.');
 
   const entries = await readAll(client, 'campaignContacts', { stage: true, outcome: true }, {
     personId: { eq: method.personId },
@@ -161,12 +174,13 @@ export const loadSupplied = async (
   jobOpeningId?: string,
 ) => {
   // Text the owner pasted into the latest research is evidence they supplied for this company.
+  // An agent note is not the owner's research and never stands in for it.
   const research = target.companyId
-    ? (
-        await readAll(client, 'companyResearches', { pastedNote: true, pastedLink: true, researchedAt: true }, {
+    ? newestResearch(
+        await readAll(client, 'companyResearches', { pastedNote: true, pastedLink: true, researchedAt: true, promptVersion: true }, {
           companyId: { eq: target.companyId },
-        })
-      ).sort((a, b) => String(b.researchedAt).localeCompare(String(a.researchedAt)))[0]
+        }),
+      )
     : undefined;
 
   return loadEvidence(client, {
@@ -224,19 +238,34 @@ export type DraftResult = { draftId: string; warnings: string[]; costUsd: number
 // A follow-up is a draft with its own instructions. Only followup.ts passes this: never a request.
 export type DraftVariant = { system: string; promptVersion: string; purpose: string; earlierId: string; earlierBody: string };
 
+// Text an agent wrote itself (src/ai/agent). It is saved as the same ordinary draft, but only
+// after "gate" has looked at the cleaned text and not refused it. Only the agent code passes this.
+export type WrittenDraft = {
+  subject: string;
+  body: string;
+  // Ids of approved facts, as listed by get_profile_facts.
+  factIds: string[];
+  model: string;
+  promptVersion: string;
+  // Throws to refuse. Returns the lines for the "Check before approving" section, which take
+  // the place of "Fact check: not run".
+  gate: (text: { subject: string; body: string }) => Promise<string[]>;
+};
+
 export const createDraft = async (
   context: AiContext,
   input: DraftInput & { excludedFactIds?: string[] },
   variant?: DraftVariant,
+  written?: WrittenDraft,
 ): Promise<DraftResult> => {
   requireAi(context);
 
   const { client } = context;
   const target = await loadTarget(client, input);
 
-  if (target.blocker) throw new Error(target.blocker);
+  if (target.blocker) throw new DraftRefusal('recipient', target.blocker);
   if (target.existingDraftId) {
-    throw new Error('There is already an unsent draft to this address. Open it and redraft there.');
+    throw new DraftRefusal('recipient', 'There is already an unsent draft to this address. Open it and redraft there.');
   }
 
   const candidate = await loadCandidateFacts(client);
@@ -248,7 +277,7 @@ export const createDraft = async (
   // A removed fact is left out of the prompt, not merely out of the list shown.
   const facts: Fact[] = candidate.facts.filter((fact) => !excluded.has(fact.id));
 
-  if (facts.length === 0) throw new Error('Keep at least one approved fact to draft from.');
+  if (facts.length === 0) throw new DraftRefusal('content', 'Keep at least one approved fact to draft from.');
 
   const supplied = await loadSupplied(client, target, input.jobOpeningId);
   const earlier = target.messages
@@ -271,29 +300,41 @@ export const createDraft = async (
     },
     variant?.purpose ?? (supplied.job ? 'ask about the job in the evidence' : 'speculative: no particular job'),
   );
-  const { result, model, costUsd } = await runTask(
-    context,
-    {
-      type: 'DRAFT',
-      name: cleanLine(`Draft: ${supplied.person?.name || supplied.company?.name || 'contact'}`),
-      promptVersion: variant?.promptVersion ?? DRAFT_PROMPT_VERSION,
-      request: { system: variant?.system ?? DRAFT_SYSTEM, user, schema: DRAFT_SCHEMA, maxTokens: MAX_TOKENS },
-    },
-    (data: any) => {
-      if (typeof data?.subject !== 'string' || typeof data?.body !== 'string') {
-        throw new Error('Claude’s answer could not be read. Nothing was saved.');
+  const { result, model, costUsd } = written
+    ? {
+        result: {
+          // The same cleaning as for an answer from Claude.
+          subject: cleanLine(written.subject, 300),
+          body: cleanBlock(written.body, 6000),
+          facts: new Set(facts.flatMap((fact, at) => (written.factIds.includes(fact.id) ? [factRef(at)] : []))),
+          evidence: new Set<string>(),
+        },
+        model: written.model,
+        costUsd: 0,
       }
+    : await runTask(
+        context,
+        {
+          type: 'DRAFT',
+          name: cleanLine(`Draft: ${supplied.person?.name || supplied.company?.name || 'contact'}`),
+          promptVersion: variant?.promptVersion ?? DRAFT_PROMPT_VERSION,
+          request: { system: variant?.system ?? DRAFT_SYSTEM, user, schema: DRAFT_SCHEMA, maxTokens: MAX_TOKENS },
+        },
+        (data: any) => {
+          if (typeof data?.subject !== 'string' || typeof data?.body !== 'string') {
+            throw new Error('Claude’s answer could not be read. Nothing was saved.');
+          }
 
-      // Hidden and text-reordering characters are removed before anything is stored.
-      // Only these four values are taken; anything else in the answer is ignored.
-      return {
-        subject: cleanLine(data.subject, 300),
-        body: cleanBlock(data.body, 6000),
-        facts: new Set(strings(data.fact_ids_used)),
-        evidence: new Set(strings(data.evidence_ids_used)),
-      };
-    },
-  );
+          // Hidden and text-reordering characters are removed before anything is stored.
+          // Only these four values are taken; anything else in the answer is ignored.
+          return {
+            subject: cleanLine(data.subject, 300),
+            body: cleanBlock(data.body, 6000),
+            facts: new Set(strings(data.fact_ids_used)),
+            evidence: new Set(strings(data.evidence_ids_used)),
+          };
+        },
+      );
   const kept = new Set(facts.map((fact) => fact.id));
   const checks = checkDraft({
     subject: result.subject,
@@ -305,7 +346,12 @@ export const createDraft = async (
     earlierContact: Boolean(variant),
   });
 
-  if (checks.blockers.length > 0) throw new Error(`The draft was not saved: ${checks.blockers.join('; ')}.`);
+  if (checks.blockers.length > 0) throw new DraftRefusal('content', `The draft was not saved: ${checks.blockers.join('; ')}.`);
+
+  // An agent's text is checked, sentence by sentence, before it is saved at all.
+  const checkLines = written
+    ? await written.gate({ subject: result.subject, body: result.body })
+    : [FACT_LINES.notRun];
 
   const suspicious = new Set([
     ...suspectDetails(supplied, earlier.map((message) => message.subject)),
@@ -333,14 +379,14 @@ export const createDraft = async (
     }),
     ...(excluded.size > 0 ? { removedFactIds: [...excluded].join(', ') } : {}),
     evidence: [
-      section('Check before approving:', [AI_NOTE, FACT_LINES.notRun, ...warnings]),
+      section('Check before approving:', [AI_NOTE, ...checkLines, ...warnings]),
       section('Evidence the draft relies on:', usedEvidence.map(describeEvidence)),
       section('Also given to Claude:', supplied.evidence.filter((item) => !usedEvidence.includes(item)).map(describeEvidence)),
     ]
       .filter(Boolean)
       .join('\n'),
     model,
-    promptVersion: variant?.promptVersion ?? DRAFT_PROMPT_VERSION,
+    promptVersion: written?.promptVersion ?? variant?.promptVersion ?? DRAFT_PROMPT_VERSION,
   };
 
   if (!target.draft) {
@@ -350,7 +396,7 @@ export const createDraft = async (
     const now = await loadTarget(client, input);
 
     if (now.blocker || now.existingDraftId) {
-      throw new Error(now.blocker ?? 'A draft to this address appeared while Claude was writing, so nothing was saved.');
+      throw new DraftRefusal('recipient', now.blocker ?? 'A draft to this address appeared while Claude was writing, so nothing was saved.');
     }
 
     const draftId = await createRecord(client, 'outreachMessage', {

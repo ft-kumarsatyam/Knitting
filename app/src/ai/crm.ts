@@ -22,6 +22,22 @@ const SHORTLIST = [
   'finishedAt', 'stepStartedAt',
 ];
 
+// An agent run and its steps (src/ai/agent). A step is only ever created: there is no update.
+const AGENT_RUN = [
+  'name', 'source', 'goal', 'state', 'stepCount', 'maxSteps', 'maxUsd', 'costUsd', 'note', 'model', 'promptVersion',
+  'startedAt', 'finishedAt', 'companyKey', 'heartbeatAt', 'leaseUntil', 'chainHead',
+  'cancelRequestedAt',
+];
+const AGENT_STEP = [
+  'name', 'runId', 'stepNumber', 'toolName', 'argumentsSummary', 'resultSummary', 'outcome', 'costUsd', 'at', 'prevHash', 'hash',
+];
+// A proposal from MCP (src/ai/agent/proposal.ts). The app only ever updates one: the claim, the
+// result and the reasons. It is created by the MCP key, never by AI code. contentHash is written
+// once, when the proposal is claimed.
+const AGENT_PROPOSAL = ['state', 'reasons', 'ownerReasons', 'draftId', 'contentHash', 'checkingAt'];
+// The "Stop all agents" switch. Written only by the owner's own request (handle-request.ts).
+const AGENT_CONTROL = ['name', 'stopAll', 'changedAt', 'note'];
+
 export const AI_WRITES: Record<string, readonly string[]> = {
   createOutreachMessage: ['id', ...DRAFT_TEXT, 'contactMethodId', 'pipelineEntryId'],
   // The shortlist's own account of what it did.
@@ -31,16 +47,23 @@ export const AI_WRITES: Record<string, readonly string[]> = {
   createCompanyResearch: [...RESEARCH, 'companyId'],
   // The only changes to a saved research record are the owner's own score and the interview briefing.
   updateCompanyResearch: ['overrideScore', 'overrideReason', 'overriddenAt', 'overrideHistory', 'interviewBriefing', 'briefedAt'],
-  createAiUsage: USAGE,
+  createAgentRun: ['id', ...AGENT_RUN],
+  updateAgentRun: AGENT_RUN,
+  createAgentStep: ['id', ...AGENT_STEP],
+  updateAgentProposal: AGENT_PROPOSAL,
+  createAgentControl: ['id', ...AGENT_CONTROL],
+  updateAgentControl: AGENT_CONTROL,
+  // An id only for a paid check of a proposal: the CRM refuses a second record with the same id.
+  createAiUsage: ['id', ...USAGE],
   updateAiUsage: USAGE,
 };
 
-export const guardAiClient = (client: CrmClient): CrmClient => ({
+const guardWith = (client: CrmClient, permitted: (name: string) => readonly string[] | undefined): CrmClient => ({
   query: (selection) => client.query(selection),
   mutation: async (selection) => {
     const names = Object.keys(selection ?? {});
     const name = names[0];
-    const allowed = Object.prototype.hasOwnProperty.call(AI_WRITES, name) ? AI_WRITES[name] : undefined;
+    const allowed = permitted(name);
     const { data, id, ...otherArguments } = selection?.[name]?.__args ?? {};
     const isSingleRecord =
       data && typeof data === 'object' && !Array.isArray(data) && Object.keys(otherArguments).length === 0;
@@ -61,6 +84,17 @@ export const guardAiClient = (client: CrmClient): CrmClient => ({
   },
 });
 
+export const guardAiClient = (client: CrmClient): CrmClient =>
+  guardWith(client, (name) => (Object.prototype.hasOwnProperty.call(AI_WRITES, name) ? AI_WRITES[name] : undefined));
+
+// What an agent TOOL may write: a new draft, a new research note, and the usage records of its
+// own AI calls. Not the run, its steps or the stop switch (those are the loop's, through
+// guardAiClient), not the owner's score on a note, and not an existing draft.
+export const AGENT_TOOL_WRITES = ['createOutreachMessage', 'createCompanyResearch', 'createAiUsage', 'updateAiUsage'] as const;
+
+export const guardToolClient = (client: CrmClient): CrmClient =>
+  guardWith(client, (name) => ((AGENT_TOOL_WRITES as readonly string[]).includes(name) ? AI_WRITES[name] : undefined));
+
 // A filter that does not mention deletedAt leaves deleted records out.
 export const readAll = (client: CrmClient, plural: string, fields: object, filter: object = {}) =>
   listRecords(client, plural, fields, filter);
@@ -80,4 +114,5 @@ const PLURALS: Record<string, string> = {
   jobOpening: 'jobOpenings',
   outreachMessage: 'outreachMessages',
   companyResearch: 'companyResearches',
+  agentProposal: 'agentProposals',
 };

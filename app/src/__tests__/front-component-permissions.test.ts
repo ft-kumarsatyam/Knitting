@@ -31,6 +31,9 @@ const READS: Record<string, (client: any) => Promise<unknown>> = {
   'follow-ups.front-component.tsx': async () => undefined,
   // Reads everything through the AI route; src/ai/__tests__/shortlist.test.ts checks what it writes.
   'shortlist.front-component.tsx': async () => undefined,
+  // Read everything through the AI route; src/ai/__tests__/agent-run-list.test.ts checks what it reads.
+  'agent-runs.front-component.tsx': async () => undefined,
+  'agent-start.front-component.tsx': async () => undefined,
   'job-fit.front-component.tsx': (client) => fetchJobFit(client, 'job-id'),
   // Reads everything through the discovery route; src/discovery/__tests__/source-rules.test.ts checks it.
   'sources.front-component.tsx': async () => undefined,
@@ -39,7 +42,13 @@ const READS: Record<string, (client: any) => Promise<unknown>> = {
   'review-and-send.front-component.tsx': (client) => fetchDraft(client, 'draft-id'),
 };
 
-const ROUTE_ONLY = ['shortlist.front-component.tsx', 'follow-ups.front-component.tsx', 'sources.front-component.tsx'];
+const ROUTE_ONLY = [
+  'agent-runs.front-component.tsx',
+  'agent-start.front-component.tsx',
+  'shortlist.front-component.tsx',
+  'follow-ups.front-component.tsx',
+  'sources.front-component.tsx',
+];
 // Components that read no records at all (only app settings).
 const NO_READS = ['approvals-header.front-component.tsx'];
 

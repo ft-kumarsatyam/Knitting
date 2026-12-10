@@ -1,5 +1,6 @@
 import { defineObject, FieldType, NumberDataType } from 'twenty-sdk/define';
 
+import { AGENT_OPTION_IDS } from 'src/constants/agent-identifiers';
 import { FIELD_IDS, OBJECT_IDS } from 'src/constants/universal-identifiers';
 
 const ID = FIELD_IDS.aiUsage;
@@ -38,6 +39,7 @@ export default defineObject({
         { id: '3a5145f1-64e5-43ee-95bd-436b77f3ddd6', value: 'TRIAGE', label: 'Shortlist ranking', position: 3, color: 'gray' },
         { id: '0c0b2a0e-6a8d-4f57-9a43-5d2f1e7b9c16', value: 'REPLY', label: 'Reply helper', position: 4, color: 'sky' },
         { id: '0c0b2a0e-6a8d-4f57-9a43-5d2f1e7b9c17', value: 'INTERVIEW', label: 'Interview briefing', position: 5, color: 'purple' },
+        { id: AGENT_OPTION_IDS.usageAgent, value: 'AGENT', label: 'Agent step', position: 6, color: 'orange' },
       ],
     },
     {

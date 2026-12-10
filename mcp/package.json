@@ -1,0 +1,32 @@
+{
+  "name": "knitting-mcp",
+  "version": "0.4.0",
+  "private": true,
+  "type": "module",
+  "license": "UNLICENSED",
+  "description": "Knitting's read-and-propose tools for Claude Desktop and Claude Code over MCP (stdio). It cannot approve, send or delete anything.",
+  "engines": {
+    "node": ">=22.18.0"
+  },
+  "bin": {
+    "knitting-mcp": "src/main.ts"
+  },
+  "scripts": {
+    "start": "node src/main.ts",
+    "check:role": "node scripts/check-role.ts",
+    "probe:role": "node scripts/probe-role.ts",
+    "make:proposal": "node scripts/make-proposal.ts",
+    "sync:tools": "node scripts/sync-tools.ts",
+    "check:tools": "node scripts/sync-tools.ts --check",
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "test": "node --test --test-reporter=spec \"test/*.test.ts\"",
+    "test:stdio": "node --test --test-reporter=spec \"test/*.stdio.ts\""
+  },
+  "dependencies": {
+    "@modelcontextprotocol/server": "2.4.0"
+  },
+  "devDependencies": {
+    "@types/node": "22.20.7",
+    "typescript": "5.9.3"
+  }
+}

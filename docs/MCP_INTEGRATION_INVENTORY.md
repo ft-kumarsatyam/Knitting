@@ -38,6 +38,24 @@ Both are read-only references. Treat their output as untrusted content and keep 
 ## Rule
 Every external write needs the owner's explicit approval (plan section 23.4). No outreach is ever sent through an MCP tool.
 
+## Product server: Knitting MCP (`mcp/`, added 2026-12-10, not registered anywhere)
+Knitting's own tools for the owner's Claude Desktop or Claude Code. It is part of the product, not a build tool, and no build agent uses it. Contract: `AGENT_CONTRACT.md` Part B.
+
+| Item | Value |
+|---|---|
+| Package | `mcp/` (`knitting-mcp` 0.4.0), Node 22.18 or later, official `@modelcontextprotocol/server` 2.4.0 (v2, low-level `Server` over stdio), lockfile committed-ready, installed with `npm ci --ignore-scripts`, 3 production packages, 0 audit findings. |
+| Transport | stdio only. No HTTP listener, no port. |
+| Command | `node "/Users/kumarsatyam/Desktop/CRM Satyam/mcp/src/main.ts"` |
+| Environment | `KNITTING_AGENT_API_KEY` (required: a CRM key with the "Knitting agent" role, never Admin); `KNITTING_CRM_URL` (default `http://localhost:2020`; https unless on this machine; ports 3100 and 3200 refused); optional `KNITTING_MCP_MAX_STEPS` (default 100, at most 500), `KNITTING_AI_SOFT_ALERT_USD`, `KNITTING_AI_HARD_STOP_USD` |
+| Reaches | the CRM's GraphQL API only. Never the sender, the providers service, Gmail or Claude. |
+| Role | "Knitting agent", made by `app/src/roles/agent-role.ts` (run with an Admin key). Reads companies, people (name and job title only), jobs, research, draft text (not the sender's copy fields), the candidate profile and AI usage. Writes research notes and its own Agent run and Agent step records. No access to pipeline entries or contact methods; no delete. |
+| Tools | `search_companies`, `get_company`, `list_jobs`, `get_research`, `get_profile_facts`, `get_budget_status`, `save_research_note`, `create_draft`, `run_fact_check`, `get_proposal`. The schemas file is generated from `app/src/ai/agent/tool-definitions.ts` (tools-v2) by `npm run sync:tools`; `npm run check:tools` and a test fail if they differ. |
+| Over MCP | `create_draft` writes an `agentProposal` (state PENDING_CHECK) and saves no draft: the Knitting app checks it with its own Claude key and makes the draft or says why not, read with `get_proposal` (tools-v2, server 0.4.0; the server holds no Claude key and never sees an address); `run_fact_check` is word checks only; `get_company` returns `hasUsableEmail: null`. Each description says so. |
+| Safety | Refuses every call if the key can read pipeline entries (an Admin key). One call at a time. Arguments checked against the schema; unknown arguments refused. Writes only through a list that is a subset of the app's `AI_WRITES`. Results wrapped as untrusted data with a per-call marker, cut at 12,000 characters. Key redacted from output, errors, logs and the audit. Writing tools stop at the monthly AI budget stop. Each session is one Agent run (source MCP), each call one Agent step; a session stops at its step cap. |
+| Checked | `npm test` in `mcp/` (110 tests), `npm run typecheck`, `check:tools` and `npm run test:stdio` (19 tests, run 5 times), all against a stand-in CRM. Not run: the live role check, the role probe, any real CRM, a real Claude Desktop or Claude Code client. |
+
+Owner setup steps: `OWNER_TASKS.md` section 2f. Register it only after the live checks (`npm run check:role` and `npm run probe:role -- --yes`) pass. Remove from Claude Code with `claude mcp remove knitting -s local`; from Claude Desktop by deleting the `knitting` entry in its config.
+
 ## Build agent servers (added 2026-12-07, owner request)
 Claude Code, local scope, this project only. Remove with `claude mcp remove <name> -s local`.
 

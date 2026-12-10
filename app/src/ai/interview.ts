@@ -1,5 +1,6 @@
 // The interview briefing, from the company's research sources and the approved facts. A point
 // that cites nothing it was given is dropped.
+import { newestResearch } from 'src/ai/agent-note';
 import { readAll } from 'src/ai/crm';
 import { loadSupplied } from 'src/ai/draft';
 import { block, type Evidence, readsAsInstructions } from 'src/ai/evidence';
@@ -61,9 +62,10 @@ export const briefInterview = async (context: AiContext, { companyId }: { compan
   requireAi(context);
 
   const { client } = context;
-  const [research] = (
-    await readAll(client, 'companyResearches', { summary: true, researchedAt: true }, { companyId: { eq: companyId } })
-  ).sort((a, b) => String(b.researchedAt).localeCompare(String(a.researchedAt)));
+  // The owner's own research, never an agent note.
+  const research = newestResearch(
+    await readAll(client, 'companyResearches', { summary: true, researchedAt: true, promptVersion: true }, { companyId: { eq: companyId } }),
+  );
 
   if (!research) throw new Error('Research this company first, on its Knitting tab. The briefing is built from that.');
 

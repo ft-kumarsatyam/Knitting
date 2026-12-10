@@ -55,7 +55,9 @@ export const ResearchResultView = ({
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 8, minWidth: 0 }}>
       <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8 }}>
-        <p style={{ margin: 0, fontSize: 16, fontWeight: 600 }}>Lead score {research.score} / 100</p>
+        <p style={{ margin: 0, fontSize: 16, fontWeight: 600 }}>
+          {research.score !== null && research.score !== undefined ? `Lead score ${research.score} / 100` : 'Not scored'}
+        </p>
         {research.recommendation && <StatusTag status={research.recommendation} />}
       </div>
       {research.override && <Small>{research.override}</Small>}

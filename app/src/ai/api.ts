@@ -1,5 +1,10 @@
 // What the screens call. Nothing here needs Node.
 import { type BudgetStatus } from 'src/ai/budget';
+import { type ChainCheck } from 'src/ai/agent/chain';
+import { type StopAllState } from 'src/ai/agent/control';
+import { type AgentRunResult } from 'src/ai/agent/loop';
+import { type AgentResearchInput } from 'src/ai/agent/research-run';
+import { type AgentRunList } from 'src/ai/agent/run-list';
 import { type DraftInput, type DraftResult, type DraftText, type PreparedDraft } from 'src/ai/draft';
 import { type FactCheckResult } from 'src/ai/fact-check';
 import { type QuietThread } from 'src/ai/followup';
@@ -34,7 +39,20 @@ export type AiRouteRequest =
   | { action: 'shortlistStatus' }
   | { action: 'shortlistStart'; count?: number }
   | { action: 'shortlistStep'; runId: string }
-  | { action: 'shortlistStop'; runId: string };
+  | { action: 'shortlistStop'; runId: string }
+  | ({ action: 'agentResearch' } & AgentResearchInput)
+  | { action: 'agentRunList' }
+  | { action: 'agentRunGet'; runId: string }
+  | { action: 'agentCancel'; runId: string }
+  | { action: 'agentStopAllStatus' }
+  | { action: 'agentStopAllSet'; stopped: boolean };
+
+// A run as the screens read it: its record, its steps in order, and whether the steps still match their hashes.
+export type AgentRunView = {
+  run: Record<string, unknown>;
+  steps: Record<string, unknown>[];
+  chain: ChainCheck;
+};
 
 export type AiRouteResponse<TData> = { ok: true; data: TData } | { ok: false; error: string };
 
@@ -69,6 +87,14 @@ export const createAiApi = (rest: RestPoster) => {
     shortlistStart: (count?: number) => call<ShortlistRun>({ action: 'shortlistStart', count }),
     shortlistStep: (runId: string) => call<ShortlistRun>({ action: 'shortlistStep', runId }),
     shortlistStop: (runId: string) => call<ShortlistRun>({ action: 'shortlistStop', runId }),
+    // Claude looks into one company with tools and saves a note. It can propose; it cannot approve or send.
+    agentResearch: (input: AgentResearchInput) => call<AgentRunResult>({ action: 'agentResearch', ...input }),
+    // The latest 50 runs with their tamper check, without any step text.
+    agentRunList: () => call<AgentRunList>({ action: 'agentRunList' }),
+    agentRun: (runId: string) => call<AgentRunView>({ action: 'agentRunGet', runId }),
+    agentCancel: (runId: string) => call<{ runId: string; cancelled: boolean; state: string }>({ action: 'agentCancel', runId }),
+    agentStopAllStatus: () => call<StopAllState>({ action: 'agentStopAllStatus' }),
+    agentStopAllSet: (stopped: boolean) => call<StopAllState>({ action: 'agentStopAllSet', stopped }),
   };
 };
 
