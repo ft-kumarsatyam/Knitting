@@ -108,6 +108,9 @@ App 0.17.0 adds an **Agent runs** page in the sidebar (below Morning shortlist) 
   5. Turn **Stop all agents** on, go back to the company, and check that **Start research run** is greyed out and says why.
 - [ ] Check the two screens once in dark mode and with the browser window narrow (under 768 px wide). The tag colours in dark mode come from the CRM and could not be checked outside it.
 
+### 2e-5. Shortlist ranked by rules (app 0.21.0, nothing installed yet)
+App 0.21.0 changes only how the morning shortlist orders companies. It first scores each company with the rules (open role matching your target roles, remote, funding, skills overlap, a person to write to, and your best job fit), then asks the small model only to settle the order between companies whose rule scores are within the same 10 points. Each shortlist line now shows the rule score and what earned it. For the scores to count you need an **approved** profile with target roles and approved skills (My profile). With none, only the points that need no profile count (remote and someone to write to), so most companies score low and alike, and the model's order decides between them, as before. Tested against stand-ins only.
+
 ### 2e-4. Agent review fixes and agent proposals (app 0.20.0, nothing installed yet)
 App 0.20.0 replaces 0.16.0 to 0.19.0 in one install (2e-2 and 2e-3 are covered by it). It adds, on top of the agent screens: the object **Agent proposals** (sidebar, after Agent runs) with its two relations and the function "agent-proposal-on-created"; the scheduled "agent-stale-cleanup", which also closes stuck proposals and MCP sessions older than 24 hours; and the field **Why (only you see this)** on a proposal. Everything was tested against stand-ins only (a fake CRM and a fake Claude). Nothing here has run against your CRM.
 - [ ] Back up, then install the app: `./local/knitting.sh backup`, then `./local/knitting.sh install-app` (it asks for the Admin API key from Settings > Developers; only you can create it; paste it where it asks, never into a chat). Old agent runs have no hashes; "cannot be checked" on them is expected.
@@ -131,7 +134,7 @@ What `create_draft` does over MCP: it writes an **agent proposal**, never a draf
 
 Every key below is typed with `read -rs` (nothing is shown) and read from the environment. Never put a key on the command line, in a file in the project, or in a chat. `unset` it afterwards.
 
-- [ ] 1. Install the app (2e-4). The role script in step 3 needs **app 0.20.0 or later** (earlier versions have no **Why (only you see this)** field and the script will stop and say so).
+- [ ] 1. Install the app (2e-4; install the newest version, now 0.21.0). The role script in step 3 needs **app 0.20.0 or later** (earlier versions have no **Why (only you see this)** field and the script will stop and say so).
 - [ ] 2. Back up: `./local/knitting.sh backup`.
 - [ ] 3. Create the role. In a terminal in the project folder: `read -rs TWENTY_API_KEY && export TWENTY_API_KEY`, paste your **Admin** key, Enter. Then `node app/src/roles/agent-role.ts; unset TWENTY_API_KEY`. It creates the role "Knitting agent" and prints which fields it hides and locks. If it says "Do not use this role yet", stop and send the message to the build. Run it again after any app update that changes those objects.
 - [ ] 4. At http://localhost:2020, Settings > Developers: create a new API key with the role **Knitting agent** (never Admin). Name it "Knitting MCP".
@@ -159,6 +162,14 @@ Every key below is typed with `read -rs` (nothing is shown) and read from the en
   - The agent key can change its own run and step records and the note fields of any research (2e-4); the server never does.
   - `save_research_note` stops at your monthly AI hard stop (set it in the server's settings). `create_draft` does not check it: the app does, when it runs the proposal.
 - [x] MCP SDK line decided in B2: v2 `@modelcontextprotocol/server` 2.4.0 (2.5.0 was two days old and adds a dependency).
+
+### 2g. Agent roadmap, Phases 0 and 1 (added 2026-12-11)
+Everything below needs you. None of it blocks other work.
+1. Real-key checks: put a Claude key with a low spend limit in your shell (`ANTHROPIC_API_KEY`, never in chat), then in `app/` run `KNITTING_LIVE_AI=1 yarn vitest run src/ai/__tests__/agent-client.live.test.ts` (3 tests) and `yarn eval` (about $1 to $2, stops at $3). Send me the table, or save it with `KNITTING_EVAL_OUT=...`.
+2. The MCP live checks in 2f (`check:role`, `probe:role`), then one real session.
+3. Make the golden sets real (`EVALS.md`, last section): 30 replies and 40 job postings from your own records, with your own labels.
+4. Resume picker (Phase 3, sender): to use it, add one line to `sender/.env.local`, with the real path to the folder your PDFs are in, then restart the sender: `printf '\nRESUME_FOLDER=/Users/you/Desktop/Resumes\n' >> sender/.env.local`. Open a draft that is waiting for approval: under Attachment you will see "Or pick one from your resume folder". Pick one, open the PDF to check it, then approve as usual. Not tried in a browser yet.
+5. CI: the workflow changed (a new `python` job and pinned actions). It has not run on GitHub yet. Nothing was pushed.
 
 ## 3. Before going live (nothing has been deployed or bought)
 Steps and file names are in `DEPLOY_RUNBOOK.md`.

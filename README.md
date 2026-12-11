@@ -12,7 +12,7 @@
 
 <p align="center">
   <img src="https://img.shields.io/badge/status-pre--release-f4a28c" alt="Status: pre-release">
-  <img src="https://img.shields.io/badge/app-0.20.0-b995f0" alt="App version 0.20.0">
+  <img src="https://img.shields.io/badge/app-0.21.0-b995f0" alt="App version 0.21.0">
   <img src="https://img.shields.io/badge/Twenty%20server-2.70-241a38" alt="Twenty server 2.70">
   <img src="https://img.shields.io/badge/twenty--sdk-2.68-241a38" alt="twenty-sdk 2.68">
   <img src="https://img.shields.io/badge/TypeScript-3178c6?logo=typescript&logoColor=white" alt="TypeScript">
@@ -134,7 +134,7 @@ flowchart LR
 
 | Folder | What it is |
 |---|---|
-| [`app/`](app) | The Twenty app: objects, discovery, research, drafts, agent, screens. `package.json` version **0.20.0**. |
+| [`app/`](app) | The Twenty app: objects, discovery, research, drafts, agent, screens. `package.json` version **0.21.0**. |
 | [`sender/`](sender) | Approval, the 400-a-month cap, daily pacing, suppression, kill switch, Gmail adapter, audit log. Listens on `127.0.0.1` only. |
 | [`mcp/`](mcp) | MCP tools for Claude Desktop or Claude Code. Read and propose. Version **0.4.0**. Not registered in a Claude config by default. |
 | [`local/`](local) | macOS run, backup and restore scripts, and branding over the Twenty image. |
@@ -167,7 +167,7 @@ The sender pulls drafts from Twenty. The CRM never calls the sender to send mail
 
 **Pre-release. Do not use it for real email yet.**
 
-The app package is **0.20.0**. The last written status report is [docs/MORNING_REPORT.md](docs/MORNING_REPORT.md) (8 December), which covers the check through **0.9.0**: test copies, a fake Gmail and a fake Claude. That report still stands as the last full check:
+The app package is **0.21.0**. The last written status report is [docs/MORNING_REPORT.md](docs/MORNING_REPORT.md) (8 December), which covers the check through **0.9.0**: test copies, a fake Gmail and a fake Claude. That report still stands as the last full check:
 
 - Real Gmail, Google sign-in and a real Claude key had not been connected.
 - Nothing was deployed. The server setup still needs a rehearsal after its security changes.

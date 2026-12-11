@@ -58,5 +58,15 @@ Asked by the owner on 2026-12-08 in another chat: "i want to make sure the m2 is
 - The run plan's rules do not change: M1 must work first, and feeds are tested on saved sample responses only.
 - Obscura (build step 8) stays out until the owner approves a trial.
 
+## Agent roadmap run (owner said yes on 2026-12-11)
+| Step | State | Notes |
+|---|---|---|
+| Phase 0 CI | done, not run on GitHub | `python` job, actions pinned by SHA. No lint job: no linter is configured. |
+| Phase 0 live checks | waiting for the owner | `OWNER_TASKS.md` 2g |
+| Safety review of Phases 0 to 2 (reviewer, 2026-12-11) | done: no way to approve, send, bypass Stop-all or write outside the allow-list; 1 medium (live eval spend stop stopped counting after 200 records, stand-in only), 6 low | | | All fixed with tests (app 1,830 passed, 4 skipped): stand-in CRM now pages, one odd job no longer zeroes a company, scoring input capped, probability overflow refused, contact points only for a reachable address, CI timeouts and no stored token. Not done: pinned Python version and pip hashes. Phase 3 sender change was not in this review. |
+| Phase 3 resume picker (sender) | built, sender 832 tests pass | Owner-initiated pick from `RESUME_FOLDER` (off by default). Not seen in a browser, not reviewed. Nothing committed. |
+| Phase 2 shortlist ranked by rules | built, tests pass (app 1,826 passed, 4 skipped), app 0.21.0 | Fake answers only. Rest of Phase 2 not done: see `AGENT_ROADMAP.md` Status. Nothing committed. |
+| Phase 1 decision slot, evals | built, tests pass (app 1,811 passed, 4 skipped) | Fake answers only. Golden labels are drafts. `yarn eval` not run. Nothing committed yet. |
+
 ## Resuming
 Read this file, `git log`, `ACCEPTANCE.md` and `AGENT_RUN_PLAN.md`. Re-run the last gate before continuing; do not trust a half-finished step.

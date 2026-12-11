@@ -1,6 +1,6 @@
 {
   "name": "knitting-app",
-  "version": "0.20.0",
+  "version": "0.21.0",
   "private": true,
   "type": "module",
   "license": "UNLICENSED",
@@ -12,7 +12,8 @@
   "scripts": {
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "test": "vitest run",
-    "test:integration": "vitest run --config vitest.integration.config.ts"
+    "test:integration": "vitest run --config vitest.integration.config.ts",
+    "eval": "KNITTING_LIVE_AI=1 vitest run src/ai/__tests__/evals.live.test.ts"
   },
   "devDependencies": {
     "@anthropic-ai/sdk": "1.17.0",

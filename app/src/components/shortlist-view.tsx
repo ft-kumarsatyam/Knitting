@@ -58,6 +58,7 @@ const Item = ({ item, onOpenDraft }: { item: ShortlistItem; onOpenDraft: (draftI
     }
   >
     <Meta parts={[`To ${item.contact}`, item.score !== undefined && `lead score ${item.score}`, item.note]} />
+    {item.why && <Meta parts={[item.why]} />}
   </ListRow>
 );
 

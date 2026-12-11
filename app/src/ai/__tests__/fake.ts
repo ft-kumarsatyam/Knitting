@@ -59,14 +59,17 @@ export const fakeCrm = (seed: Record<string, any[]> = {}) => {
       if (!tables[plural]) throw new Error(`fake CRM has no ${plural}`);
       reads.push(plural);
 
-      const { filter, first = 60 } = request.__args ?? {};
+      const { filter, first = 60, after } = request.__args ?? {};
       const withDeleted = JSON.stringify(filter ?? {}).includes('"deletedAt"');
       const found = tables[plural].filter((record) => (withDeleted || !record.deletedAt) && matches(record, filter));
+      // As the real CRM does: a cursor says where the next page starts, so a long list is read to the end.
+      const start = after ? Number(after) : 0;
+      const end = start + first;
 
       return {
         [plural]: {
-          pageInfo: { hasNextPage: false },
-          edges: found.slice(0, first).map((record) => ({ node: structuredClone(record) })),
+          pageInfo: { hasNextPage: end < found.length, endCursor: String(end) },
+          edges: found.slice(start, end).map((record) => ({ node: structuredClone(record) })),
         },
       };
     },

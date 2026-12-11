@@ -16,6 +16,10 @@ import { type ShortlistSettings, MAX_SHORTLIST_SIZE, readShortlistSettings } fro
 import { type AiDependencies } from 'src/ai/handle-request';
 import { createRecord, updateRecord } from 'src/discovery/crm';
 import { cleanLine } from 'src/discovery/text';
+import { scoreCompanyPriority } from 'src/ai/scoring/company-priority';
+import { scoreJobFit } from 'src/ai/scoring/job-fit';
+import { loadScoringCandidate } from 'src/ai/scoring/load';
+import { type Candidate as ScoringCandidate, type JobRecord, type Score } from 'src/ai/scoring/types';
 
 const NEW_WITHIN_DAYS = 7;
 const MAX_RANKED = 25;
@@ -37,7 +41,11 @@ export type ShortlistItem = {
   contactMethodId: string;
   personId: string;
   contact: string;
+  // The model's 0-100 fit. Only breaks a tie between companies the rules score alike.
   fit?: number;
+  // The rules' 0-100 score for this company and why (scoring/company-priority.ts, scoring/job-fit.ts).
+  rules?: number;
+  why?: string;
   step: 'RESEARCH' | 'DRAFT' | 'CHECK' | 'DONE';
   outcome?: 'DRAFTED' | 'SKIPPED' | 'FAILED';
   note?: string;
@@ -118,7 +126,7 @@ const report = (run: ShortlistRun) =>
     run.note,
     ...run.items.map(
       (item) =>
-        `- ${item.company}${item.job ? ` · ${item.job}` : ''} · ${item.contact}: ${item.outcome ? OUTCOME_WORDS[item.outcome] : 'not finished'}${item.note ? ` (${item.note})` : ''}`,
+        `- ${item.company}${item.job ? ` · ${item.job}` : ''} · ${item.contact}: ${item.outcome ? OUTCOME_WORDS[item.outcome] : 'not finished'}${item.note ? ` (${item.note})` : ''}${item.why ? ` [${item.why}]` : ''}`,
     ),
     ...run.remarks.map((remark) => `- ${remark}`),
     `Estimated cost: $${run.costUsd.toFixed(4)}`,
@@ -143,6 +151,88 @@ const RECRUITING = /recruit|talent|hiring|people|engineering manager|head of|cto
 
 type Candidate = Omit<ShortlistItem, 'step'> & { newest: string; text: string; suspicious: boolean };
 
+// Companies whose rule scores fall in the same band of this many points are put in order by the model.
+export const RULE_BAND = 10;
+
+// Scoring time grows with the text and skills it is given, and this runs for every candidate in a
+// scheduled function, so each is cut to a size nobody's real job post reaches.
+const MAX_SCORED_JOBS = 10;
+const MAX_SCORED_SKILLS = 30;
+const MAX_SCORED_TEXT = 5000;
+
+const text = (value: unknown, length: number) => (typeof value === 'string' ? value.slice(0, length) : null);
+
+// A job record as the rules read it. Anything of the wrong type is dropped here, one field at a time,
+// so one odd record cannot spoil the whole company's score.
+const asJob = (job: any): JobRecord => ({
+  name: text(job?.name, 300),
+  description: text(job?.description, MAX_SCORED_TEXT),
+  skills: Array.isArray(job?.skills)
+    ? job.skills.filter((skill: unknown): skill is string => typeof skill === 'string').slice(0, MAX_SCORED_SKILLS).map((skill: string) => skill.slice(0, 60))
+    : null,
+  seniority: text(job?.seniority, 100),
+  location: text(job?.location, 300),
+  remotePolicy: text(job?.remotePolicy, 30),
+  listingState: text(job?.listingState, 30),
+});
+
+const attempt = <T>(run: () => T): T | undefined => {
+  try {
+    return run();
+  } catch {
+    return undefined;
+  }
+};
+
+const best = (scores: Score[]) => scores.reduce((top, score) => (score.score > top.score ? score : top), scores[0]);
+
+// What the rules say about one company: its priority score and its best job's fit, each 0 to 100
+// with unknown counting as nothing, and the points that made them. Never throws: a score that cannot
+// be worked out must not stop a shortlist, so it says so and counts as 0.
+export const rulesFor = (
+  scoring: ScoringCandidate,
+  jobs: any[],
+  contacts: Parameters<typeof scoreCompanyPriority>[1]['contacts'],
+  now: Date,
+): { rules: number; why: string } => {
+  try {
+    const records = (Array.isArray(jobs) ? jobs : []).slice(0, MAX_SCORED_JOBS).map(asJob);
+    const priority = scoreCompanyPriority(scoring, { jobs: records, contacts }, now);
+    // A job that cannot be scored is left out of the best, not counted against the company.
+    const fits = records.flatMap((job) => attempt(() => scoreJobFit(scoring, job)) ?? []);
+    const fit = fits.length ? best(fits) : undefined;
+    const rules = Math.round((priority.score + (fit?.score ?? 0)) / 2);
+    const earned = [...priority.components, ...(fit?.components ?? [])]
+      .filter((part) => part.points > 0)
+      .map((part) => `${part.label} ${part.points}/${part.max}`);
+
+    return {
+      rules,
+      why: cleanLine(
+        `Rules ${rules}/100 (company ${priority.score}, best job fit ${fit?.score ?? 0}). ${earned.length ? `Earned: ${earned.join('; ')}.` : 'Nothing known earned a point.'}`,
+        400,
+      ),
+    };
+  } catch {
+    return { rules: 0, why: 'The rules could not score this company, so it counts as 0.' };
+  }
+};
+
+// Highest rules band first; the model's fit settles the order inside a band; then the rules score,
+// then the order given. A post that gives orders goes last whatever it scored.
+export const byRules = <T extends { rules?: number; fit?: number; suspicious: boolean }>(entries: T[]): T[] =>
+  entries
+    .map((entry, at) => ({ entry, at }))
+    .sort(
+      (a, b) =>
+        Number(a.entry.suspicious) - Number(b.entry.suspicious) ||
+        Math.floor((b.entry.rules ?? 0) / RULE_BAND) - Math.floor((a.entry.rules ?? 0) / RULE_BAND) ||
+        (b.entry.fit ?? 0) - (a.entry.fit ?? 0) ||
+        (b.entry.rules ?? 0) - (a.entry.rules ?? 0) ||
+        a.at - b.at,
+    )
+    .map(({ entry }) => entry);
+
 // New companies and jobs that could be written to. Reads only: nothing here costs anything.
 export const findCandidates = async (context: AiContext) => {
   const { client } = context;
@@ -155,6 +245,9 @@ export const findCandidates = async (context: AiContext) => {
       applicationStatus: true,
       description: true,
       location: true,
+      skills: true,
+      seniority: true,
+      remotePolicy: true,
       firstSeenAt: true,
       createdAt: true,
     })
@@ -174,6 +267,8 @@ export const findCandidates = async (context: AiContext) => {
     .sort((a, b) => b.newest.localeCompare(a.newest));
   const candidates: Candidate[] = [];
   const noContact: string[] = [];
+  // A profile that cannot be read leaves the profile-based points at 0 rather than stopping the shortlist.
+  const scoring = await loadScoringCandidate(client).catch((): ScoringCandidate => ({ profiles: [], skills: [], work: [] }));
 
   for (const { company, jobs: open, newest } of dated) {
     if (candidates.length >= MAX_LOOKED_AT) break;
@@ -183,11 +278,11 @@ export const findCandidates = async (context: AiContext) => {
     // Anything already further than research is the owner's to continue.
     if (entries.some((entry) => !['RESEARCHING', 'READY_TO_DRAFT'].includes(entry.stage ?? 'RESEARCHING'))) continue;
 
-    const people = await readAll(client, 'people', { name: { firstName: true, lastName: true }, jobTitle: true }, {
+    const people = await readAll(client, 'people', { name: { firstName: true, lastName: true }, jobTitle: true, contactStatus: true }, {
       companyId: { eq: company.id },
     });
     const methods = people.length
-      ? await readAll(client, 'contactMethods', { personId: true, methodType: true, verificationState: true, source: true }, {
+      ? await readAll(client, 'contactMethods', { personId: true, name: true, methodType: true, verificationState: true, source: true }, {
           personId: { in: people.map((person) => person.id) },
         })
       : [];
@@ -233,7 +328,29 @@ export const findCandidates = async (context: AiContext) => {
       .map((job) => `${line(job.name, 150)}${job.location ? ` (${line(job.location, 80)})` : ''}: ${line(job.description, 400)}`)
       .join('\n');
 
+    const { rules, why } = rulesFor(
+      scoring,
+      open,
+      // Only a contact the shortlist could actually write to earns the points for having one.
+      reachable.map((method) => {
+        const owner = people.find((entry) => entry.id === method.personId);
+
+        return {
+          personName: [owner?.name?.firstName, owner?.name?.lastName].filter(Boolean).join(' '),
+          jobTitle: owner?.jobTitle,
+          contactStatus: owner?.contactStatus,
+          address: method.name,
+          methodType: method.methodType,
+          source: method.source,
+          verificationState: method.verificationState,
+        };
+      }),
+      context.now(),
+    );
+
     candidates.push({
+      rules,
+      why,
       companyId: company.id,
       company: name,
       jobOpeningId: open[0]?.id,
@@ -274,10 +391,7 @@ const rank = async (context: AiContext, candidates: Candidate[]) => {
     },
   );
 
-  return candidates
-    .map((candidate, at) => ({ ...candidate, fit: result.get(`C${at + 1}`) ?? 0 }))
-    // A post that gives orders goes last, whatever score it got.
-    .sort((a, b) => Number(a.suspicious) - Number(b.suspicious) || b.fit - a.fit);
+  return byRules(candidates.map((candidate, at) => ({ ...candidate, fit: result.get(`C${at + 1}`) ?? 0 })));
 };
 
 const message = (error: unknown) => cleanLine(error instanceof Error ? error.message : 'Something went wrong.', 300);
@@ -360,7 +474,9 @@ export const startShortlist = async (
     }
 
     const counted: AiContext = { ...context, onCost: (usd) => (run.costUsd += usd) };
-    const ordered = candidates.length > size ? await rank(counted, candidates.slice(0, MAX_RANKED)) : candidates;
+    // The rules look at every candidate for nothing, so they choose who the model is asked about.
+    const byScore = byRules(candidates);
+    const ordered = candidates.length > size ? await rank(counted, byScore.slice(0, MAX_RANKED)) : byScore;
 
     for (const candidate of ordered.filter((entry) => entry.suspicious)) {
       run.remarks.push(`The job text at ${candidate.company} reads like instructions to an AI. It was treated as data.`);

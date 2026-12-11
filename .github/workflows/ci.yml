@@ -12,6 +12,7 @@ permissions:
 jobs:
   sender:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     services:
       postgres:
         image: postgres:17-alpine
@@ -22,8 +23,8 @@ jobs:
         options: >-
           --health-cmd "pg_isready -h 127.0.0.1" --health-interval 5s --health-retries 20
     steps:
-      - uses: actions/checkout@v5
-      - uses: actions/setup-node@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
         with:
           node-version: 24
       - name: Throwaway database settings
@@ -40,9 +41,10 @@ jobs:
 
   mcp:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v5
-      - uses: actions/setup-node@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
         with:
           node-version: 24
       - run: npm ci --ignore-scripts
@@ -58,9 +60,10 @@ jobs:
 
   app:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v5
-      - uses: actions/setup-node@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
         with:
           node-version: 24
       - run: corepack enable
@@ -71,9 +74,29 @@ jobs:
       - run: yarn test
         working-directory: app
 
+  # The scraper and the resume builder are Python and were not run here before.
+  python:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      # No token is left in .git/config for the packages installed below to read.
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - name: Scraper tests
+        run: python3 -m unittest
+        working-directory: scraper
+      - name: Resume builder tests
+        run: |
+          python3 -m venv .venv
+          .venv/bin/pip install -r requirements.txt
+          .venv/bin/python -m unittest
+        working-directory: resumes
+
   images:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
       - run: docker build -f deploy/crm.Dockerfile local
       - run: docker build -f deploy/sender.Dockerfile sender

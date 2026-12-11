@@ -54,6 +54,7 @@ Ctrl+C (or SIGTERM) stops the sender within a few seconds, even with a browser o
 | `SENDER_ALLOWED_HOSTS` | `127.0.0.1:3100` | Comma-separated Host allow-list |
 | `SENDER_COOKIE_SECURE` | `false` | `true` behind HTTPS |
 | `SENDER_FRAME_ANCESTOR` | none (never framed) | The one CRM origin allowed to show the sender inside its Approvals page, for example `http://localhost:2020` (`docs/SINGLE_SCREEN_DESIGN.md`). One exact origin; `http` only for localhost or 127.0.0.1. Anything else stops start-up. |
+| `RESUME_FOLDER` | none (off) | An **absolute** path (no `~`) to a folder of resume PDFs on this machine, for example the output of `resumes/build.py`. When set, an email still waiting for approval offers "Or pick one from your resume folder" beside the file upload. It lists plain PDFs directly in that folder (safe name, at most 2 MB, no links, no sub-folders), newest first, and attaches the one you choose with the same checks, storage and content hash as an upload, so your approval covers the exact file and a change withdraws it. It never picks a file for you and cannot send. Leave it unset on a server. Code: `src/core/resume-folder.ts`; tests: `test/unit/resume-folder.test.ts`, `test/integration/resume-folder.test.ts`. |
 | `SENDER_DB_PASSWORD`, `SENDER_ENCRYPTION_KEY` | generated | Written by `db:setup` |
 
 ## How it is built
@@ -111,3 +112,13 @@ A second service in this package, with its own database, login and encryption ke
     npm run providers                # http://127.0.0.1:3200  (also started by local/knitting.sh up)
 
 A new service with its own API is one adapter in `src/providers/` added to `registry.ts`. The CRM app calls `POST /v1/invoke` with `PROVIDERS_SERVICE_TOKEN`; **it does not use this yet**, so AI and address checks still read the keys in the CRM app settings.
+
+## Threading and unsubscribe header
+
+Every email gets its own `Message-ID` (`<send-key>@<from domain>`) and a `List-Unsubscribe: <mailto:...>` header
+(no one-click `List-Unsubscribe-Post`: there is no web endpoint). When the same person (matched like the
+suppression list: `+tags` and Gmail dots ignored) already has a **sent** email with the **exact same subject**
+and a Gmail thread id, the new email also carries `In-Reply-To` and `References` and is sent into that thread.
+No match means a new conversation; it never blocks a send. These headers are not part of the content hash.
+Unverified until a real send: whether Gmail keeps our `Message-ID`. The thread id alone threads it in Gmail.
+Follow-up drafts now reuse the first email's subject so they match. Unsubscribe replies still need handling by hand.

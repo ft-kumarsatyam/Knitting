@@ -19,9 +19,9 @@ const OUTCOMES = [
 export type ReplyOutcome = (typeof OUTCOMES)[number];
 
 // Checked here as well as by Claude: missing one of these is the costly mistake.
-const OPT_OUT_WORDS =
+export const OPT_OUT_WORDS =
   /\bunsubscribe\b|\bopt(?:ing|ed)?[\s-]?out\b|\b(do not|don['’]t|never|please stop|stop) (contact|e-?mail|messag|writ|reach(?:ing)? out)\w*|\bremove me\b|\btake me off\b|\bleave me alone\b|\bno further (e-?mails|contact|messages)\b/i;
-const BOUNCE_WORDS =
+export const BOUNCE_WORDS =
   /\bmail delivery (subsystem|failed)\b|\bmailer-daemon\b|\bdelivery status notification \(failure\)|\baddress not found\b|\bundeliverable:/i;
 
 export type ReplyResult = {

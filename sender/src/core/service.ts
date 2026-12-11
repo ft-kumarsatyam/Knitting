@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 
 import type { CrmClient, CrmSenderStatus } from '../crm/types.ts';
 import { pgCode, withTx, type Actor, type Db, type Tx } from '../db/pool.ts';
-import { isSingleAddress, type OutgoingAttachment, type OutgoingEmail } from '../gmail/mime.ts';
+import { isSingleAddress, messageIdFor, type OutgoingAttachment, type OutgoingEmail } from '../gmail/mime.ts';
 import { STOPPED_BEFORE_GMAIL_DETAIL, type GmailResult, type GmailSender } from '../gmail/types.ts';
 import { addressProblemText, evidenceOf, recordAddressProblem } from './address-proof.ts';
 import { AttachmentRefused, checkUpload, looksLikePdf, PDF_CONTENT_TYPE, sha256Hex, type AttachmentRef } from './attachment.ts';
@@ -1159,6 +1159,8 @@ export class SenderService {
     await tx.query(`UPDATE message SET status = 'sending', ${VERIFICATION_ASSIGNMENTS} WHERE id = $1`, [messageId, ...verificationParams(fresh)]);
     await audit(tx, 'owner', 'send.reserved', messageId, { by: owner, monthKey, dayKey, idempotencyKey });
 
+    const thread = await this.#threadOf(tx, message);
+
     return {
       email: {
         from: message.fromAddress,
@@ -1166,8 +1168,33 @@ export class SenderService {
         subject: message.subject,
         body: message.body,
         idempotencyKey,
+        rfcMessageId: messageIdFor(idempotencyKey, message.fromAddress),
+        ...(thread ? { inReplyTo: thread.inReplyTo, threadId: thread.threadId } : {}),
         ...(attachment ? { attachment } : {}),
       },
+    };
+  }
+
+  /**
+   * Earlier mail to the same recipient that this one continues: sent, in a Gmail thread, with exactly the
+   * same subject (Gmail only threads on a matching subject). Their Message-IDs are the ones this sender
+   * gave them, rebuilt from the send key. Nothing found means a new conversation; this never blocks a send.
+   */
+  async #threadOf(tx: Tx, message: MessageRecord): Promise<{ inReplyTo: string[]; threadId: string } | null> {
+    const { rows } = await tx.query(
+      `SELECT m.from_address, m.gmail_thread_id, r.idempotency_key
+         FROM message m JOIN send_reservation r ON r.message_id = m.id
+        WHERE address_key(m.to_address) = address_key($1) AND m.id <> $2 AND m.status = 'sent'
+          AND m.subject = $3 AND coalesce(m.gmail_thread_id, '') <> '' AND m.sent_at IS NOT NULL
+        ORDER BY m.sent_at ASC LIMIT 10`,
+      [message.toAddress, message.id, message.subject],
+    );
+
+    if (rows.length === 0) return null;
+
+    return {
+      inReplyTo: rows.map((row) => messageIdFor(row.idempotency_key, row.from_address)),
+      threadId: rows[rows.length - 1].gmail_thread_id,
     };
   }
 

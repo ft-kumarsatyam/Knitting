@@ -88,7 +88,7 @@ export class GoogleGmail implements GmailSender {
       response = await this.#fetch(SEND_URL, {
         method: 'POST',
         headers: { 'content-type': 'application/json', authorization: `Bearer ${accessToken}` },
-        body: JSON.stringify({ raw }),
+        body: JSON.stringify(email.threadId ? { raw, threadId: email.threadId } : { raw }),
         signal,
       });
     } catch {

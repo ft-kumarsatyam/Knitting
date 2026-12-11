@@ -63,6 +63,7 @@ const settings: AppSettings = {
   allowedHosts: config.allowedHosts,
   cookieSecure: config.cookieSecure,
   frameAncestor: config.frameAncestor,
+  resumeFolder: config.resumeFolder,
   crmPublicUrl: config.crmPublicUrl,
   fakeOutboxPath: config.gmail.mode === 'fake' ? config.gmail.outboxFile : '',
   ...(config.gmail.mode === 'google'

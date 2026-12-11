@@ -236,7 +236,7 @@ const strings = (value: unknown): string[] =>
 export type DraftResult = { draftId: string; warnings: string[]; costUsd: number };
 
 // A follow-up is a draft with its own instructions. Only followup.ts passes this: never a request.
-export type DraftVariant = { system: string; promptVersion: string; purpose: string; earlierId: string; earlierBody: string };
+export type DraftVariant = { system: string; promptVersion: string; purpose: string; earlierId: string; earlierBody: string; subject?: string };
 
 // Text an agent wrote itself (src/ai/agent). It is saved as the same ordinary draft, but only
 // after "gate" has looked at the cleaned text and not refused it. Only the agent code passes this.
@@ -335,9 +335,11 @@ export const createDraft = async (
           };
         },
       );
+  // A follow-up keeps the first email's subject so Gmail puts it in the same thread; the model's subject is not used.
+  const subjectOf = variant?.subject ?? result.subject;
   const kept = new Set(facts.map((fact) => fact.id));
   const checks = checkDraft({
-    subject: result.subject,
+    subject: subjectOf,
     body: result.body,
     facts,
     evidence: supplied.evidence,
@@ -350,7 +352,7 @@ export const createDraft = async (
 
   // An agent's text is checked, sentence by sentence, before it is saved at all.
   const checkLines = written
-    ? await written.gate({ subject: result.subject, body: result.body })
+    ? await written.gate({ subject: subjectOf, body: result.body })
     : [FACT_LINES.notRun];
 
   const suspicious = new Set([
@@ -370,7 +372,7 @@ export const createDraft = async (
   const usedEvidence = supplied.evidence.filter((_item, at) => result.evidence.has(evidenceRef(at)));
   const section = (title: string, items: string[]) => items.length > 0 && `${title}\n${items.map((item) => `- ${item}`).join('\n')}`;
   const record = {
-    subject: result.subject,
+    subject: subjectOf,
     body: result.body,
     factsUsed: formatFacts({
       used: facts.filter((fact) => used.has(fact.id)).map((fact) => fact.text),

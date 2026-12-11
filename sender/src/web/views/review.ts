@@ -66,6 +66,8 @@ export type ReviewModel = {
   attachment: AttachmentView | null;
   /** Attach, replace and remove are offered (before sending only). `withdraws`: the email is approved, so a change withdraws that. */
   attachmentForm: { withdraws: boolean } | null;
+  /** The owner's resume folder (RESUME_FOLDER), newest first, or null when it is off or the file cannot change any more. */
+  resumePicker?: { unreadable: boolean; options: { name: string; label: string }[] } | null;
   step1: { text: string; approve: boolean; approveDisabledReason: string | null };
   step2: Step2;
   checks: Check[];
@@ -198,6 +200,21 @@ const approveWhat = (m: ReviewModel): SafeHtml => html`<dl class="kv approve-wha
 /** "Firstname-Lastname.pdf · 184 KB (188416 bytes)" or "None", for the summaries beside Approve and Send now. */
 export const attachmentSummary = (file: AttachmentView | null): string => (file ? `${file.filename} · ${file.sizeText}` : 'None');
 
+/** Pick one of the PDFs in the resume folder. It is attached like an upload: checked again, and part of the approval. */
+const resumePicker = (m: ReviewModel, picker: NonNullable<ReviewModel['resumePicker']>): SafeHtml =>
+  picker.unreadable
+    ? html`<p class="small tertiary">The resume folder cannot be read. Check RESUME_FOLDER in the sender's settings.</p>`
+    : picker.options.length === 0
+      ? html`<p class="small tertiary">The resume folder has no PDF the sender can accept (a safe name, a plain file, at most 2 MB).</p>`
+      : html`<form method="post" action="/messages/${m.id}/attachment/from-folder">${hiddenCsrf(m.shell.csrf)}
+          <input type="hidden" name="contentHash" value="${m.contentHash}">
+          <div class="field"><label for="resume-pick">Or pick one from your resume folder</label>
+            <select id="resume-pick" name="name" required>
+              ${picker.options.map((option) => html`<option value="${option.name}">${option.label}</option>`)}
+            </select></div>
+          ${guardedSubmit(m.shell, 'Attach this PDF', 'outline')}
+        </form>`;
+
 /** What will be attached, before approval: the exact name, size, full SHA-256 and a way to open it. */
 const attachmentBlock = (m: ReviewModel): SafeHtml => {
   const file = m.attachment;
@@ -227,6 +244,7 @@ const attachmentBlock = (m: ReviewModel): SafeHtml => {
             <input id="attachment-file" name="file" type="file" accept="application/pdf,.pdf" required></div>
           ${guardedSubmit(m.shell, file ? 'Replace PDF' : 'Attach PDF', 'outline')}
         </form>
+        ${m.resumePicker ? resumePicker(m, m.resumePicker) : ''}
         ${file
           ? html`<form method="post" action="/messages/${m.id}/attachment/remove">${hiddenCsrf(m.shell.csrf)}
               <input type="hidden" name="contentHash" value="${m.contentHash}">

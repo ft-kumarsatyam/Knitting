@@ -80,6 +80,8 @@ describe('quiet threads', () => {
     expect(set.claude.sent().record_details.earlier_emails[0].body).toContain('I work with TypeScript');
     expect(draft).toMatchObject({ senderStatus: 'DRAFT', promptVersion: 'followup-v1' });
     expect(draft.sentAt).toBeUndefined();
+    // The first email's subject is kept, whatever the model wrote, so Gmail threads the two.
+    expect(draft.subject).toBe('Backend role');
     // Mentioning the earlier email is true here, so it is not flagged.
     expect(result.warnings.join(' ')).not.toContain('earlier contact');
     await expect(draftFollowUp(contextOf(set), { contactMethodId: 'method-1' })).rejects.toThrow('already a draft');

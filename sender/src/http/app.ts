@@ -30,6 +30,7 @@ import {
 import type { Clock } from '../core/clock.ts';
 import { SenderError } from '../core/errors.ts';
 import type { Logger } from '../core/logger.ts';
+import { listResumeFolder, readResumeFile } from '../core/resume-folder.ts';
 import { DAILY_LIMIT_MAX, type BlockReason, type MessageRecord, type SenderService, type SuppressionReason } from '../core/service.ts';
 import type { Db } from '../db/pool.ts';
 import type { DbCredentialStore } from '../gmail/credential-store.ts';
@@ -80,6 +81,8 @@ export type AppSettings = {
   fakeOutboxPath: string;
   /** SENDER_FRAME_ANCESTOR: the one CRM origin allowed to show the sender in a frame. Unset: never framed. */
   frameAncestor?: string | null;
+  /** RESUME_FOLDER: where the owner may pick a resume PDF from on the review page. Unset: the picker is off. */
+  resumeFolder?: string | null;
   /** Only when GMAIL_MODE=google and the OAuth client is configured. */
   oauth?: { config: OAuthConfig; store: DbCredentialStore; fetch?: typeof globalThis.fetch };
 };
@@ -764,7 +767,14 @@ export const buildApp = async (deps: AppDeps): Promise<FastifyInstance> => {
       { label: message.personName ?? message.toAddress },
     ]);
 
-    return sendHtml(reply, reviewPage(reviewModel(ctx, s, data, noticeText(request.query.notice, reason, message, data.quota.monthKey, problem))));
+    // The picker is offered only where a file can still be changed, so the folder is not read otherwise.
+    const resume =
+      settings.resumeFolder && ['draft', 'pending_approval', 'approved'].includes(message.status) ? await listResumeFolder(settings.resumeFolder) : null;
+
+    return sendHtml(
+      reply,
+      reviewPage(reviewModel(ctx, s, data, noticeText(request.query.notice, reason, message, data.quota.monthKey, problem), resume)),
+    );
   });
 
   // ------------------------------------------------------------------ attachment (blueprint 11.2, 11.3)
@@ -778,6 +788,26 @@ export const buildApp = async (deps: AppDeps): Promise<FastifyInstance> => {
       const change = await service.attachFile(id, { filename: file?.filename ?? '', content: file?.content ?? Buffer.alloc(0) }, owner(request), {
         contentHash: formValue(request.form, 'contentHash'),
       });
+      syncSoon();
+
+      return redirect(reply, back(id, `attachment_${change.action}${change.withdrawn ? '_withdrawn' : ''}`));
+    } catch (error) {
+      if (error instanceof AttachmentRefused) return redirect(reply, back(id, 'attachment_refused', `&reason=${error.problem}`));
+      if (error instanceof SenderError && error.code === 'hash_mismatch') return redirect(reply, back(id, 'changed'));
+      if (error instanceof SenderError && error.code === 'invalid_state') return redirect(reply, back(id));
+      throw error;
+    }
+  });
+
+  // The owner picks one file by name from RESUME_FOLDER. The same checks, storage and content hash as an upload.
+  app.post<{ Params: Params }>('/messages/:id/attachment/from-folder', async (request, reply) => {
+    const id = request.params.id;
+
+    if (!settings.resumeFolder) return reply.code(404).type('text/plain').send('Not found.');
+
+    try {
+      const file = await readResumeFile(settings.resumeFolder, formValue(request.form, 'name'));
+      const change = await service.attachFile(id, file, owner(request), { contentHash: formValue(request.form, 'contentHash') });
       syncSoon();
 
       return redirect(reply, back(id, `attachment_${change.action}${change.withdrawn ? '_withdrawn' : ''}`));

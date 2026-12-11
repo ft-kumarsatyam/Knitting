@@ -123,6 +123,7 @@ export const draftFollowUp = async (
       promptVersion: FOLLOW_UP_PROMPT_VERSION,
       purpose: 'follow up on the earlier email, which has had no answer',
       earlierId: thread.lastId,
+      subject: thread.subject,
       earlierBody: thread.body,
     },
   );

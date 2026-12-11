@@ -3,6 +3,7 @@
 import { addressProblemShort, recordAddressProblemText } from '../core/address-proof.ts';
 import { fileSizeText } from '../core/attachment.ts';
 import type { Clock } from '../core/clock.ts';
+import type { ResumeListing } from '../core/resume-folder.ts';
 import { recipientOutcomeShort, recipientOutcomeText, type BlockingOutcome, type OutcomeMatch } from '../core/recipient-outcome.ts';
 import type {
   ApprovalRecord,
@@ -386,7 +387,7 @@ export const attachmentView = (m: MessageRecord): AttachmentView | null =>
 
 const eventAt = (history: HistoryEvent[], action: string): Date | null => history.filter((e) => e.action === action).at(-1)?.at ?? null;
 
-export const reviewModel = (ctx: PageContext, shell: Shell, d: ReviewData, notice: string | null): ReviewModel => {
+export const reviewModel = (ctx: PageContext, shell: Shell, d: ReviewData, notice: string | null, resume: ResumeListing | null = null): ReviewModel => {
   const m = d.message;
   const now = ctx.clock();
   const { checks, blockers } = buildChecks(ctx, d);
@@ -563,6 +564,12 @@ export const reviewModel = (ctx: PageContext, shell: Shell, d: ReviewData, notic
     contentHash: m.contentHash,
     attachment: attachmentView(m),
     attachmentForm: ['draft', 'pending_approval', 'approved'].includes(m.status) ? { withdraws: m.status === 'approved' } : null,
+    resumePicker: resume
+      ? {
+          unreadable: resume.unreadable,
+          options: resume.files.map((file) => ({ name: file.name, label: `${file.name} · ${fileSizeText(file.size)} · ${istDateTime(file.modified)}` })),
+        }
+      : null,
     step1,
     step2,
     checks,

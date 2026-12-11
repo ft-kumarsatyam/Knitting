@@ -62,3 +62,32 @@ describe('MIME message for gmail.send', () => {
     expect(() => buildMime({ ...message, ...change })).toThrow();
   });
 });
+
+describe('threading headers', () => {
+  const base = { from: 'me@satyam-dev.in', to: 'a@example.test', subject: 'S', body: 'B', idempotencyKey: 'key-1' };
+
+  it('adds Message-ID, In-Reply-To and References only when given', () => {
+    const plain = buildMime(base);
+
+    expect(plain).not.toContain('Message-ID');
+    expect(plain).not.toContain('In-Reply-To');
+    expect(plain).toContain('List-Unsubscribe: <mailto:me@satyam-dev.in?subject=Unsubscribe>');
+
+    const threaded = buildMime({ ...base, rfcMessageId: 'key-2@satyam-dev.in', inReplyTo: ['key-0@satyam-dev.in', 'key-1@satyam-dev.in'] });
+
+    expect(threaded).toContain('Message-ID: <key-2@satyam-dev.in>');
+    expect(threaded).toContain('In-Reply-To: <key-1@satyam-dev.in>');
+    expect(threaded).toContain('References: <key-0@satyam-dev.in> <key-1@satyam-dev.in>');
+  });
+
+  it('refuses ids that could add a header or break the angle brackets', () => {
+    for (const bad of ['a@b.c\r\nBcc: x@y.z', 'a b@c.d', '<a@b.c>', 'no-at-sign', 'a@b.c>x']) {
+      expect(() => buildMime({ ...base, rfcMessageId: bad })).toThrow();
+      expect(() => buildMime({ ...base, inReplyTo: [bad] })).toThrow();
+    }
+  });
+
+  it('does not write the thread id into the message', () => {
+    expect(buildMime({ ...base, threadId: 'abc123' })).not.toContain('abc123');
+  });
+});

@@ -1,4 +1,4 @@
-import { resolve } from 'node:path';
+import { isAbsolute, resolve } from 'node:path';
 
 import { adminConnectionFromEnv, readEnvFile, type ConnectionSettings } from './db/env-file.ts';
 import { ADMIN_ENV_FILE, APP_DATABASE, APP_DB_ROLE, LOCAL_ENV_FILE, SENDER_ROOT } from './db/paths.ts';
@@ -16,6 +16,8 @@ export type Config = {
   /** SENDER_FRAME_ANCESTOR: the one CRM origin that may show the sender inside its page, or null (never framed). */
   frameAncestor: string | null;
   fromAddress: string;
+  /** RESUME_FOLDER: an absolute path to a folder of resume PDFs to pick from on the review page, or null (off). */
+  resumeFolder: string | null;
   crm:
     | { mode: 'fake'; file: string }
     | { mode: 'twenty'; url: string; apiKey: string };
@@ -49,6 +51,16 @@ const gmailTimeoutMs = (raw: string | undefined): number => {
   return Math.round(seconds * 1000);
 };
 
+/** RESUME_FOLDER: empty or unset is off. Anything else must be an absolute path, so it never depends on where the sender was started. */
+export const resumeFolder = (raw: string | undefined): string | null => {
+  const value = raw?.trim();
+
+  if (!value) return null;
+  if (!isAbsolute(value)) throw new Error('RESUME_FOLDER must be an absolute path, for example /Users/you/Desktop/Resumes (no ~).');
+
+  return resolve(value);
+};
+
 export const loadConfig = (
   overrides: Record<string, string | undefined> = process.env,
   files: { local: string; admin: string } = { local: LOCAL_ENV_FILE, admin: ADMIN_ENV_FILE },
@@ -76,6 +88,7 @@ export const loadConfig = (
     cookieSecure: env.SENDER_COOKIE_SECURE === 'true',
     frameAncestor: parseFrameAncestor(env.SENDER_FRAME_ANCESTOR),
     fromAddress: fromAddress.trim().toLowerCase(),
+    resumeFolder: resumeFolder(env.RESUME_FOLDER),
     crm:
       crmMode === 'twenty'
         ? { mode: 'twenty', url: env.KNITTING_CRM_URL ?? 'http://localhost:2020', apiKey: required(env, 'KNITTING_CRM_API_KEY') }
